@@ -29,7 +29,7 @@ In `server/`:
 3. `npm run deploy`, which prints the server's address
 4. `openssl rand -hex 32 | npx wrangler secret put TICKET_KEY`
 
-On GitHub: set Settings > Pages > Source to "GitHub Actions", and add a repository variable `SCORES_URL` with the server's address. Every push to `main` then publishes the game.
+On GitHub: set Settings > Pages > Source to "GitHub Actions", and add a repository variable `SCORES_URL` with the server's address. Every push to `master` then publishes the game.
 
 ### Looking after the board
 
