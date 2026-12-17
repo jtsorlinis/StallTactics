@@ -1,0 +1,12 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "stall-tactics-scores",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "d1_databases": [
+    { "binding": "DB", "database_name": "stall-tactics", "database_id": "355c3a8b-85c0-4aa8-b588-0e71dfab755c" }
+  ],
+  // 30 requests a minute from one address, for starting runs and posting scores
+  "ratelimits": [{ "name": "LIMIT", "namespace_id": "1001", "simple": { "limit": 30, "period": 60 } }]
+  // TICKET_KEY is a secret: `wrangler secret put TICKET_KEY`, or .dev.vars on this machine
+}

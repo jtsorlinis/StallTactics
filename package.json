@@ -1,0 +1,21 @@
+{
+  "name": "stall-tactics",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "node scripts/test-puzzles.mjs"
+  },
+  "dependencies": {
+    "n8ao": "^2.1.1",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@fontsource-variable/overpass": "^5.3.1",
+    "vite": "^8.4.4",
+    "vite-plugin-singlefile": "^2.3.4"
+  }
+}
