@@ -214,13 +214,6 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 30px;
 .title .best { font-size: 17px; animation: rise .5s .62s backwards; } .title .best b { font-weight: 900; color: var(--yellow); }
 .title .corner { position: absolute; right: var(--pad); top: var(--pad); }
 
-.boot { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 24px; background: var(--ink); transition: opacity .4s; z-index: 5; pointer-events: auto; } /* a click meant for this screen must not land on the title's buttons behind it */
-.boot.done { opacity: 0; pointer-events: none; } .boot .men { display: flex; gap: 22px; --h: 84px; height: var(--h); color: #26314a; } .boot .men i { position: relative; height: 100%; --f: 0; } .boot .men svg { display: block; height: 100%; } .boot p { font-size: 18px; color: #a9b4c6; }
-/* Each man is drawn twice, and the yellow one shows through a window that slides up him as --f goes from 0 to 1. Only transforms move, so the browser keeps them moving while the page is busy. */
-.boot .men b { position: absolute; inset: 0; overflow: hidden; color: var(--yellow); transform: translateY(calc((1 - var(--f)) * var(--h))); will-change: transform; } .boot .men b svg { transform: translateY(calc((var(--f) - 1) * var(--h))); will-change: transform; }
-.boot.ready { pointer-events: auto; cursor: pointer; } .boot.ready p { font-size: 22px; color: #fff; animation: beckon 1.5s ease-in-out infinite; } .boot.ready .men i { animation: wave 1.8s calc(var(--i) * .11s) ease-in-out infinite; }
-@keyframes beckon { 50% { opacity: .5; } } @keyframes wave { 0%, 34%, 100% { transform: none; } 17% { transform: translateY(-12px); } }
-
 /* --------------------------------------------------------------- phones */
 .turn { position: absolute; left: 50%; bottom: 150px; transform: translateX(-50%); width: max-content; max-width: 90vw; padding: 10px 16px 7px; border-radius: 10px; background: rgb(13 20 32 / .84); font-size: 16px; display: none; }
 /* the end-of-Endless sign carries the most, so it tightens up on short windows */

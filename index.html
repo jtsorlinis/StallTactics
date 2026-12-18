@@ -7,10 +7,61 @@
 <meta name="claude:search" content="A 3D browser game about urinal etiquette. You have a few seconds to look along a row of urinals and pick the least awkward one to use, while new rules stack up: leave a gap, avoid the door, dodge puddles, smokers and loose cannons. Six themed washrooms, from an office to a space station, then Endless: a night train that gets harder every round. Glossy toy-like three.js graphics with washroom-sign styling; a quick logic puzzle and party game, also known as the urinal game.">
 <meta name="description" content="A 3D puzzle game about choosing the right urinal.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23ffc400'/%3E%3Ccircle cx='16' cy='7.5' r='3.4' fill='%2314171c'/%3E%3Cpath d='M10 12.5h12v9h-2.4V29h-7.2v-7.5H10z' fill='%2314171c'/%3E%3C/svg%3E">
+<style>
+/* The loading screen. Its styles and its five men are here in the page, not in the game's stylesheet and script, so it is up from the
+   moment the page starts to arrive. Whatever moves on it is a transform or an opacity: those a browser keeps moving by itself while
+   the page is too busy loading to draw. src/ui/boot.js does the filling. */
+:root { color-scheme: dark; }
+html, body { height: 100%; margin: 0; overflow: hidden; background: #0d1420; }
+#view, #ui { position: fixed; inset: 0; }
+.boot { position: absolute; inset: 0; z-index: 5; display: grid; place-content: center; justify-items: center; gap: calc(var(--h) * .3); --h: clamp(84px, 16vmin, 132px); background: #0d1420; pointer-events: auto; transition: transform .5s cubic-bezier(.7, 0, .25, 1); } /* a click meant for this screen must not land on the title's buttons behind it */
+.boot::after { content: ""; position: absolute; inset: 100% 0 auto; height: 8px; background: #ffc400; } /* the bottom edge of the shutter it goes up like */
+.boot.done { transform: translateY(calc(-100% - 8px)); pointer-events: none; }
+.boot .men { display: flex; gap: calc(var(--h) * .17); height: var(--h); }
+/* A man is a tank with a man-shaped hole in front of it: the cover is the colour of the screen, so only what is behind the hole shows. --f is how full he is, 0 to 1.
+   He is one box inside another because he moves in two ways, hopping and fidgeting, and a browser only keeps a thing moving by itself if one animation at a time is moving it. */
+.boot .men i, .boot .men span { transform-origin: 50% 96%; will-change: transform; }
+.boot .men i { position: relative; height: 100%; aspect-ratio: 52 / 108; --f: 0; }
+.boot .men span, .boot .men span > svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: #0d1420; }
+.boot .men u { position: absolute; inset: 1.9% 5.8%; overflow: hidden; }
+/* <s> is the empty man, <b> what fills him */
+.boot .men s { position: absolute; inset: 0; background: #26314a; animation: boot-wait 1.5s calc(var(--i) * .13s) ease-in-out infinite; }
+.boot .men b { position: absolute; inset: 2% 0 auto; height: 100%; background: #ffc400; transform: translateY(calc((1 - var(--f)) * 101%)); will-change: transform; }
+.boot .men b svg { position: absolute; left: 0; bottom: calc(100% - 1px); width: 200%; height: 5.5%; fill: #d99a00; animation: boot-swell 2.3s calc(var(--i) * -.41s) linear infinite reverse; will-change: transform; }
+.boot .men b svg + svg { height: 4%; fill: #ffc400; animation: boot-swell 1.5s calc(var(--i) * -.27s) linear infinite; }
+.boot .men em { position: absolute; left: 22%; top: 30%; width: calc(var(--h) * .045); aspect-ratio: 1; border-radius: 50%; background: rgb(255 255 255 / .6); opacity: 0; animation: boot-bubble 1.9s calc(var(--i) * -.53s) linear infinite; will-change: transform, opacity; }
+.boot .men em + em { left: 58%; top: 52%; width: calc(var(--h) * .03); animation-duration: 1.4s; animation-delay: calc(var(--i) * -.31s - .6s); } .boot .men em + em + em { left: 38%; top: 80%; width: calc(var(--h) * .038); animation-duration: 2.3s; animation-delay: calc(var(--i) * -.47s - 1.1s); }
+.boot p { display: grid; justify-items: center; min-height: 1.25em; margin: 0; font-size: clamp(16px, 2.6vmin, 21px); color: #a9b4c6; white-space: nowrap; opacity: 0; transition: opacity .25s; } .boot p.on { opacity: 1; }
+.boot p > * { grid-area: 1 / 1; } .boot p span { opacity: 0; } .boot p span, .boot p span i { display: block; will-change: transform, opacity; } /* two boxes again: one comes in, the other goes out */
+.boot p strong { font-weight: inherit; font-size: 1.2em; color: #fff; animation: boot-in .3s .12s backwards, boot-beckon 1.5s .5s ease-in-out infinite; } .boot p em { max-width: min(26em, 86vw); white-space: normal; text-align: center; text-wrap: balance; }
+.boot.ready { cursor: pointer; } .boot.off .men s { animation: none; } /* nothing is on its way any more */
+.boot .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@keyframes boot-wait { 0%, 60%, 100% { opacity: 1; } 30% { opacity: .6; } }
+@keyframes boot-swell { to { transform: translateX(-25%); } }
+@keyframes boot-bubble { 0% { transform: translateY(0) scale(.5); opacity: 0; } 20%, 75% { opacity: 1; } 100% { transform: translateY(calc(var(--h) * -.3)) scale(1); opacity: 0; } }
+@keyframes boot-in { from { transform: translateY(.5em); opacity: 0; } } @keyframes boot-beckon { 50% { opacity: .5; } }
+@media (prefers-reduced-motion: reduce) { .boot, .boot * { animation: none !important; transition: none !important; } }
+</style>
 </head>
 <body>
 <canvas id="view"></canvas>
-<div id="ui"></div>
+<div id="ui">
+<div class="boot" role="status">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="gap" viewBox="-26 -4 52 108"><path fill-rule="evenodd" d="M-26-4h52v108h-52zM-9 9a9 9 0 1 0 18 0 9 9 0 1 0-18 0zM-10 21h20a10 10 0 0 1 10 10v25a4.2 4.2 0 0 1-8.5 0V34h-1v61a5 5 0 0 1-10 0V61h-1v34a5 5 0 0 1-10 0V34h-1v22a4.2 4.2 0 0 1-8.5 0V31a10 10 0 0 1 10-10z"/></symbol>
+<symbol id="swell" viewBox="0 0 92 4" preserveAspectRatio="none"><path d="M0 4V2q5.75-4 11.5 0t11.5 0 11.5 0 11.5 0 11.5 0 11.5 0 11.5 0 11.5 0V4z"/></symbol>
+</svg>
+<div class="men" aria-hidden="true">
+<i style="--i:0"><span><u><s></s><b><svg><use href="#swell"/></svg><svg><use href="#swell"/></svg><em></em><em></em><em></em></b></u><svg><use href="#gap"/></svg></span></i>
+<i style="--i:1"><span><u><s></s><b><svg><use href="#swell"/></svg><svg><use href="#swell"/></svg><em></em><em></em><em></em></b></u><svg><use href="#gap"/></svg></span></i>
+<i style="--i:2"><span><u><s></s><b><svg><use href="#swell"/></svg><svg><use href="#swell"/></svg><em></em><em></em><em></em></b></u><svg><use href="#gap"/></svg></span></i>
+<i style="--i:3"><span><u><s></s><b><svg><use href="#swell"/></svg><svg><use href="#swell"/></svg><em></em><em></em><em></em></b></u><svg><use href="#gap"/></svg></span></i>
+<i style="--i:4"><span><u><s></s><b><svg><use href="#swell"/></svg><svg><use href="#swell"/></svg><em></em><em></em><em></em></b></u><svg><use href="#gap"/></svg></span></i>
+</div>
+<p aria-hidden="true"></p>
+<span class="sr">Loading</span>
+</div>
+</div>
 <script type="module" src="/src/main.js"></script>
 </body>
 </html>

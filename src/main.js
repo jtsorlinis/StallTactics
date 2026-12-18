@@ -8,6 +8,7 @@ import { VenueCache } from './world/stage.js';
 import { Effects } from './world/fx.js';
 import { Character, randomLook, agitate } from './world/character.js';
 import { UI } from './ui/ui.js';
+import { loading } from './ui/boot.js';
 import { CameraRig } from './game/camera.js';
 import { Game } from './game/game.js';
 import { makeRng } from './game/rules.js';
@@ -25,27 +26,32 @@ save.campaign = CAMPAIGN;
 const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* play on without saving */ } };
 
 const canvas = document.getElementById('view'), root = document.getElementById('ui');
-// What loading does, in order: what the screen says meanwhile, and about how many milliseconds that part took on the laptop it was timed on.
-// The loading screen fills at that pace, then at this machine's own once it has seen how the first parts went.
-const STAGES = [['Mopping the floors', 30], ['Polishing the porcelain', 590], ['Seating the regulars', 740], ['Delaying the flights', 175], ['Filling the stands', 155], ['Stacking the chips', 140], ['Sealing the airlock', 480], ['Refilling the soap', 420], ['Holding the door', 220]];
-const audio = new Audio(), ui = new UI(root, audio), boot = ui.boot(STAGES);
+// What loading does, in order, and about how many milliseconds each part took on the laptop it was timed on: setting up, each of the
+// thirty regulars and the loose cannon, the game, the title screen and its first frame. Most of a crowd is quick, being made of parts
+// someone before them needed too. The loading screen fills at this pace until it has seen how this machine does, and a machine that
+// has loaded the game before goes by its own times. The game says what they were in the console when run with `npm run dev`.
+const COSTS = [20, 395, 81, 9, 8, 91, 578, 78, 1, 82, 1, 20, 32, 19, 77, 25, 55, 73, 1, 18, 9, 56, 80, 1, 1, 1, 3, 58, 42, 1, 1, 348, 89, 332, 176];
+const WORDS = ['Mopping the floors', 'Polishing the porcelain', 'Seating the regulars', 'Delaying the flights', 'Filling the stands', 'Stacking the chips', 'Sealing the airlock', 'Refilling the soap', 'Holding the door'];
+const audio = new Audio(), ui = new UI(root, audio), boot = loading(root, COSTS, WORDS);
 
 async function main() {
-  await boot.next();
+  await boot.step();
   await Promise.race([document.fonts.load('900 40px "Overpass Variable"'), new Promise((r) => setTimeout(r, 2500))]);
   let engine;
   try { engine = new Engine(canvas); } catch (e) { console.error(e); boot.fail('This game needs WebGL 2, which this browser has turned off or doesn’t support.'); return; }
   const rig = new LightRig(engine.scene, 2048), venues = new VenueCache(engine), fx = new Effects(engine.scene), cam = new CameraRig(engine);
-  // Everyone is made now, so that no washroom waits for its crowd later. It is the slow part of loading, so each crowd is a stage of its own.
+  // Everyone is made now, so that no washroom waits for its crowd later. It is the slow part of loading, so each of them is a step of it.
   const rng = makeRng(7);
-  for (const v of ['office', 'bar', 'airport', 'stadium', 'casino', 'orbital']) { await boot.next(); for (let i = 0; i < 5; i++) new Character(randomLook(v, rng)); }
+  for (const v of ['office', 'bar', 'airport', 'stadium', 'casino', 'orbital']) for (let i = 0; i < 5; i++) { await boot.step(); new Character(randomLook(v, rng)); }
+  await boot.step();
   new Character(agitate({ ...randomLook('casino', rng), alien: false }));
-  await boot.next();
+  await boot.step();
   const game = new Game({ engine, rig, venues, fx, ui, audio, cam, save, persist, scores: new Scores(save, persist) });
   game.applyVolume(); game.applyQuality();
   ui.onTool = (a) => game.tool(a);
+  await boot.step();
   await game.toTitle();
-  await boot.next();
+  await boot.step();
   engine.updaters.push((dt, t, real) => game.update(dt, t, real));
   engine.step(0.016);
   // Full speed in play, while anything is being touched and just after a change of scene. Otherwise save power.
@@ -56,11 +62,11 @@ async function main() {
     if (ui.covered(now)) return STILL;
     return (phase === 'title' || phase === 'menu') && now > busyTill ? REST : PLAY;
   };
-  await boot.next();
+  await boot.finish();
   // Most browsers keep a page silent until it has been touched. Asking for that touch here means the title screen always opens with its song.
   const quiet = () => audio.held && !save.muted && save.settings.music > 0;
   if (quiet()) await boot.enter(() => !quiet());
-  engine.start(); boot.done();
+  engine.start(); ui.reenter(); boot.done(); // the title comes in as the loading screen goes up, whether or not it had to wait
 
   const ndc = (e) => [(e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2];
   addEventListener('pointermove', (e) => game.pointerMove(...ndc(e)));
