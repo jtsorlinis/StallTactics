@@ -76,7 +76,7 @@ const TORSO = {
   shirt: (b) => (x, y, z) => smax(torsoD(x, y, z, b, 0.005 + 0.015 * max(0, 1 - abs(y - 0.012) / 0.085)) - creases(x, y, z, 0.0035), -(y + 0.04), 0.016),
   jacket: (b) => (x, y, z) => {
     let d = torsoD(x, y, z, b, 0.02);
-    d = smin(d, sBox(x, y, z, 0, -0.06, 0, 0.165 * b[0] + 0.02 - y * 0.1, 0.16, 0.12 * b[0] + 0.02 - y * 0.06, 0.09), 0.08);
+    d = smin(d, sBox(x, y, z, 0, -0.13, 0, 0.165 * b[0] + 0.018 - y * 0.06, 0.23, 0.12 * b[0] + 0.018 - y * 0.04, 0.09), 0.08); // the skirt hangs straight to its hem, which is cut below
     d = covered(d, x, y, z, b, 0.02) - creases(x, y, z, 0.002);
     d = smax(d, -(y + 0.2), 0.014);
     return smax(d, -sBox(x, y, z, 0, -0.18, -0.2, 0.005, 0.11, 0.12, 0.004), 0.008);
@@ -157,17 +157,19 @@ export const handGeo = () => cached('hand', () => meshSDF((x, y, z) => {
 // ------------------------------------------------------------ our yellow man
 export const PLAYER_W = 0.215;
 export const playerGeo = () => cached('player', () => {
-  const w = PLAYER_W, E = armPoint(w, RIG.upper), W = armPoint(w, 0.45), H = armPoint(w, 0.5), at = (t) => [RIG.hipX + t * SL, HJ - t * CL], K = at(RIG.thigh), A = at(0.71);
+  const w = PLAYER_W, W = armPoint(w, 0.44), at = (t) => [RIG.hipX + t * SL, HJ - t * CL], A = at(0.71);
+  // Few shapes, each joined to the next with one wide blend, so that the gloss has nothing to catch on.
   const f = (x, y, z) => {
-    const ax = abs(x), zz = z * 1.3;
-    let d = capsule(x, y, zz, 0, 1.2, 0, 0, 0.9, 0, 0.152, 0.142) / 1.1;
-    d = smin(d, capsule(ax, y, z, 0, SHY + 0.004, 0, 0.15, SHY, 0, 0.075, 0.074), 0.07);
-    d = smin(d, ellipsoid(x, y, z, 0, 0.985, 0.022, 0.15, 0.16, 0.115), 0.06);
-    d = smin(d, smin(capsule(ax, y, z, w - 0.02, SHY, 0, E[0], E[1], 0, 0.07, 0.061), capsule(ax, y, z, E[0], E[1], 0, W[0], W[1], 0, 0.061, 0.057), 0.02), 0.05);
-    d = smin(d, capsule(ax, y, z, W[0], W[1], 0, H[0], H[1], 0.004, 0.057, 0.063), 0.03);
-    let l = smin(capsule(ax, y, z, RIG.hipX, HJ, 0, K[0], K[1], 0, 0.094, 0.082), capsule(ax, y, z, K[0], K[1], 0, A[0], A[1], 0, 0.082, 0.068), 0.02);
-    l = smin(l, smax(ellipsoid(ax, y, z, A[0], 0.042, 0.05, 0.073, 0.062, 0.125), 0.003 - y, 0.014), 0.035);
-    return smin(smin(d, l, 0.06), ellipsoid(x, y, z, 0, 0.8, 0, 0.12, 0.115, 0.112), 0.06);
+    const ax = abs(x), t = (ax - w) * SA + (SHY - y) * CA, lat = (ax - w - t * SA) * CA + (y - SHY + t * CA) * SA; // along his arm, and across it
+    let d = smin(ellipsoid(x, y, z, 0, 1.13, 0, 0.19, 0.185, 0.117), ellipsoid(x, y, z, 0, 0.9, 0.014, 0.152, 0.2, 0.122), 0.13); // chest into belly
+    d = smin(d, capsule(ax, y, z, 0, SHY, 0, 0.17, SHY - 0.006, 0, 0.076, 0.078), 0.08); // one level line across the shoulders
+    let a = capsule(ax, y, z, w - 0.012, SHY - 0.004, 0, W[0], W[1], 0, 0.068, 0.054); // one taper, shoulder to wrist
+    a = smin(a, ellipsoid(lat, t, z, 0, 0.492, 0.004, 0.047, 0.07, 0.061), 0.03); // a mitt, flat to his side
+    a = smin(a, sphere(lat, t, z, -0.004, 0.468, 0.056, 0.027), 0.028); // and its thumb
+    d = smin(d, a, 0.055);
+    let l = capsule(ax, y, z, RIG.hipX, HJ, 0, A[0], A[1], 0, 0.094, 0.068); // hip to ankle
+    l = smin(l, smax(ellipsoid(ax, y, z, A[0], 0.042, 0.05, 0.073, 0.062, 0.125), 0.003 - y, 0.014), 0.045);
+    return smin(d, l, 0.06);
   };
   const up = upperWeights(w), weights = (x, y, z) => {
     if (y < HJ + 0.02 && abs(x) < 0.3) return legWeights(x, y, true);
