@@ -237,43 +237,65 @@ export class UI {
   /**
    * The loading screen: five men who fill with yellow from the feet up as the work gets done. `stages` is that work in order, each
    * [what the screen says meanwhile, about how many milliseconds it takes]. Call `next()` as each stage starts and once more when the
-   * last is done. The page is too busy to draw during a stage, so the men are set filling at the pace the stage should take and left
-   * to it: only transforms move, which a browser keeps moving without the page's help. They stop just short of the stage's end.
+   * last is done. The page is too busy to draw during a stage, so at its start the fill is sent on a path that reaches the stage's end
+   * just as the stage should, and left to it: only transforms move, which a browser keeps moving without the page's help. A stage is
+   * as wide as it is long, so while loading keeps time the fill never changes speed; early or late, the next path makes up for it.
    */
   boot(stages) {
     const b = el(`<div class="boot" role="status"><div class="men">${[0, 1, 2, 3, 4].map((i) => `<i style="--i:${i}">${ICON.man}<b>${ICON.man}</b></i>`).join('')}</div><p>${stages[0][0]}</p></div>`), men = [...b.querySelectorAll('.men > i')], say = b.querySelector('p');
-    const sum = (k) => stages.slice(0, k).reduce((s, x) => s + x[1], 0), all = sum(stages.length), ease = (x) => 1 - (1 - clamp(x)) ** 2, STEPS = 16;
-    const drawn = () => new Promise((r) => { requestAnimationFrame(() => setTimeout(r)); setTimeout(r, 80); }); // the next frame is on screen, or this is a tab nobody is looking at
-    let n = 0, began = 0, from = 0, to = 0, since = 0, lasts = 1, live = [], tall = 0;
+    const sum = (k) => stages.slice(0, k).reduce((s, x) => s + x[1], 0), all = sum(stages.length), hops = men.map(() => ({ at: Infinity, run: null }));
+    const HOP = [{ transform: 'none', easing: 'cubic-bezier(.3, 1.6, .5, 1)' }, { transform: 'translateY(-14px)', offset: 0.4, easing: 'cubic-bezier(.3, 1.6, .5, 1)' }, { transform: 'none' }];
+    let n = 0, began = 0, pace = 1.1, path = [[0, 0], [1, 0]], zero = 0, skew = 0, live = [], tall = 0, said = performance.now();
+    // Until the next frame is on screen, or 80 ms in a tab nobody is looking at. It also checks the animation clock against the page's: they should agree.
+    const drawn = () => new Promise((r) => { requestAnimationFrame((t) => { skew = (document.timeline.currentTime ?? t) - t; setTimeout(r); }); setTimeout(r, 80); });
+    // Where the fill is at `now`, along the path it was last sent on. Reckoned here, not asked of the browser, whose own answer is out of date right after a busy stretch.
+    const shown = (now) => {
+      const x = now - zero, j = path.findIndex((p) => p[0] > x); if (j < 0) return path.at(-1)[1]; if (!j) return path[0][1];
+      const [t0, p0] = path[j - 1], [t1, p1] = path[j]; return p0 + ((p1 - p0) * (x - t0)) / (t1 - t0);
+    };
     /**
-     * Sends the fill from wherever it has got to on to `k`, over `ms` and slowing as it goes, one man after another. Each man is given
-     * his whole path as keyframes, starting from where this reckons he is, not from where the browser thinks he is: Chrome loses track
-     * of a move it is running for the page when that move began late, and would start him again from empty.
+     * Sends the fill along `to`, a list of [milliseconds from now, how full], in straight lines from each to the next. Each man gets his
+     * part of it as keyframes pinned to the clock, not started whenever the browser gets round to them, so the old path and the new one
+     * agree on where he is at the moment one takes over from the other, and he hops as the fill reaches his head.
      */
-    const run = (k, ms) => {
-      const now = performance.now() + 20, at = Math.min(k, from + (to - from) * ease((now - since) / lasts)), old = live, moving = !still.matches && ms > 1; // 20 ms: about how long a change takes to reach the screen
+    const send = (to) => {
+      const now = performance.now(), old = live, total = to.at(-1)[0];
       live = []; tall ||= men[0].offsetHeight;
       men.forEach((m, i) => {
-        const path = Array.from({ length: STEPS + 1 }, (_, j) => clamp((moving ? at + (k - at) * ease(j / STEPS) : k) * 5 - i)), full = path.findIndex((f) => f > 0.999), top = m.lastElementChild, man = top.firstElementChild;
-        m.style.setProperty('--f', path[STEPS]);
-        if (moving && path[0] !== path[STEPS]) live.push(top.animate(path.map((f) => ({ transform: `translateY(${(1 - f) * tall}px)` })), { duration: ms, fill: 'forwards' }), man.animate(path.map((f) => ({ transform: `translateY(${(f - 1) * tall}px)` })), { duration: ms, fill: 'forwards' }));
-        if (full >= 0 && !m.classList.contains('on')) { m.style.setProperty('--t', `${Math.round((full / STEPS) * ms)}ms`); m.classList.add('on'); } // a hop as he fills
+        const feet = i / 5, head = (i + 1) / 5, fill = (p) => clamp(p * 5 - i), top = m.lastElementChild, man = top.firstElementChild, own = [];
+        to.forEach(([t, p], j) => { // his own path: the corners of the whole one, and the moments it reaches his feet and his head
+          if (j) { const [t0, p0] = to[j - 1]; for (const edge of [feet, head]) if (p0 < edge && edge < p) own.push([t0 + ((t - t0) * (edge - p0)) / (p - p0), edge]); }
+          own.push([t, p]);
+        });
+        m.style.setProperty('--f', fill(to.at(-1)[1]));
+        if (!total) return;
+        if (fill(to[0][1]) !== fill(to.at(-1)[1])) for (const [node, sign] of [[top, 1], [man, -1]]) { const a = node.animate(own.map(([t, p]) => ({ offset: t / total, transform: `translateY(${sign * (1 - fill(p)) * tall}px)` })), { duration: total, fill: 'both' }); a.startTime = now + skew; live.push(a); } // 'both': the frame being drawn may be timed a moment before now, and he must not show as he will end up
+        const full = own.find((o) => o[1] >= head), hop = hops[i];
+        if (full && hop.at > now) { hop.run?.cancel(); hop.at = now + full[0]; hop.run = m.animate(HOP, { duration: 400 }); hop.run.startTime = hop.at + skew; } // not yet hopped: now due at this path's time, not the last one's
       });
       for (const a of old) a.cancel();
-      from = at; to = k; since = now; lasts = ms;
+      path = to; zero = now;
     };
     this.root.append(b);
     return {
       next: async () => {
-        const now = performance.now(), stage = stages[n], done = sum(n) - stages[0][1]; if (n === 1) began = now; // the first stage is mostly waiting, so it says little about how fast this machine is
-        if (!stage) run(1, 200);
+        const now = performance.now(), stage = stages[n], done = sum(n) - stages[0][1], at = shown(now); if (n === 1) began = now;
+        if (done > 400) pace = clamp((now - began) / done, 0.25, 8); // how this machine compares with the one the stages were timed on. The first stage is mostly waiting, and is left out.
+        if (!stage) send([[0, at], [still.matches ? 0 : clamp((1 - at) * 600, 120, 300), 1]]);
         else {
-          const sure = done > 400, pace = sure ? clamp((now - began) / done, 0.25, 8) : 1, s = sum(n) / all, e = sum(n + 1) / all; say.textContent = stage[0]; n++;
-          run(still.matches ? s : s + (e - s) * 0.96, stage[1] * pace * (sure ? 1.4 : 2.5)); // until the pace is known, allow for a much slower machine
+          const s = sum(n) / all, e = sum(n + 1) / all, last = ++n === stages.length, ms = stage[1] * pace;
+          if (now - said > 400) { say.textContent = stage[0]; said = now; if (!still.matches) say.animate([{ opacity: 0.35 }, { opacity: 1 }], 200); } // a stage that is over in a moment doesn't get to flash its words past
+          if (still.matches) send([[0, s], [0, s]]);
+          else {
+            // On to the stage's end by the time it should be done. Then, in case it runs late, on at a crawl a little way into the next stage, so there is still some life in it. The last stage has no next and stops short: full means done.
+            const end = last ? e - 0.015 : e, over = last ? 0.01 : (stages[n][1] / all) * 0.3, speed = ((e - s) / ms) * Math.min(1, (5.5 * over) / (e - s)), to = [[0, Math.min(at, end)], [ms, end]];
+            for (const k of [0.6, 0.3, 0.12]) to.push([to.at(-1)[0] + over / 3 / (speed * k), to.at(-1)[1] + over / 3]);
+            send(to);
+          }
         }
         await drawn();
       },
-      fail: (txt) => { say.textContent = txt; for (const a of live) a.cancel(); for (const m of men) { m.classList.remove('on'); m.style.setProperty('--f', 0); } },
+      fail: (txt) => { say.textContent = txt; for (const a of [...live, ...hops.map((h) => h.run)]) a?.cancel(); for (const m of men) m.style.setProperty('--f', 0); },
       /**
        * Waits for a click, a tap or a key: the one thing a browser asks for before it lets a page make any sound.
        * Also ends by itself once `free()` says the sound has started some other way.
