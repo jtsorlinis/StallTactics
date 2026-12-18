@@ -22,11 +22,16 @@ const STREAM = import.meta.env.MODE !== 'offline' && location.protocol.startsWit
 const SONG_LEVEL = 0.7; // a mastered song is louder than the band; this leaves it a little in front, so the words carry
 
 export class Audio {
-  constructor() { this.ctx = null; this.vol = { music: 0.6, sfx: 0.9 }; this.track = null; this.song = null; this.at = {}; this.dead = new Set(); this.tension = 0; this.rush = 0; }
+  constructor() {
+    this.ctx = null; this.vol = { music: 0.6, sfx: 0.9 }; this.track = null; this.song = null; this.at = {}; this.dead = new Set(); this.tension = 0; this.rush = 0; this.away = document.hidden;
+    // A browser keeps a page silent until it has been clicked, tapped or typed in, unless it already trusts the site. So everything is set up
+    // now, and the first song fetched, in case this one lets the music start by itself; if not, the first touch of any kind starts it at once.
+    this.unlock(); for (const e of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(e, () => this.unlock(), { capture: true, passive: true });
+  }
 
-  /** Must run inside a user gesture. */
+  /** Builds the sound the first time, and after that gets going whatever the browser has been holding back. Only a call from inside a click, tap or key press is sure to be allowed to. */
   unlock() {
-    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); if (this.blocked) this.resume(); return; }
+    if (this.ctx) { if (this.ctx.state !== 'running' && !this.away) this.ctx.resume().catch(() => {}); if (this.blocked) this.resume(); return; }
     const C = window.AudioContext || window.webkitAudioContext; if (!C) return;
     const c = (this.ctx = new C());
     const out = c.createDynamicsCompressor(); out.threshold.value = -12; out.ratio.value = 8; out.attack.value = 0.002; 
@@ -37,7 +42,7 @@ export class Audio {
     const bus = (v) => { const g = c.createGain(); g.gain.value = v; g.connect(out); return g; };
     this.music = bus(0); this.sfx = bus(this.vol.sfx); this.duck = c.createGain(); this.lp = c.createBiquadFilter(); this.lp.type = 'lowpass'; this.lp.frequency.value = 9000; this.duck.connect(this.lp).connect(this.music);
     if (STREAM) {
-      const el = (this.el = document.createElement('audio')), level = c.createGain(); level.gain.value = SONG_LEVEL; c.createMediaElementSource(el).connect(level).connect(this.duck);
+      const el = (this.el = document.createElement('audio')), level = c.createGain(); el.preload = 'auto'; level.gain.value = SONG_LEVEL; c.createMediaElementSource(el).connect(level).connect(this.duck);
       el.addEventListener('playing', () => { clearTimeout(this.slow); if (this.fadeIn) { this.fadeIn = false; this.duck.gain.setTargetAtTime(1, c.currentTime, 0.25); } });
       el.addEventListener('ended', () => { this.over = true; }); el.addEventListener('error', () => this.fallBack());
     }
@@ -113,6 +118,7 @@ export class Audio {
     const el = this.el, from = name in ONCE ? 0 : Math.max(0, (this.at[name] ?? 0) - 2); // back a couple of seconds, so it doesn't come in halfway through a word
     this.song = name; this.band = band; this.fadeIn = true; this.over = false; el.loop = !(name in ONCE); el.src = `music/${SONGS[name]}.m4a`;
     if (from) el.addEventListener('loadedmetadata', () => { if (this.song === name) el.currentTime = from; }, { once: true });
+    if (band !== name && SONGS[band] && !this.dead.has(band)) { const s = (this.spare ??= document.createElement('audio')); s.preload = 'auto'; s.src = `music/${SONGS[band]}.m4a`; } // the title screen knows which venue is next, so its song is fetched ahead and starts without a gap
     this.muffle(this.muffled); this.resume();
   }
   stopSong() { if (!this.song) return; if (!(this.song in ONCE)) this.at[this.song] = this.el.currentTime; clearTimeout(this.slow); this.el.pause(); this.song = null; }
