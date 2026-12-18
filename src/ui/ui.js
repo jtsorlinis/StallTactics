@@ -50,12 +50,14 @@ export class UI {
     this.q('.place b').textContent = name;
     const mark = { perfect: ICON.tick, fine: ICON.dash, bad: ICON.cross }, was = this.pips ?? '';
     const html = endless ? `<span>Round ${idx + 1}</span>` : Array.from({ length: total }, (_, i) => `<i class="${results[i] ?? (i === idx ? 'now' : '')}">${mark[results[i]] ?? i + 1}</i>`).join('');
+    this.root.style.setProperty('--pip-rows', endless ? 1 : Math.ceil(total / 5)); // five to a row
     if (html !== was) { this.pips = html; this.q('.pips').innerHTML = html; const just = !endless && results[idx] && this.q(`.pips i:nth-child(${idx + 1})`); if (just) just.classList.add('just'); }
     this.q('.pips').setAttribute('aria-label', endless ? '' : `Round ${idx + 1} of ${total}`);
   }
-  lives(n) {
+  /** How much Dignity is left. `mend` makes a show of one coming back. */
+  lives(n, mend = false) {
     const l = this.q('.lives'); this.hud.querySelectorAll('.lives i').forEach((s, i) => s.classList.toggle('lost', i >= n)); l.setAttribute('aria-label', `Dignity: ${n} of 3 left`);
-    if (n < this.dignity) { l.classList.remove('hit'); void l.offsetWidth; l.classList.add('hit'); } this.dignity = n;
+    l.classList.remove('hit', 'mend'); if (n < this.dignity || mend) { void l.offsetWidth; l.classList.add(mend ? 'mend' : 'hit'); } this.dignity = n;
   }
   setScore(v, bump = true) { this.score = v; if (bump) this.bump(); else this.shown = v - 1e-6; }
   bump() { const b = this.q('.score b'); b.classList.remove('bump'); void b.offsetWidth; b.classList.add('bump'); }

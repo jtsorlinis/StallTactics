@@ -117,7 +117,7 @@ export class Game {
   }
   /** Which carriage of the train this round is in, from 0. */
   get carriage() { return Math.floor(this.run.round / ENDLESS.stops); }
-  showPlace() { const r = this.run; this.ui.place(r.endless ? `Carriage ${this.carriage + 1}` : LEVELS[r.level].name, 5, r.round, r.results, r.endless); }
+  showPlace() { const r = this.run; this.ui.place(r.endless ? `Carriage ${this.carriage + 1}` : LEVELS[r.level].name, r.endless ? 0 : LEVELS[r.level].rounds.length, r.round, r.results, r.endless); }
 
   async flow() {
     const r = this.run;
@@ -152,7 +152,10 @@ export class Game {
     this.cam.shot([st.doorX - st.dir * 1.5, 1.55, 4.4], [st.doorX + st.dir * 0.1, 1.15, 0], { k: 3, cut: true });
     this.phase = 'busy';
     if (spec.rule && !this.save.known.includes(spec.rule)) { this.engine.fx.uIris.value = 99; await this.ui.ruleCard(spec.rule); this.save.known.push(spec.rule); this.persist(); }
-    this.ui.showHud(true); this.scope.after(0.5, () => this.ui.callout(r.endless ? (r.record && r.round === r.record ? 'New best' : `Round ${r.round + 1}`) : r.round === 4 ? 'Last round' : `Round ${r.round + 1}`)); this.irisOpen(V(st.doorX, 1.1, 0)); st.openDoor(true); this.audio.fx('door');
+    const total = r.endless ? 0 : LEVELS[r.level].rounds.length, half = !r.endless && r.round * 2 === total, mend = half && r.lives < 3; if (mend) r.lives++; // half way through a washroom, one Dignity back
+    this.ui.showHud(true); this.scope.after(0.5, () => this.ui.callout(r.endless ? (r.record && r.round === r.record ? 'New best' : `Round ${r.round + 1}`) : r.round === total - 1 ? 'Last round' : half ? `Halfway${mend ? '<small>One Dignity back</small>' : ''}` : `Round ${r.round + 1}`));
+    if (mend) this.scope.after(1.0, () => { this.ui.lives(r.lives, true); this.audio.fx('star', 2); }); // once the sign is on screen to see him get up
+    this.irisOpen(V(st.doorX, 1.1, 0)); st.openDoor(true); this.audio.fx('door');
     const heads = [...this.chars].filter((c) => c.kind !== 'leaver' && c.kind !== 'incoming').sort((a, b) => Math.abs(a.root.position.x - st.doorX) - Math.abs(b.root.position.x - st.doorX)); heads.slice(0, 2).forEach((c, n) => this.scope.after(0.75 + n * 0.4, () => this.glance(c, 0.9 + n * 0.3)));
     const walkIn = P.walk([st.doorOut, st.waitSpot], 2.5, Math.PI - st.dir * -0.55 * 1); // turns to look along the row
     await this.scope.wait(0.55); this.cam.wide(st, { k: 2.6 }); await walkIn; st.openDoor(false); this.scope.after(0.25, () => this.audio.fx('shut'));
@@ -241,7 +244,7 @@ export class Game {
   besidePanel(st) { return this.cam.portrait() ? [[st.cx + 0.3, 1.3, 7.6], [st.cx, 0.35, 2.6]] : [[st.cx + 1.0, 1.3, 7.6], [st.cx + 1.25, 1.15, 1]]; }
 
   async clearVenue() {
-    const r = this.run, L = LEVELS[r.level], good = r.results.filter((x) => x === 'perfect').length, bad = r.results.filter((x) => x === 'bad').length, stars = good === 5 ? 3 : good >= 3 && bad <= 1 ? 2 : 1, last = r.level === LEVELS.length - 1, healed = r.lives < 3 && !last, first = this.save.unlocked < LEVELS.length;
+    const r = this.run, L = LEVELS[r.level], good = r.results.filter((x) => x === 'perfect').length, bad = r.results.filter((x) => x === 'bad').length, stars = good === L.rounds.length ? 3 : good >= L.rounds.length * 0.6 && bad <= 1 ? 2 : 1, last = r.level === LEVELS.length - 1, healed = r.lives < 3 && !last, first = this.save.unlocked < LEVELS.length;
     if (healed) r.lives++; this.save.stars[r.level] = Math.max(this.save.stars[r.level] ?? 0, stars); this.save.unlocked = Math.max(this.save.unlocked, r.level + 1); this.save.best = Math.max(this.save.best, r.score); this.persist();
     this.engine.fx.uIris.value = 99; this.ui.lives(r.lives); const st = this.mount(L.venue, generate({ n: 5, occ: 2, door: 'right' }, this.rng)), P = this.player; P.stop(); P.root.visible = true; P.lookTarget = null; P.mood = 'calm'; P.place(V(st.cx, 0, 2.6), 0.1); P.yawTarget = null; P.set('cheer'); this.ui.showHud(false); this.phase = 'menu';
     this.cam.shot(...this.besidePanel(st), { k: 2, cut: true, fov: this.cam.portrait() ? 46 : 32, focus: V(st.cx, 1.2, 2.65), blur: 0.75 }); this.fx.confetti(V(st.cx, 2, 2.6), [st.venue.sign.bg, '#ffc400', '#ffffff'], 140); this.audio.fx('fanfare'); this.irisOpen(V(st.cx, 1.2, 2.6));
