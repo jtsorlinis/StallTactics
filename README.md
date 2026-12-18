@@ -39,3 +39,9 @@ npx wrangler d1 execute stall-tactics --remote --command "DELETE FROM scores WHE
 ```
 
 The server gives each run a signed, dated ticket and refuses scores that are impossible, too quick, or already posted. That stops casual cheating, not a determined one: the game runs in the player's browser, so a patient person can still fake a believable score.
+
+## Music
+
+The title screen, each washroom, Endless and the losing screen have a song each, generated with Suno. The files are in `public/music/`, and the table at the top of `src/core/audio.js` says which plays where.
+
+The songs are streamed, not built into the page. A build puts them in `dist/music/`, and `npm run deploy` publishes them with it. `dist/index.html` still works on its own: opened from disk, or built with `npm run build:offline`, the game plays its synthesised band instead, as it does for any song that fails to load.

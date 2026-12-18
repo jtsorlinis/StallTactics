@@ -1,5 +1,5 @@
-// Every sound is synthesised: bathroom reverb, effects and a small lounge band
-// that plays a different arrangement in each venue.
+// The effects, the bathroom reverb and a small lounge band are all synthesised, and the band has a
+// different arrangement for each venue. Recorded songs play in its place wherever they can load.
 const mtof = (m) => 440 * 2 ** ((m - 69) / 12);
 
 const TRACKS = {
@@ -13,12 +13,20 @@ const TRACKS = {
   express: { bpm: 116, swing: 0, drums: 'train', bass: 'two', comp: 'organ', lead: 'guitar', chords: [[40, 59, 64, 67, 71], [40, 59, 64, 67, 74], [45, 60, 64, 69, 72], [47, 59, 63, 66, 69]], verb: 0.28 },
 };
 
+// One song for the title screen, one for each venue and one for losing, streamed from music/ beside
+// the page. The band plays instead where they can't be: in the single-file build, on a page opened
+// straight from disk, and when a download fails.
+const SONGS = { title: '01-leave-a-gap', office: '02-quick-sync-with-dave', bar: '03-theres-a-horse-in-the-gents', airport: '04-this-is-a-personal-announcement', stadium: '05-its-gone-to-var', casino: '06-loose-cannon', orbital: '07-on-his-planet', express: '08-the-driver-is-a-dog', lost: '09-he-calls-me-champ' };
+const ONCE = { lost: 1.5 }; // these wait this many seconds, play once from the top and stop; the others loop, and pick up where they left off
+const STREAM = import.meta.env.MODE !== 'offline' && location.protocol.startsWith('http');
+const SONG_LEVEL = 0.7; // a mastered song is louder than the band; this leaves it a little in front, so the words carry
+
 export class Audio {
-  constructor() { this.ctx = null; this.vol = { music: 0.6, sfx: 0.9 }; this.track = null; this.tension = 0; this.rush = 0; }
+  constructor() { this.ctx = null; this.vol = { music: 0.6, sfx: 0.9 }; this.track = null; this.song = null; this.at = {}; this.dead = new Set(); this.tension = 0; this.rush = 0; }
 
   /** Must run inside a user gesture. */
   unlock() {
-    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
+    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); if (this.blocked) this.resume(); return; }
     const C = window.AudioContext || window.webkitAudioContext; if (!C) return;
     const c = (this.ctx = new C());
     const out = c.createDynamicsCompressor(); out.threshold.value = -12; out.ratio.value = 8; out.attack.value = 0.002; 
@@ -28,18 +36,23 @@ export class Audio {
     lim.curve = curve; out.connect(trim).connect(lim).connect(c.destination);
     const bus = (v) => { const g = c.createGain(); g.gain.value = v; g.connect(out); return g; };
     this.music = bus(0); this.sfx = bus(this.vol.sfx); this.duck = c.createGain(); this.lp = c.createBiquadFilter(); this.lp.type = 'lowpass'; this.lp.frequency.value = 9000; this.duck.connect(this.lp).connect(this.music);
+    if (STREAM) {
+      const el = (this.el = document.createElement('audio')), level = c.createGain(); level.gain.value = SONG_LEVEL; c.createMediaElementSource(el).connect(level).connect(this.duck);
+      el.addEventListener('playing', () => { clearTimeout(this.slow); if (this.fadeIn) { this.fadeIn = false; this.duck.gain.setTargetAtTime(1, c.currentTime, 0.25); } });
+      el.addEventListener('ended', () => { this.over = true; }); el.addEventListener('error', () => this.fallBack());
+    }
     const len = c.sampleRate * 1.9, ir = c.createBuffer(2, len, c.sampleRate);
     for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < len; i++) { const t = i / c.sampleRate; d[i] = (Math.random() * 2 - 1) * Math.exp(-t * 3.6) * (t < 0.07 && i % 900 < 8 ? 2.4 : 1); } }
     const mk = (dest, g) => { const v = c.createConvolver(); v.buffer = ir; const s = c.createGain(); s.gain.value = g; s.connect(v).connect(dest); return s; };
     this.verb = mk(this.sfx, 0.35); this.mverb = mk(this.lp, 1);
     const nb = (this.noiseBuf = c.createBuffer(1, c.sampleRate * 2, c.sampleRate)), nd = nb.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
     this.setVolumes(this.vol.music, this.vol.sfx);
-    if (this.pending) this.play(this.pending);
+    if (this.pending) this.play(...this.pending);
     setInterval(() => this.schedule(), 40);
   }
   setVolumes(m, s) { this.vol = { music: m, sfx: s }; if (!this.ctx) return; const t = this.ctx.currentTime; this.music.gain.setTargetAtTime(m * 1.15, t, 0.05); this.sfx.gain.setTargetAtTime(s * 1.9, t, 0.05); }
-  muffle(on) { if (this.ctx) this.lp.frequency.setTargetAtTime(on ? 480 : 9000, this.ctx.currentTime, 0.12); }
-  pauseAll(p) { if (this.ctx) (p ? this.ctx.suspend() : this.ctx.resume()); }
+  muffle(on) { this.muffled = on; if (this.ctx) this.lp.frequency.setTargetAtTime(on ? 480 : this.song ? 16000 : 9000, this.ctx.currentTime, 0.12); }
+  pauseAll(p) { this.away = p; if (!this.ctx) return; if (p) this.ctx.suspend(); else this.ctx.resume(); if (this.song) { if (p) this.el.pause(); else this.resume(); } }
 
   // ------------------------------------------------------------ primitives
   tone(f, t, dur, { type = 'sine', g = 0.2, a = 0.004, to = null, dest = this.sfx, send = 0, sendTo = this.verb, lp = null, curve = 1, detune = 0 } = {}) {
@@ -87,15 +100,35 @@ export class Audio {
   }
 
   // ----------------------------------------------------------------- music
-  play(name) {
-    this.pending = name; if (!this.ctx) return; if (this.track === name) return;
-    const c = this.ctx; this.duck.gain.cancelScheduledValues(c.currentTime); this.duck.gain.setTargetAtTime(0, c.currentTime, 0.12);
-    this.track = null; clearTimeout(this.sw); this.sw = setTimeout(() => { this.track = name; this.T = TRACKS[name]; this.stepN = 0; this.next = c.currentTime + 0.1; this.motif = this.newMotif(); this.duck.gain.setTargetAtTime(1, c.currentTime, 0.2); }, 420);
+  /** `name` is a song, or one of the band's arrangements. `band` is the arrangement to play where there's no song; with neither, the music carries on as it is. */
+  play(name, band = name) {
+    this.pending = [name, band]; if (!this.ctx) return;
+    const song = !!(this.el && SONGS[name] && !this.dead.has(name)), key = song ? name : TRACKS[band] && `band ${band}`; if (!key || key === this.key) return;
+    const c = this.ctx, idle = !this.song && !this.track, wait = song ? ONCE[name] ?? 0 : 0, begin = () => (song ? this.startSong(name, band) : this.startBand(band)), swap = () => { this.stopSong(); if (wait) this.sw = setTimeout(begin, wait * 1000); else begin(); };
+    this.key = key; this.duck.gain.cancelScheduledValues(c.currentTime); this.duck.gain.setTargetAtTime(0, c.currentTime, 0.12); this.track = null; clearTimeout(this.sw);
+    if (idle) swap(); else this.sw = setTimeout(swap, 420); // from silence there's no fade to wait for, and the first song has to start inside the tap that unlocked the sound
   }
+  startBand(name) { const c = this.ctx; this.track = name; this.T = TRACKS[name]; this.stepN = 0; this.next = c.currentTime + 0.1; this.motif = this.newMotif(); this.muffle(this.muffled); this.duck.gain.setTargetAtTime(1, c.currentTime, 0.2); }
+  startSong(name, band) {
+    const el = this.el, from = name in ONCE ? 0 : Math.max(0, (this.at[name] ?? 0) - 2); // back a couple of seconds, so it doesn't come in halfway through a word
+    this.song = name; this.band = band; this.fadeIn = true; this.over = false; el.loop = !(name in ONCE); el.src = `music/${SONGS[name]}.m4a`;
+    if (from) el.addEventListener('loadedmetadata', () => { if (this.song === name) el.currentTime = from; }, { once: true });
+    this.muffle(this.muffled); this.resume();
+  }
+  stopSong() { if (!this.song) return; if (!(this.song in ONCE)) this.at[this.song] = this.el.currentTime; clearTimeout(this.slow); this.el.pause(); this.song = null; }
+  /** Starts the song, and gives it nine seconds to be heard. If the browser won't allow it yet, the next tap or key press tries again. */
+  resume() {
+    this.blocked = false; if (this.away || this.over) return; clearTimeout(this.slow);
+    if (this.el.paused) this.slow = setTimeout(() => { if (!this.away && !this.blocked) this.fallBack(); }, 9000);
+    this.el.play().catch((e) => { if (e.name === 'NotAllowedError') this.blocked = true; });
+  }
+  /** A song that won't load or start: the band takes over, and that song isn't tried again. */
+  fallBack() { const band = this.band; if (!this.song) return; this.dead.add(this.song); this.stopSong(); this.key = TRACKS[band] ? `band ${band}` : null; if (this.key) this.startBand(band); }
   dip(dur = 1.2) { if (!this.ctx) return; const t = this.ctx.currentTime, g = this.duck.gain; g.cancelScheduledValues(t); g.setTargetAtTime(0.05, t, 0.02); g.setTargetAtTime(1, t + dur, 0.3); }
   newMotif() { const m = []; let p = 2 + Math.floor(Math.random() * 3); for (let i = 0; i < 16; i++) { p = Math.max(1, Math.min(4, p + Math.floor(Math.random() * 3) - 1)); m.push(Math.random() < (i % 4 === 0 ? 0.6 : i % 2 === 0 ? 0.4 : 0.16) ? p : 0); } return m; }
 
   schedule() {
+    if (this.song) { const rate = this.song in ONCE ? 1 : 1 + Math.min(0.3, this.rush); if (this.el.playbackRate !== rate) this.el.playbackRate = rate; } // the train's song hurries as the band does
     if (!this.track || this.ctx.state !== 'running') return; const c = this.ctx, T = this.T;
     if (this.next < c.currentTime - 0.3) this.next = c.currentTime + 0.05;
     const sp = 60 / (T.bpm * (1 + this.tension * 0.1 + this.rush)) / 4;

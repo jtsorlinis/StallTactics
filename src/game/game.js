@@ -68,7 +68,7 @@ export class Game {
     this.scope.cancel(); this.sweating = false; this.phase = 'title'; this.ui.close(); this.ui.showHud(false); this.ui.leave(); this.ui.hideVerdict(); this.engine.fx.uDanger.value = this.engine.fx.uShame.value = this.engine.fx.uDim.value = 0; this.danger = this.shame = 0; this.audio.tension = 0;
     const venue = this.save.unlocked >= LEVELS.length ? ENDLESS.venue : LEVELS[this.save.unlocked].venue;
     const spec = { office: { n: 6, occ: 3 }, bar: { n: 6, occ: 3 }, airport: { n: 6, occ: 3, dividers: 0.3 }, stadium: { n: 6, occ: 3 }, casino: { n: 6, occ: 3, smoker: 1 }, orbital: { n: 7, occ: 3 }, express: { n: 6, occ: 3, dividers: 0.3 } }[venue];
-    const st = this.mount(venue, generate({ ...spec, door: 'right' }, this.rng)); this.audio.play(venue);
+    const st = this.mount(venue, generate({ ...spec, door: 'right' }, this.rng)); this.audio.play('title', venue);
     this.player.root.visible = true; this.player.urgent = false; this.player.mood = 'calm'; this.player.stop(); this.player.lookTarget = null; this.player.urge = 0.55; this.player.place(V(st.cx + 1.35, 0, 2.5), 0.16); this.player.yawTarget = null; this.player.set('dance');
     const port = this.cam.portrait();
     this.cam.shot(port ? [st.cx + 2.4, 1.2, 8.4] : [st.cx + 2.9, 1.2, 6.9], port ? [st.cx + 1.1, 0.05, 1.2] : [st.cx - 0.25, 1.35, 1.0], { k: 1.4, fov: port ? 44 : 32, parallax: 0.8, cut: true, focus: V(st.cx + 1.35, 1.2, 2.5), blur: 0.45 });
@@ -252,7 +252,7 @@ export class Game {
 
   gameOver() {
     const r = this.run, at = r.round + 1, record = r.endless ? r.record > 0 && at > r.record : r.score > this.save.best; if (!r.endless) this.save.best = Math.max(this.save.best, r.score); this.persist();
-    const rank = RANKS.filter(([s]) => r.score >= s).pop()[1], st = this.stage, P = this.player; this.engine.fx.uIris.value = 99; this.chars.forEach((c) => { if (c.kind !== 'leaver') { c.lookTarget = P.headWorld(); c.mood = 'judge'; } }); this.ui.showHud(false); this.phase = 'menu'; this.audio.fx('over'); this.shame = 0.5;
+    const rank = RANKS.filter(([s]) => r.score >= s).pop()[1], st = this.stage, P = this.player; this.engine.fx.uIris.value = 99; this.chars.forEach((c) => { if (c.kind !== 'leaver') { c.lookTarget = P.headWorld(); c.mood = 'judge'; } }); this.ui.showHud(false); this.phase = 'menu'; this.audio.fx('over'); this.audio.play('lost'); this.shame = 0.5;
     P.stop(); P.lookTarget = null; P.place(V(st.cx, 0, 2.7), 0.15); P.yawTarget = null; P.set('facepalm'); this.mark.visible = false; this.cam.shot(...this.besidePanel(st), { k: 2, cut: true, fov: this.cam.portrait() ? 46 : 32, focus: V(st.cx, 1.2, 2.65), blur: 0.75 }); this.irisOpen(V(st.cx, 1.2, 2.7));
     this.ending = { record, rank }; this.showEnding();
   }
