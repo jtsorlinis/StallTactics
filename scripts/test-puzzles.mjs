@@ -1,8 +1,9 @@
 // Generates thousands of puzzles and checks every one has a single, fair answer.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { LEVELS, endlessRound } from '../src/game/levels.js';
 import { RULES } from '../src/ui/icons.js';
-import { generate, evaluate, isFair, judge, makeRng, isAvailable, inCloud } from '../src/game/rules.js';
+import { generate, evaluate, isFair, judge, makeRng, isAvailable, inCloud, whyWorse } from '../src/game/rules.js';
 
 const blank = (n, occ = {}, extra = {}) => ({
   n, doorSide: 'left', dividers: Array(n - 1).fill(false),
@@ -27,6 +28,21 @@ assert.equal(best(blank(5, { 0: {}, 4: { kind: 'incoming' } })), 2, 'incoming do
   const p = blank(3, { 0: {}, 2: {} }); p.dividers = [true, false];
   assert.equal(judge(p, 1).me.reasons[0].key, 'adjacent');
 }
+{
+  // The verdict names what the best spot spared you, never a penalty you share with it.
+  const why = (p, i) => { const r = judge(p, i); return whyWorse(r.me, r.ev.best); };
+  const p = blank(9, { 1: {}, 4: {}, 6: { kind: 'stance' }, 7: { kind: 'stance' } });
+  assert.equal(best(p), 0, 'one ordinary neighbour and a wall beats every other squeeze');
+  assert.equal(why(p, 3), 'between', 'both touch elbows; the second man is the difference');
+  assert.equal(why(p, 5), 'between');
+  assert.equal(why(p, 8), 'stance');
+  assert.equal(why(blank(5, { 0: {} }), 1), 'adjacent');
+  assert.equal(why(blank(5, { 0: {} }), 2), 'oneGap');
+  assert.equal(why(blank(9, { 0: {} }), 3), 'room', 'a far neighbour has no reason of his own');
+  assert.equal(why(blank(7, { 1: {}, 5: {} }, { 3: { broken: true } }), 4), 'spare', 'same elbow as the best spot, less open space beyond it');
+  assert.equal(why(blank(6, { 0: {}, 1: {} }, { 5: { puddle: true } }), 5), 'puddle');
+  assert.equal(why({ ...blank(6, { 0: {}, 5: {} }), doorSide: 'right' }, 4), 'adjacent');
+}
 
 // every diagram on a rule card must agree with the scoring
 for (const [key, r] of Object.entries(RULES)) {
@@ -42,6 +58,8 @@ for (const [key, r] of Object.entries(RULES)) {
 }
 
 let total = 0, relaxed = 0, worst = 0, ms = 0;
+const SAID = new Set(['adjacent', 'adjacentWall', 'stance', 'oneGap', 'between', 'room', 'spare', 'puddle', 'junior', 'cloud', 'door']); // every key game.js has words for
+{ const src = readFileSync(new URL('../src/game/game.js', import.meta.url), 'utf8'); for (const k of SAID) assert.ok(new RegExp(`^  ${k}: \\[`, 'm').test(src), `game.js has no words for "${k}"`); }
 const positions = new Map();
 const check = (spec, seed, label) => {
   const rng = makeRng(seed);
@@ -53,6 +71,8 @@ const check = (spec, seed, label) => {
   assert.equal(evaluate(p).best.i, p.best);
   assert.ok(isAvailable(p, p.best));
   assert.ok(!p.slots[p.best].broken);
+  const ev = evaluate(p);
+  for (const me of ev.open.slice(1)) assert.ok(SAID.has(whyWorse(me, ev.best)), `${label}: no verdict for slot ${me.i}`);
   if (p.tries >= 5000) { relaxed++; console.log('  relaxed:', label, p.tries); }
   worst = Math.max(worst, p.tries);
   const rel = p.doorSide === 'left' ? p.best : p.n - 1 - p.best;

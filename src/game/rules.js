@@ -96,12 +96,10 @@ export function scoreSlot(puzzle, i, w = BASE) {
     .map((n) => ({ ...n, c: nearCost(n.eff, w) }))
     .sort((a, b) => b.c - a.c);
   sides.forEach((n, k) => {
-    const c = n.c * (k === 0 ? 1 : w.second);
+    const c = n.cost = n.c * (k === 0 ? 1 : w.second);
     cost += c;
-    if (n.stance && n.eff <= 1) reasons.push({ key: 'stance', c });
-    else if (n.d === 1 && n.walls === 0) reasons.push({ key: 'adjacent', c });
-    else if (n.d === 1) reasons.push({ key: 'adjacentWall', c });
-    else if (n.eff <= 2) reasons.push({ key: 'oneGap', c });
+    n.key = n.stance && n.eff <= 1 ? 'stance' : n.d === 1 && n.walls === 0 ? 'adjacent' : n.d === 1 ? 'adjacentWall' : n.eff <= 2 ? 'oneGap' : null;
+    if (n.key) reasons.push({ key: n.key, c });
   });
 
   if (s.puddle) { cost += w.puddle; reasons.push({ key: 'puddle', c: w.puddle }); }
@@ -114,7 +112,25 @@ export function scoreSlot(puzzle, i, w = BASE) {
   if (c > 0) reasons.push({ key: 'door', c });
 
   reasons.sort((a, b) => b.c - a.c);
-  return { i, available: true, cost, reasons, buffer: sides[0]?.eff ?? 99, fromDoor };
+  return { i, available: true, cost, reasons, sides, buffer: sides[0]?.eff ?? 99, fromDoor };
+}
+
+/**
+ * Why `me` lost to `best`: whichever part of its score is furthest above the
+ * winner's. A penalty both spots share explains nothing, so it never wins.
+ * Returns a reason key, or 'between' when the trouble is a second neighbour
+ * close by. A neighbour too far off to have a reason of his own gives 'room'
+ * if he is the nearest man and 'spare' if he is the one on the other side.
+ */
+export function whyWorse(me, best) {
+  const side = (s, k) => s.sides[k]?.cost ?? 0;
+  const part = (s, key) => s.reasons.find((r) => r.key === key)?.c ?? 0;
+  const gaps = [
+    [side(me, 0) - side(best, 0), me.sides[0]?.key ?? 'room'],
+    [side(me, 1) - side(best, 1), me.sides[1]?.key ? 'between' : 'spare'],
+    ...['puddle', 'junior', 'cloud', 'door'].map((key) => [part(me, key) - part(best, key), key]),
+  ];
+  return gaps.reduce((a, b) => (b[0] > a[0] ? b : a))[1];
 }
 
 export function evaluate(puzzle, w = BASE) {

@@ -1,7 +1,7 @@
 // The run: venues, rounds, verdicts and everything the player sees happen.
 import * as THREE from 'three';
 import { LEVELS, ENDLESS, endlessRound, carriageSign } from './levels.js';
-import { generate, judge, makeRng, awkwardness, inCloud, isAvailable } from './rules.js';
+import { generate, judge, makeRng, awkwardness, inCloud, isAvailable, whyWorse } from './rules.js';
 import { buildStage, SLOT } from '../world/stage.js';
 import { Character, randomLook, agitate, setRim, dimRim } from '../world/character.js';
 import { Scope, clamp, damp, ease, lerp } from '../core/tween.js';
@@ -17,6 +17,9 @@ const WHY = {
   adjacentWall: ['There’s only a panel between you. He can hear you thinking.'],
   stance: ['He was muttering to himself. Now he’s muttering about you.', 'You stood by the twitchy one. He needed a lot more room.'],
   oneGap: ['One gap is polite. There was a spot with more.', 'A bit close. There was more room elsewhere.'],
+  between: ['You’ve boxed yourself in, with a man close on each side.', 'Company on both sides. You could have had less of it.'],
+  room: ['Not close, exactly. Just closer than you had to be.', 'Plenty of room, but there was a spot with more.'],
+  spare: ['There was a spot with more room around it.', 'A little more elbow room was on offer.'],
   puddle: ['You’re standing in it.', 'That puddle was not water.'],
   junior: ['That one’s for children. Everyone saw you crouch.'],
   cloud: ['You walked straight into the smoke.'],
@@ -221,8 +224,8 @@ export class Game {
       this.scope.tween(1.9, (k) => m.scale.set(0.01 + k * 1.05, 0.01 + k * 0.8, 1), ease.out); here.forEach((c, n) => this.scope.after(0.35 + n * 0.09, () => { c.lookTarget = P.headWorld(); c.mood = 'shock'; if (c.state === 'pee') c.set('stare'); }));
       head = 'Too late'; text = 'You ran out of time. Let us never speak of this.'; await this.scope.wait(0.7); this.audio.fx('trombone');
     } else {
-      await this.approach(i); const why = res.me.reasons[0].key; keys = res.me.reasons.filter((x) => x.c > 20).map((x) => RULE_OF[x.key]); if (!keys.length) keys = [RULE_OF[why]];
-      head = pick(HEADS.bad); text = `${pick(WHY[why])} Number ${res.ev.best.i + 1} was the one.`;
+      await this.approach(i); const top = res.me.reasons[0].key, said = whyWorse(res.me, res.ev.best), why = [said, top].find((k) => k === 'cloud' || k === 'puddle'); keys = res.me.reasons.filter((x) => x.c > 20).map((x) => RULE_OF[x.key]); if (!keys.length) keys = [RULE_OF[top]];
+      head = pick(HEADS.bad); text = `${pick(WHY[said])} Number ${res.ev.best.i + 1} was the one.`; // said: what the best spot spared you, not merely your biggest penalty. why: the gag to play
       const goal = st.standAt(i), near = [...here].sort((a, b) => Math.abs(a.slot - i) - Math.abs(b.slot - i)), first = near.find((c) => Math.abs(c.slot - i) <= 3), sg = first ? Math.sign(first.slot - i) : Math.sign(st.cx - goal.x) || 1, off = first ? Math.min(1.3, Math.abs(first.slot - i) * SLOT * 0.5) : 0.3;
       this.audio.dip(2.4); this.audio.fx('scratch'); this.cam.kick(0.05); this.engine.fx.uFlash.value = 0.1;
       this.cam.shot([goal.x + sg * off + sg * 0.35, 1.55, this.cam.portrait() ? 5.4 : 3.6 + off * 0.6], [goal.x + sg * off, this.cam.portrait() ? 1.2 : 1.06, 0.5], { k: 6, roll: sg * 0.055, fov: this.cam.portrait() ? 40 : 30, focus: V(goal.x + sg * off * 0.5, 1.4, goal.z), blur: 0.85 }); this.cam.zoom(0.1); this.slowmo(0.6, 0.22); this.impact(V(goal.x + sg * off * 0.5, 1.4, goal.z));
