@@ -128,6 +128,14 @@ export function meshSDF(f, [x0, y0, z0, x1, y1, z1], cell, uv = null) {
   return geo;
 }
 
+/** Vertex colours in the sculpt's local coordinates. */
+export function paint(geo, color) {
+  const p = geo.attributes.position, c = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) c.set(color(p.getX(i), p.getY(i), p.getZ(i)), i * 3);
+  geo.setAttribute('color', new BufferAttribute(c, 3));
+  return geo;
+}
+
 const cache = new Map();
 /** Builds a geometry once and reuses it for the life of the page. */
 export function cached(key, make) {

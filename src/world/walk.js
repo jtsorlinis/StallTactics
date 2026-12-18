@@ -1,0 +1,156 @@
+import { clamp, lerp, smooth } from '../core/tween.js';
+
+const { abs, atan2, ceil, cos, floor, hypot, min, max, PI, round, sin } = Math;
+const angle = (a) => atan2(sin(a), cos(a));
+
+// Distances run along the original route. Round the inside of each corner
+// with a short quadratic arc, staying clear of the wall and the door jamb.
+function route(origin, points, size) {
+  const segments = [];
+  let a = origin, length = 0;
+  for (const b of points) {
+    const dx = b.x - a.x, dz = b.z - a.z, d = hypot(dx, dz);
+    if (d < 1e-6) continue;
+    const prev = segments.at(-1), radius = prev ? min(0.48 * size, d * 0.45, prev.length * 0.45) : 0;
+    segments.push({ start: length, length: d, x: a.x, z: a.z, dx: dx / d, dz: dz / d, yaw: atan2(dx, dz), radius });
+    length += d;
+    a = b;
+  }
+  function at(distance) {
+    if (!segments.length) return { x: origin.x, z: origin.z, yaw: origin.yaw };
+    let line = segments[0];
+    for (let i = 1; i < segments.length; i++) {
+      const next = segments[i], offset = distance - next.start, r = next.radius;
+      if (offset < -r) break;
+      if (offset < r) {
+        const u = (offset + r) / (2 * r), a = -r * (1 - u) ** 2, b = r * u * u;
+        return {
+          x: next.x + a * line.dx + b * next.dx,
+          z: next.z + a * line.dz + b * next.dz,
+          yaw: line.yaw + angle(next.yaw - line.yaw) * smooth(0, 1, u),
+        };
+      }
+      line = next;
+    }
+    const d = distance - line.start;
+    return { x: line.x + line.dx * d, z: line.z + line.dz * d, yaw: line.yaw };
+  }
+  return { length, at };
+}
+
+// A footprint is the point under the ankle with the sole flat. Lock that
+// point and heading to the floor until toe-off, even through a corner.
+function localFoot(root, point, size, side, width, lift, pitch, arc, urgent) {
+  const dx = (point.x - root.x) / size, dz = (point.z - root.z) / size;
+  const c = cos(root.yaw), s = sin(root.yaw), turn = angle(point.yaw - root.yaw);
+  return {
+    x: dx * c - dz * s + side * (width * cos(turn) + arc),
+    z: dx * s + dz * c - side * width * sin(turn),
+    y: lift, p: pitch, r: turn + side * 0.09,
+    k: turn * 0.48 + side * (urgent ? -0.13 : 0.065),
+  };
+}
+
+// A half turn takes several small steps. The outside foot catches up
+// while the inside foot bears the weight, then they trade places.
+function pivot(point, from, delta, t, size) {
+  const count = max(2, ceil(abs(delta) / 1.06) + 1), beat = clamp(t) * count;
+  const root = { ...point, yaw: from + delta * smooth(0, 1, t) };
+  // Each foot starts square and finishes facing the same direction.
+  const heading = i => i < 0 ? 0 : i >= count - 2 ? 1 : smooth(0, count, i + 1.5);
+  const feet = [-1, 1].map((side) => {
+    const first = side * delta > 0 ? 0 : 1;
+    const i = first + 2 * floor((beat - first) / 2);
+    const q = smooth(0, 1, beat - i), up = sin(PI * q) * smooth(0, 1.1, abs(delta));
+    const yaw = from + delta * lerp(heading(i - 2), heading(i), q);
+    return localFoot(root, { ...point, yaw }, size, side, 0.105, 0.064 * up, 0.16 * up, 0.028 * up, false);
+  });
+  return { root, feet, weight: 0, lead: angle(from + delta - root.yaw) };
+}
+
+export class Walk {
+  constructor(root, points, speed, endYaw, size, urgent) {
+    const start = { x: root.position.x, z: root.position.z, yaw: root.rotation.y };
+    this.route = route(start, points, size);
+    this.size = size;
+    this.urgent = urgent;
+    const v = speed / size;
+    this.run = smooth(1.85, 3.65, v);
+    // Longer strides at speed, with less of each stride spent on the ground.
+    const stride = clamp(0.49 + 0.106 * v + 0.075 * max(0, v - 3), 0.44, 1.65);
+    const distance = this.route.length / size;
+    this.count = max(1, round(distance / stride));
+    this.step = distance / this.count;
+    this.contact = min(lerp(1.18, 0.86, this.run), 0.714 / this.step);
+    this.reach = min(lerp(0.281, 0.212, this.run), this.step * 0.49);
+    this.marks = Array.from({ length: this.count + 1 }, (_, i) => this.route.at(i * this.step * size));
+    this.first = this.marks[0];
+    this.last = this.marks[this.count];
+    this.startTurn = angle(this.first.yaw - start.yaw);
+    this.endTurn = angle((endYaw ?? this.last.yaw) - this.last.yaw);
+    this.before = abs(this.startTurn) * 0.116;
+    this.after = abs(this.endTurn) * 0.13;
+    this.duration = distance / v + (distance ? 0.16 : 0);
+    this.time = 0;
+  }
+
+  // t counts steps from the first heel strike. Consecutive contacts of
+  // the same foot are two beats apart. The last step brings the feet level.
+  foot(root, t, i) {
+    const n = 2 * floor((t - i) / 2) + i, age = t - n;
+    const { step, count, run, contact, size } = this;
+    const start = n < 0, last = n >= count - 1;
+    const toe = lerp(0.65, 1.02, run), heel = lerp(-0.29, -0.11, run);
+    const stance = n === -2 ? 1 : contact;
+    const up = clamp((age - stance) / (2 - stance));
+    const swing = smooth(0, 1, up), arc = sin(PI * swing);
+    const out = n === -2 || last ? 0 : toe;
+    const strike = n + 2 >= count ? 0 : heel;
+    let pitch = out * smooth(0.52, 1, age / stance);
+    if (!start) pitch += heel * (1 - smooth(0, 0.19, age / stance));
+    if (!last && age > stance) {
+      pitch = lerp(out, strike, smooth(0.16, 0.86, up)) + 0.12 * sin(2 * PI * up) * (1 - up);
+    }
+    const from = clamp(n + 1, 0, count), to = clamp(n + 3, 0, count);
+    if (last) return localFoot(root, this.last, size, i ? 1 : -1, 0.105, 0, pitch, 0, this.urgent);
+
+    const lift = (0.081 + 0.197 * run) * sin(PI * up) ** 1.48 * (1 + 0.12 * cos(PI * up));
+    const narrow = this.urgent ? 0.083 : 0.093;
+    const width = lerp(from === 0 ? 0.105 : narrow, to === count ? 0.105 : narrow, swing);
+    // Leave the toe behind briefly, then pass the support leg. On the
+    // closing step the trailing foot catches up instead of overtaking it.
+    let travel = swing - 2.9 * up ** 6 * (1 - up) ** 2;
+    if (n === count - 2) travel = smooth(0, 1, up + 1.8 * run * up ** 2 * (1 - up) ** 2);
+    const point = this.route.at(lerp(from, to, travel) * step * size);
+    const a = this.marks[from], b = this.marks[to];
+    point.yaw = a.yaw + angle(b.yaw - a.yaw) * swing;
+    return localFoot(root, point, size, i ? 1 : -1, width, lift, pitch, arc * 0.026, this.urgent);
+  }
+
+  update(dt) {
+    this.time += dt;
+    const elapsed = this.time - this.before;
+    if (elapsed < 0) {
+      const turn = pivot(this.first, this.first.yaw - this.startTurn, this.startTurn, this.time / this.before, this.size);
+      return { ...turn, phase: -PI };
+    }
+    if (elapsed >= this.duration) {
+      const t = this.after ? (elapsed - this.duration) / this.after : 1;
+      const turn = pivot(this.last, this.last.yaw, this.endTurn, t, this.size);
+      return { ...turn, phase: this.count * PI, done: t >= 1 };
+    }
+    // A beat to set off and a short closing step. Ease the distance at
+    // either end while matching the cruising speed at both joins.
+    const beat = (this.count + 1) * elapsed / this.duration;
+    const total = this.step * this.count;
+    let d = beat * this.step - this.reach;
+    if (d < this.reach) d = (d + this.reach) ** 2 / (4 * this.reach);
+    else if (beat > this.count) d = total - this.reach * (this.count + 1 - beat) ** (this.step / this.reach);
+    const root = this.route.at(d * this.size);
+    const feet = [this.foot(root, beat - 1, 0), this.foot(root, beat - 1, 1)];
+    const weight = smooth(0, 0.95, beat) * smooth(this.count + 1, this.count, beat) * min(1, this.step / 0.44);
+    const ahead = this.route.at(min(this.route.length, d * this.size + 0.39));
+    const lead = angle(ahead.yaw - root.yaw) + this.endTurn * smooth(this.count, this.count + 1, beat);
+    return { root, feet, weight, lead, phase: (beat - 1) * PI };
+  }
+}
