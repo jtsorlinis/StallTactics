@@ -27,6 +27,7 @@ export class Audio {
     // A browser keeps a page silent until it has been clicked, tapped or typed in, unless it already trusts the site. So everything is set up
     // now, and the first song fetched, in case this one lets the music start by itself; if not, the first touch of any kind starts it at once.
     this.unlock(); for (const e of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(e, () => this.unlock(), { capture: true, passive: true });
+    document.addEventListener('visibilitychange', () => this.pauseAll(document.hidden)); // listened for from the start: a tab opened in the background may be brought forward while the game is still loading
   }
 
   /** Builds the sound the first time, and after that gets going whatever the browser has been holding back. Only a call from inside a click, tap or key press is sure to be allowed to. */
@@ -55,6 +56,8 @@ export class Audio {
     if (this.pending) this.play(...this.pending);
     setInterval(() => this.schedule(), 40);
   }
+  /** True while the browser is still keeping the page silent, which the first click, tap or key press ends. */
+  get held() { return !!this.ctx && (this.ctx.state !== 'running' || !!this.blocked); }
   setVolumes(m, s) { this.vol = { music: m, sfx: s }; if (!this.ctx) return; const t = this.ctx.currentTime; this.music.gain.setTargetAtTime(m * 1.15, t, 0.05); this.sfx.gain.setTargetAtTime(s * 1.9, t, 0.05); }
   muffle(on) { this.muffled = on; if (this.ctx) this.lp.frequency.setTargetAtTime(on ? 480 : this.song ? 16000 : 9000, this.ctx.currentTime, 0.12); }
   pauseAll(p) { this.away = p; if (!this.ctx) return; if (p) this.ctx.suspend(); else this.ctx.resume(); if (this.song) { if (p) this.el.pause(); else this.resume(); } }

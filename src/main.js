@@ -18,25 +18,27 @@ try { const s = JSON.parse(localStorage.getItem(KEY)); if (s) { Object.assign(sa
 const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* play on without saving */ } };
 
 const canvas = document.getElementById('view'), root = document.getElementById('ui');
-const audio = new Audio(), ui = new UI(root, audio), boot = ui.boot();
+// What loading does, in order: what the screen says meanwhile, and about how many milliseconds that part took on the laptop it was timed on.
+// The loading screen fills at that pace, then at this machine's own once it has seen how the first parts went.
+const STAGES = [['Mopping the floors', 30], ['Polishing the porcelain', 590], ['Seating the regulars', 740], ['Delaying the flights', 175], ['Filling the stands', 155], ['Stacking the chips', 140], ['Sealing the airlock', 480], ['Refilling the soap', 420], ['Holding the door', 220]];
+const audio = new Audio(), ui = new UI(root, audio), boot = ui.boot(STAGES);
 
 async function main() {
-  await boot.step(0.2, 'Mopping the floors');
+  await boot.next();
   await Promise.race([document.fonts.load('900 40px "Overpass Variable"'), new Promise((r) => setTimeout(r, 2500))]);
   let engine;
-  try { engine = new Engine(canvas); } catch (e) { console.error(e); await boot.step(0, 'This game needs WebGL 2, which this browser has turned off or doesn’t support.'); return; }
+  try { engine = new Engine(canvas); } catch (e) { console.error(e); boot.fail('This game needs WebGL 2, which this browser has turned off or doesn’t support.'); return; }
   const rig = new LightRig(engine.scene, 2048), venues = new VenueCache(engine), fx = new Effects(engine.scene), cam = new CameraRig(engine);
-  await boot.step(0.4, 'Polishing the porcelain');
+  // Everyone is made now, so that no washroom waits for its crowd later. It is the slow part of loading, so each crowd is a stage of its own.
   const rng = makeRng(7);
-  for (const v of ['office', 'bar', 'airport']) for (let i = 0; i < 5; i++) new Character(randomLook(v, rng));
-  await boot.step(0.6, 'Seating the regulars');
-  for (const v of ['stadium', 'casino', 'orbital']) for (let i = 0; i < 5; i++) new Character(randomLook(v, rng));
+  for (const v of ['office', 'bar', 'airport', 'stadium', 'casino', 'orbital']) { await boot.next(); for (let i = 0; i < 5; i++) new Character(randomLook(v, rng)); }
   new Character(agitate({ ...randomLook('casino', rng), alien: false }));
-  await boot.step(0.8, 'Refilling the soap');
+  await boot.next();
   const game = new Game({ engine, rig, venues, fx, ui, audio, cam, save, persist, scores: new Scores(save, persist) });
   game.applyVolume(); game.applyQuality();
   ui.onTool = (a) => game.tool(a);
   await game.toTitle();
+  await boot.next();
   engine.updaters.push((dt, t, real) => game.update(dt, t, real));
   engine.step(0.016);
   // Full speed in play, while anything is being touched and just after a change of scene. Otherwise save power.
@@ -47,7 +49,10 @@ async function main() {
     if (ui.covered(now)) return STILL;
     return (phase === 'title' || phase === 'menu') && now > busyTill ? REST : PLAY;
   };
-  await boot.step(1);
+  await boot.next();
+  // Most browsers keep a page silent until it has been touched. Asking for that touch here means the title screen always opens with its song.
+  const quiet = () => audio.held && !save.muted && save.settings.music > 0;
+  if (quiet()) await boot.enter(() => !quiet());
   engine.start(); boot.done();
 
   const ndc = (e) => [(e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2];
@@ -56,7 +61,7 @@ async function main() {
   canvas.addEventListener('pointerup', (e) => game.tap(...ndc(e)));
   addEventListener('keydown', (e) => { audio.unlock(); if (!e.repeat || e.key.startsWith('Arrow')) game.key(e); });
   addEventListener('contextmenu', (e) => { if (!e.target.closest?.('input')) e.preventDefault(); });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { if (game.phase === 'choose' && game.autoPause !== false) game.pause(); audio.pauseAll(true); } else audio.pauseAll(false); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && game.phase === 'choose' && game.autoPause !== false) game.pause(); });
   engine.onResize = () => cam.refit();
   if (import.meta.env.DEV) (await import('./dev.js')).devtools(game, engine);
 }

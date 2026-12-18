@@ -234,6 +234,63 @@ export class UI {
   }
   hideTitle(now) { const t = this.t; this.t = null; if (t) { if (now) t.remove(); else this.drop(t, 350); } }
 
-  boot() { const b = el(`<div class="boot" role="status"><div class="men">${ICON.man.repeat(5)}</div><p>Mopping the floors</p></div>`); this.root.append(b); return { step: (k, txt) => { b.querySelectorAll('.men svg').forEach((s, i) => s.classList.toggle('on', i < k * 5)); if (txt) b.querySelector('p').textContent = txt; return new Promise((r) => setTimeout(r, 20)); }, done: () => { b.classList.add('done'); setTimeout(() => b.remove(), 450); } }; }
+  /**
+   * The loading screen: five men who fill with yellow from the feet up as the work gets done. `stages` is that work in order, each
+   * [what the screen says meanwhile, about how many milliseconds it takes]. Call `next()` as each stage starts and once more when the
+   * last is done. The page is too busy to draw during a stage, so the men are set filling at the pace the stage should take and left
+   * to it: only transforms move, which a browser keeps moving without the page's help. They stop just short of the stage's end.
+   */
+  boot(stages) {
+    const b = el(`<div class="boot" role="status"><div class="men">${[0, 1, 2, 3, 4].map((i) => `<i style="--i:${i}">${ICON.man}<b>${ICON.man}</b></i>`).join('')}</div><p>${stages[0][0]}</p></div>`), men = [...b.querySelectorAll('.men > i')], say = b.querySelector('p');
+    const sum = (k) => stages.slice(0, k).reduce((s, x) => s + x[1], 0), all = sum(stages.length), ease = (x) => 1 - (1 - clamp(x)) ** 2, STEPS = 16;
+    const drawn = () => new Promise((r) => { requestAnimationFrame(() => setTimeout(r)); setTimeout(r, 80); }); // the next frame is on screen, or this is a tab nobody is looking at
+    let n = 0, began = 0, from = 0, to = 0, since = 0, lasts = 1, live = [], tall = 0;
+    /**
+     * Sends the fill from wherever it has got to on to `k`, over `ms` and slowing as it goes, one man after another. Each man is given
+     * his whole path as keyframes, starting from where this reckons he is, not from where the browser thinks he is: Chrome loses track
+     * of a move it is running for the page when that move began late, and would start him again from empty.
+     */
+    const run = (k, ms) => {
+      const now = performance.now() + 20, at = Math.min(k, from + (to - from) * ease((now - since) / lasts)), old = live, moving = !still.matches && ms > 1; // 20 ms: about how long a change takes to reach the screen
+      live = []; tall ||= men[0].offsetHeight;
+      men.forEach((m, i) => {
+        const path = Array.from({ length: STEPS + 1 }, (_, j) => clamp((moving ? at + (k - at) * ease(j / STEPS) : k) * 5 - i)), full = path.findIndex((f) => f > 0.999), top = m.lastElementChild, man = top.firstElementChild;
+        m.style.setProperty('--f', path[STEPS]);
+        if (moving && path[0] !== path[STEPS]) live.push(top.animate(path.map((f) => ({ transform: `translateY(${(1 - f) * tall}px)` })), { duration: ms, fill: 'forwards' }), man.animate(path.map((f) => ({ transform: `translateY(${(f - 1) * tall}px)` })), { duration: ms, fill: 'forwards' }));
+        if (full >= 0 && !m.classList.contains('on')) { m.style.setProperty('--t', `${Math.round((full / STEPS) * ms)}ms`); m.classList.add('on'); } // a hop as he fills
+      });
+      for (const a of old) a.cancel();
+      from = at; to = k; since = now; lasts = ms;
+    };
+    this.root.append(b);
+    return {
+      next: async () => {
+        const now = performance.now(), stage = stages[n], done = sum(n) - stages[0][1]; if (n === 1) began = now; // the first stage is mostly waiting, so it says little about how fast this machine is
+        if (!stage) run(1, 200);
+        else {
+          const sure = done > 400, pace = sure ? clamp((now - began) / done, 0.25, 8) : 1, s = sum(n) / all, e = sum(n + 1) / all; say.textContent = stage[0]; n++;
+          run(still.matches ? s : s + (e - s) * 0.96, stage[1] * pace * (sure ? 1.4 : 2.5)); // until the pace is known, allow for a much slower machine
+        }
+        await drawn();
+      },
+      fail: (txt) => { say.textContent = txt; for (const a of live) a.cancel(); for (const m of men) { m.classList.remove('on'); m.style.setProperty('--f', 0); } },
+      /**
+       * Waits for a click, a tap or a key: the one thing a browser asks for before it lets a page make any sound.
+       * Also ends by itself once `free()` says the sound has started some other way.
+       */
+      enter: (free) => new Promise((r) => {
+        const go = (e) => {
+          if (e?.type === 'keydown') { if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || /^(Escape|Tab|Shift|Control|Alt|Meta|CapsLock|ContextMenu|F\d+)$/.test(e.key)) return; e.preventDefault(); e.stopPropagation(); }
+          b.removeEventListener('pointerup', go); removeEventListener('keydown', go, true); clearInterval(poll);
+          const t = this.t; if (t?.isConnected) { const p = t.parentNode, after = t.nextSibling; t.remove(); p.insertBefore(t, after); } // the title made its entrance behind this screen: put it back so it makes it again
+          r();
+        };
+        const poll = setInterval(() => { if (free()) go(); }, 150);
+        say.textContent = matchMedia('(pointer: coarse)').matches ? 'Tap to go in' : 'Click or press any key to go in'; b.classList.add('ready');
+        b.addEventListener('pointerup', go); addEventListener('keydown', go, true);
+      }),
+      done: () => { b.classList.add('done'); setTimeout(() => b.remove(), 450); },
+    };
+  }
 }
 export { fmt };
