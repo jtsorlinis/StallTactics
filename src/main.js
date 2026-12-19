@@ -31,8 +31,13 @@ const canvas = document.getElementById('view'), root = document.getElementById('
 // someone before them needed too. The loading screen fills at this pace until it has seen how this machine does, and a machine that
 // has loaded the game before goes by its own times. The game says what they were in the console when run with `npm run dev`.
 const COSTS = [20, 395, 81, 9, 8, 91, 578, 78, 1, 82, 1, 20, 32, 19, 77, 25, 55, 73, 1, 18, 9, 56, 80, 1, 1, 1, 3, 58, 42, 1, 1, 348, 89, 332, 176];
+// The last two are the graphics: the title screen's washroom and its reflections, and the first frame, where every shader is built. A
+// phone is slower at those than its pace through the rest says, and the fill would reach the top with them still to do and wait there.
+// So a touch screen is told to expect three times as long of them: if that is too long, the fill only finishes in a hurry. It is a
+// guess for a first visit, like the rest of these. After that a phone goes by its own times too.
+const GRAPHICS = 2, PHONE = 3, costs = matchMedia('(pointer: coarse)').matches ? COSTS.map((c, i) => (i < COSTS.length - GRAPHICS ? c : c * PHONE)) : COSTS;
 const WORDS = ['Mopping the floors', 'Polishing the porcelain', 'Seating the regulars', 'Delaying the flights', 'Filling the stands', 'Stacking the chips', 'Sealing the airlock', 'Refilling the soap', 'Holding the door'];
-const audio = new Audio(), ui = new UI(root, audio), boot = loading(root, COSTS, WORDS);
+const audio = new Audio(), ui = new UI(root, audio), boot = loading(root, costs, WORDS);
 
 async function main() {
   await boot.step();
