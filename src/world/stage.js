@@ -104,7 +104,7 @@ export function buildStage(engine, rig, venues, venueName, puzzle) {
     for (let i = 0; i < uv.count; i++) uv.setXY(i, left + uv.getX(i) * width, uv.getY(i) * DEPTH);
     const m = new THREE.Mesh(geo, mat); m.rotation.x = up ? -Math.PI / 2 : Math.PI / 2; m.position.set(cx, y, DEPTH / 2); m.receiveShadow = up; g.add(m); return m;
   };
-  ctx.noReflect(flat(s.floor, 0, true)); flat(s.ceil, H, false);
+  ctx.noReflect(flat(s.floor, 0, true)); flat(s.ceil, H, false); ctx.emit(s.ceil);
   const seg = (y, h, d) => { const a = doorX - DOOR_W / 2 - 0.09, b = doorX + DOOR_W / 2 + 0.09; for (const [p, q] of [[left, a], [b, right]]) if (q - p > 0.02) box(g, s.trim, q - p, h, d, (p + q) / 2, y, d / 2, { r: 0.006 }); };
   seg(0.055, 0.11, 0.025); if (v.split < DOOR_H) seg(v.split, 0.045, 0.035); else box(g, s.trim, width, 0.045, 0.035, cx, v.split, 0.0175, { r: 0.006 });
   for (const [x, o] of [[left, 1], [right, -1]]) { box(g, s.trim, 0.025, 0.11, DEPTH, x + o * 0.0125, 0.055, DEPTH / 2, { r: 0.004, cast: false }); box(g, s.trim, 0.035, 0.045, DEPTH, x + o * 0.0175, v.split, DEPTH / 2, { r: 0.004, cast: false }); }
@@ -163,9 +163,9 @@ export function buildStage(engine, rig, venues, venueName, puzzle) {
   engine.scene.background = new THREE.Color(0x05070b);
   rig.configure(mood ? v.lightFor(mood) : v.light, { left, right, down: v.light.down && spread(left, right, v.light.down.every) });
   const f = engine.fx, gr = v.grade;
-  f.uSat.value = gr.sat; f.uContrast.value = gr.contrast; f.uVignette.value = gr.vignette; f.uShadow.value.setHex(gr.shadow, THREE.LinearSRGBColorSpace); f.uHigh.value.setHex(gr.high, THREE.LinearSRGBColorSpace);
+  f.uSat.value = gr.sat; f.uContrast.value = gr.contrast; f.uVignette.value = gr.vignette; engine.renderer.toneMappingExposure = gr.expose; f.uShadow.value.setHex(gr.shadow, THREE.LinearSRGBColorSpace); f.uHigh.value.setHex(gr.high, THREE.LinearSRGBColorSpace);
 
-  let doorOpen = 0, doorTarget = 0, time = 0;
+  let doorOpen = 0, doorV = 0, doorTarget = 0, time = 0;
   const ray = new THREE.Raycaster(), hit = new THREE.Vector3();
   const wallPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -0.42), floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 
@@ -192,8 +192,9 @@ export function buildStage(engine, rig, venues, venueName, puzzle) {
     },
     update(dt) {
       time += dt;
-      doorOpen = damp(doorOpen, doorTarget, 7, dt);
-      leaf.rotation.y = -dir * doorOpen * 1.6; spill.material.opacity = doorOpen * 0.8;
+      // hung on a spring: it swings a touch past open, and knocks against its frame on the way back
+      for (let left = Math.min(dt, 0.1); left > 1e-5; left -= 0.016) { const h = Math.min(left, 0.016); doorV += ((doorTarget - doorOpen) * 62 - doorV * 8.6) * h; doorOpen += doorV * h; if (doorOpen < 0) { doorOpen = 0; doorV *= -0.35; } }
+      leaf.rotation.y = -dir * doorOpen * 1.6; spill.material.opacity = Math.min(1, doorOpen) * 0.8;
       for (const q of slots) {
         q.hover = damp(q.hover, q.targetHover, 16, dt);
         const pulse = 0.85 + 0.15 * Math.sin(time * 7);

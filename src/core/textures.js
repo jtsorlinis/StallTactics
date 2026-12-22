@@ -196,6 +196,16 @@ export function plaster(o) {
   }, { meters: M, px: 512 });
 }
 
+/** Bare boards running up the texture, each its own colour. The grain starts afresh where one board butts on to the next. */
+export function planks(o) {
+  const M = 1.8, w = 0.15, n = Math.round(M / w), A = rgb(o.color), B = rgb(o.color2);
+  return bake((x, y) => {
+    const i = mod(Math.floor(x / w), n), u = mod(x, w), v = mod(y + hash(i, 3) * M, M), k = step(0.001, 0.005, Math.min(u, w - u, v, M - v));
+    const grain = noise(x / M * 96, v * 1.7, 96, i), fine = fbm(x / M * 150, v * 2.8, 150, 3, i + 40), s = (0.74 + hash(i, 9) * 0.4) * (0.82 + 0.18 * (grain + fine)) * (0.25 + 0.75 * k);
+    const c = mix(A, B, hash(i, 5)); return { c: [c[0] * s, c[1] * s, c[2] * s], h: k * 0.004 + fine * 0.0006, r: 0.8 };
+  }, { meters: M, px: 512 });
+}
+
 export function brick(o) {
   const M = 2, g = grid(0.25, 0.08, 0.5), A = rgb(o.color), B = rgb(o.color2), G = rgb(o.grout);
   return bake((x, y) => {

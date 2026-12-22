@@ -31,8 +31,8 @@ const upperWeights = (w) => (x, y, z) => {
   const [t, q] = armAt(x, y, z, w), a = armW(t, q), e = sm(-0.05, 0.05, t - RIG.upper), h = (1 - a) * sm(0.95, 0.8, y), R = x > 0;
   return [[B.spine, 1 - a - h], [B.hips, h], [R ? B.rsh : B.lsh, a * (1 - e)], [R ? B.rel : B.lel, a * e]];
 };
-const legWeights = (x, y, foot) => {
-  const t = (HJ - y) / CL, mid = (1 - sm(0.0, 0.065, abs(x))) * sm(0.24, 0.1, t), g = sm(-0.02, 0.11, t) * (1 - 0.9 * mid), // the seam between the legs stays with the hips
+const legWeights = (x, y, foot, seam = 0.9) => {
+  const t = (HJ - y) / CL, mid = (1 - sm(0.0, 0.065, abs(x))) * sm(0.24, 0.1, t), g = sm(-0.02, 0.11, t) * (1 - seam * mid), // the seam between the legs stays with the hips
     k = sm(-0.075, 0.075, t - RIG.thigh), f = foot ? sm(0.155, 0.084, y) : 0, r = sm(-0.028, 0.028, x), out = [[B.hips, 1 - g]];
   for (const [s, hp, kn, ft] of [[1 - r, B.lhp, B.lkn, B.lft], [r, B.rhp, B.rkn, B.rft]]) if (s > 0.01) out.push([hp, g * s * (1 - k)], [kn, g * s * k * (1 - f)], [ft, g * s * k * f]);
   return out;
@@ -186,29 +186,30 @@ export const playerGeo = () => cached('player', () => {
   // Few shapes, each joined to the next with one wide blend, so that the gloss has nothing to catch on.
   const f = (x, y, z) => {
     const ax = abs(x), t = (ax - w) * SA + (SHY - y) * CA, lat = (ax - w - t * SA) * CA + (y - SHY + t * CA) * SA; // along his arm, and across it
-    let d = smin(ellipsoid(x, y, z, 0, 1.13, 0, 0.192, 0.198, 0.135), ellipsoid(x, y, z, 0, 0.915, 0.021, 0.178, 0.214, 0.15), 0.096); // chest into belly
-    d = smin(d, capsule(ax, y, z, 0, SHY, 0, 0.161, SHY - 0.014, 0, 0.082, 0.078), 0.077); // one level line across the shoulders
-    let a = capsule(ax, y, z, w - 0.012, SHY - 0.004, 0, W[0], W[1], 0, 0.072, 0.05);
+    let d = smin(ellipsoid(x, y, z, 0, 1.13, 0, 0.192, 0.198, 0.135), ellipsoid(x, y, z, 0, 0.94, 0.017, 0.178, 0.186, 0.146), 0.096); // chest into belly, which stops short of his legs so that no fold of it shows when they cross
+    d = smin(d, capsule(ax, y, z, 0, SHY - 0.004, 0, 0.128, SHY - 0.002, 0, 0.083, 0.081), 0.08); // one easy line across the shoulders
+    let a = capsule(ax, y, z, w - 0.004, SHY - 0.024, 0, W[0], W[1], 0, 0.062, 0.05);
     a = smin(a, ellipsoid(lat, t, z, 0, 0.505, 0.003, 0.058, 0.081, 0.071), 0.022); // a mitt, flat to his side
     a = smin(a, capsule(lat, t, z, -0.01, 0.464, 0.054, -0.02, 0.493, 0.077, 0.03, 0.024), 0.013); // and its thumb
-    d = smin(d, a, 0.055);
+    d = smin(d, a, 0.075);
     let l = capsule(ax, y, z, RIG.hipX, HJ, 0, A[0], A[1], 0, 0.098, 0.06);
+    l = smin(l, capsule(-ax, y, z, RIG.hipX, HJ, 0, A[0], A[1], 0, 0.098, 0.06), 0.012); // the other one: where they all but touch they are one piece, as a gap that thin can't be meshed
     l -= 0.007 * bump(y - 0.31, 0.093);
     // A broad toe and a short, flat contact patch, rolled up at each end.
     const boot = ellipsoid(ax, y, z, A[0], 0.058, 0.067, 0.087, 0.073, 0.153);
     l = smin(l, smax(boot, 0.002 - y, 0.023), 0.039);
-    return smin(d, l, 0.06);
+    return smin(d, l, 0.045);
   };
   const up = upperWeights(w), weights = (x, y, z) => {
-    if (y < HJ + 0.02 && abs(x) < 0.3) return legWeights(x, y, true);
+    if (y < HJ + 0.02 && abs(x) < 0.3) return legWeights(x, y, true, 0.25); // his thighs carry the seam along, or it would hang there in full view when they part
     const [t, q] = armAt(x, y, z, w), a = armW(t, q), h = (1 - a) * sm(1.0, 0.84, y);
     return up(x, y, z).filter(([b]) => b !== B.spine && b !== B.hips).concat([[B.spine, 1 - a - h], [B.hips, h]]);
   };
   const geo = weigh(meshSDF(f, [-0.7, -0.025, -0.19, 0.7, 1.38, 0.24], 0.0145), weights);
   // Warmer vinyl on the mitts, soles and underside of the body.
   return paint(geo, (x, h, z) => {
-    const amber = sm(0.91, 0.01, h) * 0.16 + sm(0.13, 0.026, h) * 0.24
-      + 0.23 * sm(0.486, 0.58, abs(x)) + 0.13 * sm(0.04, -0.15, z);
+    const amber = sm(0.91, 0.01, h) * 0.07 + sm(0.13, 0.026, h) * 0.17
+      + 0.17 * sm(0.486, 0.58, abs(x)) + 0.05 * sm(0.04, -0.15, z);
     return [1, 1 - amber, 1];
   });
 });

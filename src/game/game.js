@@ -4,6 +4,7 @@ import { LEVELS, ENDLESS, endlessRound, carriageSign } from './levels.js';
 import { generate, judge, makeRng, awkwardness, inCloud, isAvailable, whyWorse } from './rules.js';
 import { buildStage, SLOT } from '../world/stage.js';
 import { Character, randomLook, agitate, setRim, dimRim } from '../world/character.js';
+import { ContactShadows } from '../world/shadows.js';
 import { Scope, clamp, damp, ease, lerp } from '../core/tween.js';
 import { heatColor } from '../ui/ui.js';
 
@@ -36,7 +37,7 @@ export class Game {
     this.player = new Character(null, { player: true }); engine.scene.add(this.player.root); this.player.root.visible = false;
     this.ghost = new Character(null, { player: true, ghost: true }); this.ghost.set('pee'); this.ghost.setGhost(0); engine.scene.add(this.ghost.root); engine.noReflect.add(this.ghost.root);
     this.mark = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.9), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, color: 0xff4a30, polygonOffset: true, polygonOffsetFactor: -5 })); this.mark.rotation.x = -Math.PI / 2; this.mark.visible = false; engine.scene.add(this.mark); engine.noReflect.add(this.mark);
-    this.accident = null; this.torchAt = V(0, 1, 0); this.footT = 0;
+    this.shadows = new ContactShadows(engine); this.accident = null; this.torchAt = V(0, 1, 0); this.footT = 0;
   }
 
   // ------------------------------------------------------------ scene setup
@@ -346,7 +347,7 @@ export class Game {
     // feet
     const lean = -this.cam.lean(t); for (const c of [...this.chars, this.player, g]) c.leanBy(lean);
     for (const c of [...this.chars, this.player]) { if (!c.root.visible) continue; c.update(dt); if (c.wild && dt > 0) this.mutter(c, dt); if (c.state === 'walk') { const n = Math.floor(c.phase / Math.PI); if (n !== c.stepN) { c.stepN = n; this.audio.fx('step', c === this.player ? 1 : 0.35); } } }
-    this.fx.update(dt, t, this.power); this.cam.update(dt, t); this.ui.track(); this.ui.update(dtRaw, t);
+    this.shadows.update([...this.chars, this.player]); this.fx.update(dt, t, this.power); this.cam.update(dt, t); this.ui.track(); this.ui.update(dtRaw, t);
     f.uDanger.value = Math.max(0, this.danger ?? 0); f.uShame.value = damp(f.uShame.value, this.shame ?? 0, 5, dt); f.uFlash.value = damp(f.uFlash.value, 0, 7, dt); f.uDim.value = damp(f.uDim.value, 0, 6, dt);
   }
 }

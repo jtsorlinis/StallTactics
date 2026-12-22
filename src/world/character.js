@@ -93,7 +93,7 @@ const HAIR = {
   ring: (x, y, z) => { const t = smooth(0.275, 0.185, y + 0.018 * sin(x * 30)) * smooth(0.075, -0.015, z); return smax(headD(x, y, z, -0.006 + 0.026 * t) - strands(x, y, z, 0.0022) * t, nape(y, z, 0.07), 0.015); },
   long: (x, y, z) => smax(smin(headD(x, y, z, 0.026), smax(ellipsoid(x, y, z, 0, 0.02, -0.07, 0.155, 0.24, 0.105), -(y + 0.16), 0.03), 0.06) - 0.0032 * sin(x * 80 + sin(y * 20)), hairline(y, z, 0.03, 0.75), 0.03),
   bun: (x, y, z) => smin(HAIR.short(x, y, z), sphere(x, y, z, 0, 0.37, -0.1, 0.066) - 0.003 * sin(Math.atan2(x, y - 0.37) * 14), 0.016),
-  ponytail: (x, y, z) => smin(HAIR.short(x, y, z), smin(capsule(x, y, z, 0, 0.25, -0.19, 0, 0.16, -0.235, 0.036, 0.046), capsule(x, y, z, 0, 0.16, -0.235, 0, 0.0, -0.225, 0.046, 0.012), 0.03) - 0.003 * sin(x * 130), 0.02),
+  ponytail: (x, y, z) => HAIR.short(x, y, z),
   mohawk: (x, y, z) => min(smax(smax(headD(x, y, z, 0.006), hairline(y, z, 0.07), 0.01), nape(y, z, 0.1), 0.01), smax(smin(headD(x, y, z, 0.085 + 0.022 * sin(Math.atan2(y - 0.18, z) * 22)), headD(x, y, z, 0.02), 0.02), max(abs(x) - 0.026, hairline(y, z, 0.11, 0.5), 0.1 - y), 0.02)),
 };
 // Below each hat's rim only; nothing may poke through the crown.
@@ -102,6 +102,10 @@ const hairGeo = (k, hat) => {
   const cut = UNDER[hat], f = HAIR[k];
   return sculpt(`hair-${k}-${cut ?? ''}`, cut ? (x, y, z) => smax(smin(f(x, y, z), 1, 0.001), max(y - cut, headD(x, y, z, 0.034)), 0.006) : f, [-0.34, -0.22, -0.36, 0.34, 0.56, 0.3], k === 'curly' || k === 'afro' || k === 'wild' ? 0.0125 : 0.0145, SHEEN);
 };
+
+// The tail of a ponytail and the band that holds it, which hang from the back of the head.
+const TAIL = [0, 0.252, -0.182];
+const tailGeo = () => sculpt('ponytail', (x, y, z) => smin(smin(capsule(x, y, z, 0, 0.25, -0.185, 0, 0.15, -0.247, 0.027, 0.046), capsule(x, y, z, 0, 0.15, -0.247, 0, -0.01, -0.236, 0.046, 0.011), 0.03), sphere(x, y, z, 0, 0.252, -0.18, 0.03), 0.01) - 0.0032 * sin(Math.atan2(x, z + 0.24) * 9 + y * 22), [-0.08, -0.06, -0.32, 0.08, 0.31, -0.12], 0.0105, SHEEN);
 
 const dome = (x, y, z, k, cut) => smax(headD(x, y, z, k), cut - y, 0.012);
 const HATS = {
@@ -134,8 +138,9 @@ const BEARDS = {
   full: (x, y, z) => {
     const line = 0.037 + 0.121 * smooth(0.061, 0.17, abs(x));
     const edge = max(y - line, -z - 0.016);
-    const jaw = headD(x, y, z, 0.025 + 0.018 * smooth(0.11, 0, y)) - 0.0025 * sin(x * 105 + z * 40);
-    const beard = smax(jaw - 0.009 * cos(x * 59) * smooth(0.085, 0, y), edge, 0.025);
+    const full = smooth(0.004, -0.062, edge); // thin where it starts and thick at the chin, so it grows out of the face instead of being strapped to it
+    const jaw = headD(x, y, z, -0.004 + full * (0.026 + 0.02 * smooth(0.11, 0, y))) - 0.0025 * sin(x * 105 + z * 40) * full;
+    const beard = smax(jaw - 0.009 * cos(x * 59) * smooth(0.085, 0, y) * full, edge, 0.012);
     return min(beard, BEARDS.tash(x, y, z));
   },
   goatee: (x, y, z) => smax(headD(x, y, z, 0.017) - 0.0015 * sin(x * 160), ellipsoid(x, y, z, 0, 0.008, 0.125, 0.048, 0.04, 0.095), 0.014),
@@ -163,7 +168,8 @@ const fabric = (key, draw) => cachedCanvas(`fab-${key}`, 1024, 512, (c) => { for
 const placket = (c, back, ink = 'rgba(20,30,50,.16)') => {
   c.strokeStyle = ink; c.lineWidth = 3; c.beginPath();
   if (back) { c.moveTo(90, 166); c.quadraticCurveTo(256, 190, 422, 166); c.moveTo(256, 180); c.lineTo(256, 512); } else { c.moveTo(243, 0); c.lineTo(243, 512); c.moveTo(269, 0); c.lineTo(269, 512); }
-  c.stroke(); if (back) return; c.fillStyle = 'rgba(255,255,255,.95)'; for (let y = 70; y < 500; y += 62) { c.beginPath(); c.arc(256, y, 6.5, 0, 7); c.fill(); c.stroke(); } c.strokeRect(318, 176, 66, 74);
+  c.stroke(); if (back) return; c.fillStyle = 'rgba(255,255,255,.95)'; for (let y = 70; y < 500; y += 62) { c.beginPath(); c.arc(256, y, 6.5, 0, 7); c.fill(); c.stroke(); }
+  c.fillStyle = 'rgba(20,30,50,.05)'; c.beginPath(); c.moveTo(318, 172); c.lineTo(384, 172); c.lineTo(384, 232); c.lineTo(351, 250); c.lineTo(318, 232); c.closePath(); c.fill(); c.lineWidth = 2.5; c.stroke(); c.beginPath(); c.moveTo(318, 184); c.lineTo(384, 184); c.stroke(); // breast pocket
 };
 // One monochrome map for the whole wardrobe. The pocket tops sit just below the belt.
 const trouserSeams = (c, back) => {
@@ -238,24 +244,45 @@ const rim = { uRim: { value: new THREE.Color() } }, rimBase = new THREE.Color(0.
 export const setRim = (color, k) => { rimBase.set(color).multiplyScalar(k); dimRim(1); };
 export const dimRim = (p) => { faceLight.value = p; rim.uRim.value.copy(rimBase).multiplyScalar(0.1 + 0.9 * p); };
 
-function clothMaterial({ color = 0xffffff, rough = 0.82, map = null, metal = 0, coat = 0, ghost = false, tint = false }) {
+// What each kind of surface does with the room's main lamp, on top of the ordinary shading.
+const SURFACE = {
+  // Light gets a little way into skin and comes out red, so the edge of a shadow on it is warm and soft. The hero's vinyl does the same in amber.
+  soft: `outgoingLight += diffuseColor.rgb * uTint * lamp * exp(-pow((nl - 0.04) / 0.34, 2.0)) * 0.2;`,
+  // Hair shines in a band round the head, broken up strand by strand, wherever its fall turns the light towards you.
+  hair: `vec3 fall = up - normal * dot(up, normal); fall = normalize(fall / max(length(fall), 0.05) + normal * (strand * 0.11 - 0.06));
+        float th = dot(fall, normalize(directionalLights[0].direction + toEye)), band = pow(max(0.0, 1.0 - th * th), 70.0) + 0.35 * pow(max(0.0, 1.0 - th * th), 14.0);
+        outgoingLight += lamp * band * smoothstep(-0.25, 0.5, nl) * mix(diffuseColor.rgb, vec3(1.0), 0.16) * uShine;`,
+  // The nap of a cloth catches light at its edges, which is what tells wool from plastic.
+  nap: `outgoingLight += diffuseColor.rgb * lamp * pow(1.0 - facing, 2.0) * saturate(nl * 0.6 + 0.4) * 0.3 * (1.0 - 0.8 * diffuseColor.g); // white has none to spare`,
+};
+const SKIN_GLOW = new THREE.Color(0.62, 0.21, 0.13), VINYL_GLOW = new THREE.Color(1.4, 0.94, 0.15);
+
+function clothMaterial({ color = 0xffffff, rough = 0.82, map = null, metal = 0, coat = 0, ghost = false, tint = false, weave = false, soft = null, hair = 0, scalp = null, heat = null }) {
   const m = coat ? new THREE.MeshPhysicalMaterial({ color, roughness: rough, metalness: metal, clearcoat: coat, clearcoatRoughness: 0.2 }) : new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal });
   if (map) m.map = map;
   if (tint) m.vertexColors = true; // for sculpts that were painted
   if (ghost) { m.transparent = true; m.opacity = 0; }
+  const fab = map || weave, at = hair || heat, own = ghost ? '' : (soft ? SURFACE.soft : '') + (hair ? SURFACE.hair : '') + (weave ? SURFACE.nap : '');
   m.onBeforeCompile = (s) => {
-    hookLights(s); s.uniforms.uRim = rim.uRim;
-    if (map) s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vFab; attribute vec3 fab;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFab = fab;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform vec3 uRim;${map ? ' varying vec3 vFab;' : ''}`)
+    hookLights(s); s.uniforms.uRim = rim.uRim; if (soft) s.uniforms.uTint = { value: soft }; if (hair) { s.uniforms.uShine = { value: hair }; s.uniforms.uScalp = { value: scalp }; } if (heat) s.uniforms.uHeat = heat;
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>${fab ? '\nvarying vec3 vFab; attribute vec3 fab;' : ''}${at ? '\nvarying vec3 vAt;' : ''}`).replace('#include <begin_vertex>', `#include <begin_vertex>${fab ? '\nvFab = fab;' : ''}${at ? '\nvAt = position;' : ''}`);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform vec3 uRim;${fab ? ' varying vec3 vFab;' : ''}${at ? ' varying vec3 vAt;' : ''}${soft ? ' uniform vec3 uTint;' : ''}${hair ? ' uniform float uShine; uniform vec3 uScalp;' : ''}${heat ? ' uniform float uHeat;' : ''}`)
       .replace('#include <map_fragment>', map ? `vec2 q = vec2(clamp(vFab.x / 0.56, -0.496, 0.496), (vFab.y + 0.25) / 0.78);
         vec2 cuv = vec2(vFab.z < 0.0 ? 0.75 - q.x * 0.5 : 0.25 + q.x * 0.5, q.y);
         diffuseColor *= textureGrad(map, cuv, dFdx(q) * 0.5, dFdy(q) * 0.5);` : '')
-      .replace('#include <opaque_fragment>', `float facing = saturate(dot(normal, normalize(vViewPosition))), rimF = pow(1.0 - facing, 3.0);
-        outgoingLight += uRim * rimF * (0.25 + diffuseColor.rgb);
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        ${weave ? `vec2 yarn = vFab.xy * 820.0; diffuseColor.rgb *= 1.0 + (1.0 - smoothstep(0.6, 1.9, max(fwidth(yarn.y), 0.5 * fwidth(yarn.x)))) * (0.06 * sin(yarn.x + yarn.y) + 0.03 * sin(yarn.x - yarn.y)); // a twill, close up` : ''}
+        ${hair ? `float round = atan(vAt.x, vAt.z + 0.04), strand = 0.5 * sin(round * 19.0 + vAt.y * 12.0) + 0.3 * sin(round * 47.0 - vAt.y * 9.0) + 0.2 * sin(round * 101.0 + vAt.y * 15.0);
+        diffuseColor.rgb *= 1.0 + 0.1 * strand;
+        diffuseColor.rgb = mix(uScalp * 0.82, diffuseColor.rgb, 0.3 + 0.7 * max(smoothstep(0.045, 0.135, vAt.y - max(0.0, abs(vAt.x) - 0.04) * 0.5 + max(0.0, vAt.z) * 0.9), smoothstep(-0.18, -0.2, vAt.z))); // clipped short towards the neck, where the skin shows through` : ''}
+        ${heat ? 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.075, 0.012), 0.88 * smoothstep(-0.42, 0.42, uHeat * 2.5 - 1.45 - vAt.y / 0.242) * smoothstep(0.0, 0.15, uHeat)); // fills up like a thermometer' : ''}`)
+      .replace('#include <opaque_fragment>', `vec3 toEye = normalize(vViewPosition), up = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz), lamp = directionalLights[0].color; float facing = saturate(dot(normal, toEye)), rimF = pow(1.0 - facing, 3.0), nl = dot(normal, directionalLights[0].direction);
+        outgoingLight += uRim * rimF * (0.25 + diffuseColor.rgb * (1.0 - 0.4 * diffuseColor.g)) * smoothstep(-0.7, 0.15, dot(normal, up)); // it comes from overhead, so not on the underside of a hem
+        ${own}
         ${ghost ? 'diffuseColor.a *= 0.5 + 0.5 * pow(1.0 - facing, 1.6); outgoingLight = mix(outgoingLight, diffuseColor.rgb * 1.5, 0.6);' : ''}
         #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => `cloth${map ? 1 : 0}${coat ? 1 : 0}${ghost ? 1 : 0}`;
+  m.customProgramCacheKey = () => `cloth${map ? 1 : 0}${coat ? 1 : 0}${ghost ? 1 : 0}${weave ? 1 : 0}${soft ? 1 : 0}${hair ? 1 : 0}${heat ? 1 : 0}`;
   return m;
 }
 
@@ -304,7 +331,7 @@ const BRIGHT = { 0x1a1411: 0xd8d4cc, 0x3a2417: 0xb5482a, 0x6d4526: 0xd9b263 };
 export const agitate = (look) => ({ ...look, hairColor: BRIGHT[look.hairColor] ?? look.hairColor, wild: true, hat: null, headphones: false, glasses: null, hair: look.alien ? null : 'wild' });
 
 const FURY = new THREE.Color(0xe0371c);
-const PLAYER = 0xffc400, FLUSHED = new THREE.Color(0xff5a1f), FRESH = new THREE.Color(PLAYER);
+const PLAYER = 0xffca10; // comes out as the sign's yellow under these lamps
 
 // --------------------------------------------------------------------- rig
 const JOINTS = ['hipX', 'hipY', 'hipZ', 'hipRX', 'hipRY', 'hipRZ', 'spX', 'spY', 'spZ', 'hdX', 'hdY', 'hdZ', 'lsX', 'lsY', 'lsZ', 'lE', 'rsX', 'rsY', 'rsZ', 'rE', 'hop', 'sq'];
@@ -334,7 +361,7 @@ export class Character {
     this.state = 'idle'; this.t = this.seed; this.stateT = 0; this.phase = 0; this.speed = 0;
     this.j = Object.fromEntries(JOINTS.map((k) => [k, 0])); this.v = { ...this.j }; this.lurch = { x: 0, v: 0 }; this.yawV = 0; this.f = [-1, 1].map((s) => ({ x: s * 0.105, z: 0, y: 0, p: 0, r: s * 0.12, k: s * 0.12 }));
     this.lookTarget = null; this.lookK = 0; this.mood = 'calm'; this.blink = 1 + Math.random() * 3; this.nodT = 9; this.dancePhase = 0;
-    this.bob = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 }; this.anchor = null;
+    this.bob = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 }; this.anchor = null; this.swings = [];
     this.rigUp(); if (player) this.buildPlayer(); else this.buildPerson(look);
     this.size = look?.height ?? 1; this.root.scale.setScalar(this.size);
     this.root.traverse((o) => { if (o.isMesh) { o.castShadow = !o.userData.noShadow && !ghost; o.receiveShadow = !o.userData.noShadow; if (o.isSkinnedMesh) o.frustumCulled = false; } });
@@ -363,11 +390,10 @@ export class Character {
     // A broad face on the stockier builds and a longer one on the lanky ones.
     const width = 1.21 + (BUILD[k.build][0] - 1) * 0.48;
     this.head.scale.set(width, k.build === 'slim' ? 1.22 : 1.14, 1.15);
-    const skin = this.mat({ color: k.skin, rough: 0.56 }); if (k.wild && !k.alien) { this.flush = skin.color; this.skinTone = skin.color.clone(); }
-    const map = k.torso === 'hoodie' ? fabric(`hoodie-${k.shirt}`, FABRIC.hoodie([hexs(k.shirt)])) : k.fabric ? fabric(`${k.fabric[0]}-${k.fabric[1].join()}`, FABRIC[k.fabric[0]](k.fabric[1])) : null;
-    const top = this.mat({ color: map ? 0xffffff : k.shirt, rough: k.rough ?? 0.85, map, tint: true });
-    const pants = this.mat({ color: k.pants, rough: 0.88, tint: true, map: fabric('trousers', trouserSeams) }), shoe = this.mat({ color: k.shoes, rough: 0.4 }), sole = this.mat({ color: k.shoes === 0xf1f1ee ? 0xdedcd4 : k.shoes === 0xd4453a ? 0xf1f1ee : 0x0e0e10, rough: 0.8 });
-    const kind = k.untucked ? 'tee' : k.torso;
+    const skin = this.mat({ color: k.skin, rough: 0.56, soft: SKIN_GLOW }); if (k.wild && !k.alien) { this.flush = skin.color; this.skinTone = skin.color.clone(); }
+    const kind = k.untucked ? 'tee' : k.torso, map = k.torso === 'hoodie' ? fabric(`hoodie-${k.shirt}`, FABRIC.hoodie([hexs(k.shirt)])) : k.fabric ? fabric(`${k.fabric[0]}-${k.fabric[1].join()}`, FABRIC[k.fabric[0]](k.fabric[1])) : null;
+    const top = this.mat({ color: map ? 0xffffff : k.shirt, rough: k.rough ?? 0.85, map, tint: true, weave: !k.rough && kind !== 'puffer' });
+    const pants = this.mat({ color: k.pants, rough: 0.88, tint: true, map: fabric('trousers', trouserSeams), weave: !k.lifePack && !k.gloves }), shoe = this.mat({ color: k.shoes, rough: 0.4 }), sole = this.mat({ color: k.shoes === 0xf1f1ee ? 0xdedcd4 : k.shoes === 0xd4453a ? 0xf1f1ee : 0x0e0e10, rough: 0.8 });
     this.wear(topGeo(kind, k.build, !!k.short), top); this.wear(trousersGeo(k.build, !!k.shorts), pants);
     if (k.short) this.wear(bareArmsGeo(shoulderX(kind, k.build)), skin);
     if (k.shorts) {
@@ -386,9 +412,16 @@ export class Character {
       A.hand = this.add(A.el, handGeo(), k.gloves ? this.mat({ color: k.gloves, rough: 0.6 }) : skin, 0, -0.205, 0); A.hand.scale.set(-A.s * 1.3, 1.22, 1.28); // thumbs forward, fingers curl inwards
       const ft = new THREE.Group(); ft.position.y = -RIG.ankle; ft.scale.set(1.17, 1.07, 1.05); A.ft.add(ft); this.add(ft, G.shoe(), shoe); this.add(ft, G.sole(), sole); if (lace) this.add(ft, G.lace(), lace);
     }
-    const face = this.mat({ color: k.skin, rough: 0.56, tint: true }); face.color = skin.color; // one colour between them, so a flush reaches both
+    const face = this.mat({ color: k.skin, rough: 0.56, tint: true, soft: SKIN_GLOW }); face.color = skin.color; // one colour between them, so a flush reaches both
     this.add(this.head, HEAD(), face); this.add(this.spine, neckGeo(), skin);
-    if (k.hair) { const hair = k.hat && ['afro', 'mohawk', 'bun', 'curly', 'quiff'].includes(k.hair) ? 'short' : k.hair; this.add(this.head, hairGeo(hair, k.hat), this.mat({ color: k.hairColor, rough: 0.56, tint: true })); if (k.beard) this.add(this.head, beardGeo(k.beard), this.mat({ color: k.hairColor, tint: true, rough: 0.62 })); }
+    if (k.hair) { const hair = k.hat && ['afro', 'mohawk', 'bun', 'curly', 'quiff'].includes(k.hair) ? 'short' : k.hair; const mane = this.mat({ color: k.hairColor, rough: 0.6, tint: true, hair: { curly: 0.05, afro: 0.04, wild: 0.07 }[hair] ?? 0.11, scalp: hair === 'long' ? new THREE.Color(k.hairColor).multiplyScalar(0.7) : skin.color });
+      this.add(this.head, hairGeo(hair, k.hat), mane);
+      if (hair === 'ponytail') {
+        const n = new THREE.Group(); n.position.set(...TAIL); this.head.add(n); this.add(n, tailGeo(), mane).position.set(...TAIL).negate();
+        this.add(n, cached('hair-band', () => new THREE.TorusGeometry(0.031, 0.0125, 10, 22).rotateX(-1.02)), this.mat({ color: 0xd4453a, rough: 0.7 }), 0, -0.022, -0.014);
+        this.swings.push({ n, x: { x: 0, v: 0 }, z: { x: 0, v: 0 }, k: 7, turn: 0.13, w: 13, lo: -0.08, hi: 1.15, hang: 1 });
+      }
+      if (k.beard) this.add(this.head, beardGeo(k.beard), this.mat({ color: k.hairColor, tint: true, rough: 0.62 })); }
     if (k.hat) {
       const on = new THREE.Group(); on.position.set(0, 0.026, -0.004); on.rotation.x = -0.09; this.head.add(on);
       this.add(on, hatGeo(k.hat), this.mat({ color: k.hatColor, tint: true, rough: k.hat === 'tophat' || k.hat === 'hardhat' ? 0.35 : 0.85 }));
@@ -414,7 +447,7 @@ export class Character {
     }
     if (k.headphones) { const hm = this.mat({ color: 0x1d2126, rough: 0.35 }); const b = this.add(this.head, cached('hpband', () => new THREE.TorusGeometry(0.2, 0.014, 8, 32, PI)), hm, 0, 0.18, -0.01); b.scale.y = 1.08; for (const s of [-1, 1]) { const c = this.add(this.head, cached('hpcup', () => new THREE.CylinderGeometry(0.05, 0.05, 0.04, 20).rotateZ(PI / 2)), hm, s * 0.192, 0.16, -0.005); c.scale.z = 1.1; } }
     if (k.backpack) {
-      const pack = this.add(this.spine, backpackGeo(k.build, kind === 'puffer'), this.mat({ color: k.backpack, rough: 0.75 }));
+      const pack = this.pack = this.add(this.spine, backpackGeo(k.build, kind === 'puffer'), this.mat({ color: k.backpack, rough: 0.75 }));
       const trim = this.mat({ color: 0x283144 });
       box(pack, trim, 0.18, 0.015, 0.012, 0, 0.172, -0.334);
       box(pack, this.mat({ color: 0xd4d8e1, metal: 0.45 }), 0.017, 0.046, 0.014, -0.055, 0.154, -0.344).rotation.z = 0.21;
@@ -422,14 +455,20 @@ export class Character {
       for (const x of [-0.01, 0.01]) box(pack, trim, 0.007, 0.034, 0.009, x, 0.303, -0.308);
     }
     if (k.lifePack) {
-      const pack = this.add(this.spine, lifePackGeo(), this.mat({ color: 0xe9eef3, rough: 0.4 }));
+      const pack = this.pack = this.add(this.spine, lifePackGeo(), this.mat({ color: 0xe9eef3, rough: 0.4 }));
       const trim = this.mat({ color: k.lifePack === 0xffffff ? 0x344260 : k.lifePack, rough: 0.48 });
       for (const x of [-0.075, 0.075]) this.add(pack, cached('tank-band', () => new THREE.CylinderGeometry(0.042, 0.042, 0.065, 16)), trim, x, 0.22, -0.25);
       box(pack, this.mat({ color: 0x1b2438 }), 0.056, 0.166, 0.028, 0, 0.236, -0.252);
       const light = glow(0x5ceaff, 2.1); this.mats.push(light);
       for (let i = 0; i < 3; i++) box(pack, light, 0.032, 0.012, 0.012, 0, 0.277 - i * 0.027, -0.268);
     }
-    if (k.scarf) { const a = this.mat({ color: k.scarf[0] }), b = this.mat({ color: k.scarf[1] }); this.add(this.spine, cached('scarf', () => new THREE.TorusGeometry(0.094, 0.037, 14, 30).rotateX(PI / 2)), a, 0, 0.478, -0.005).scale.y = 1.15; this.tail = new THREE.Group(); this.tail.position.set(0.093, 0.46, -0.13); this.spine.add(this.tail); for (let i = 0; i < 5; i++) box(this.tail, i % 2 ? b : a, 0.079, 0.066, 0.026, 0, -0.03 - i * 0.062, -0.018 - i * 0.002, { r: 0.005 }); }
+    if (k.scarf) {
+      const a = this.mat({ color: k.scarf[0], rough: 0.9 }), b = this.mat({ color: k.scarf[1], rough: 0.9 });
+      this.add(this.spine, cached('scarf', () => new THREE.TorusGeometry(0.094, 0.037, 14, 30).rotateX(PI / 2)), a, 0, 0.478, -0.005).scale.y = 1.15;
+      const n = new THREE.Group(); n.position.set(0.082, 0.475, -0.105); this.spine.add(n);
+      for (let i = 0; i < 5; i++) box(n, i % 2 ? b : a, 0.08, 0.07, 0.034, 0, -0.03 - i * 0.056, -0.022 + (i > 2 ? (i - 2) * 0.003 : -(2 - i) * 0.004), { r: 0.014 });
+      this.swings.push({ n, x: { x: 0, v: 0 }, z: { x: 0, v: 0 }, k: 5, turn: 0.05, w: 12, lo: -0.02, hi: 1.1, hang: 0.4, rest: 0.56 });
+    }
     if (k.alien) { const g = this.mat({ color: 0xffe14f, rough: 0.3 }); this.ants = [-1, 1].map((s) => { const n = new THREE.Group(); n.position.set(s * 0.055, 0.33, 0); n.rotation.z = -s * 0.35; this.head.add(n); this.add(n, cached('ant', () => new THREE.CylinderGeometry(0.009, 0.014, 0.17, 10)), skin, 0, 0.085, 0); this.add(n, cached('antb', () => new THREE.SphereGeometry(0.03, 16, 12)), g, 0, 0.18, 0); return { n, s }; }); }
 
     // face
@@ -452,10 +491,10 @@ export class Character {
   }
 
   buildPlayer() {
-    const y = this.mat({ color: PLAYER, rough: 0.43, coat: 0.38, tint: !this.ghost }); this.skinMat = y;
+    const y = this.mat({ color: PLAYER, rough: 0.43, coat: 0.38, tint: !this.ghost, soft: VINYL_GLOW }); this.skinMat = y;
     this.wear(playerGeo(), y);
     for (const A of [this.L, this.R]) { A.hand = new THREE.Group(); A.hand.position.y = -0.24; A.el.add(A.hand); }
-    this.headMat = this.ghost ? y : this.mat({ color: PLAYER, rough: 0.4, coat: 0.48 });
+    this.flushed = { value: 0 }; this.headMat = this.ghost ? y : this.mat({ color: PLAYER, rough: 0.4, coat: 0.48, soft: VINYL_GLOW, heat: this.flushed });
     this.ball = this.add(this.head, cached('p-head', () => new THREE.SphereGeometry(PLAYER_HEAD, 48, 32)), this.headMat, 0, PLAYER_HEAD + 0.005, 0);
     if (this.ghost) { // depth first, so you see one clean silhouette instead of its insides
       const pre = new THREE.MeshBasicMaterial({ colorWrite: false, transparent: true }); this.mats.push(pre); const a = this.wear(playerGeo(), pre), b = this.add(this.ball, this.ball.geometry, pre); a.renderOrder = b.renderOrder = 7; y.depthWrite = false;
@@ -582,7 +621,25 @@ export class Character {
         const shiver = pulse((t * 0.11 + s * 0.37) % 1, 0.935, 0.951, 0.97, 1);
         p.lsZ -= 0.16 * shiver; p.rsZ += 0.16 * shiver;
         add.hdZ = sin(t * 40) * 0.016 * shiver; add.spY = sin(t * 42) * 0.012 * shiver;
-        k = 6; break;
+        k = 6;
+        // Everyone has a way of passing the time, and comes back to it every so often. The hero is too tense for one.
+        if (this.player) break;
+        const habit = this.look.headphones ? 4 : Math.floor(rnd(s + 3) * 4), on = pulse((t * 0.085 + rnd(s + 4)) % 1, 0.06, 0.14, 0.62, 0.7) * (1 - this.lookK);
+        if (habit === 0) { // a hand on the wall, and his weight on the hand
+          const R = rnd(s + 6) < 0.5, q = R ? 1 : -1, a = R ? 'r' : 'l';
+          p[`${a}sX`] = lerp(p[`${a}sX`], -1.78, on); p[`${a}sY`] = lerp(p[`${a}sY`], -q * 0.12, on); p[`${a}sZ`] = lerp(p[`${a}sZ`], q * 0.2, on); p[`${a}E`] = lerp(p[`${a}E`], -0.24, on);
+          p.spX += 0.17 * on; p.spZ += q * 0.07 * on; p.hipX += q * 0.02 * on; p.hipZ = 0.05 * on; p.hdX += 0.14 * on; p.hdZ -= q * 0.05 * on;
+        } else if (habit === 1) { // up on his toes and down again, looking anywhere but here
+          const up = on * (0.5 - 0.5 * cos(t * 2.5));
+          lf.p = rf.p = 0.3 * up; p.hipY += 0.056 * up; p.hipZ = 0.022 * up; p.spX -= 0.03 * on; p.hdX = lerp(p.hdX, -0.3 + 0.05 * sin(t * 1.25), on); p.hdY = lerp(p.hdY, sin(t * 0.7) * 0.3, on); fk = 14;
+        } else if (habit === 2) { // works a crick out of his neck
+          const a = t * 1.7; p.hdZ += 0.3 * sin(a) * on; p.hdX += (0.2 * cos(a) - 0.04) * on; p.hdY *= 1 - on; p.lsZ -= 0.1 * on * (1 + cos(a)); p.rsZ += 0.1 * on * (1 + cos(a)); k = lerp(6, 9, on);
+        } else if (habit === 3) { // reads the ceiling from one end to the other
+          p.hdX = lerp(p.hdX, -0.42, on); p.hdY = lerp(p.hdY, sin(t * 0.55) * 0.55, on); p.spX -= 0.05 * on;
+        } else { // nods along to whatever is in the headphones
+          const b = t * 5.4; p.hdX += 0.07 * sin(b); p.spZ += 0.03 * sin(b / 2); p.hipX += 0.012 * sin(b / 2); p.lsZ -= 0.05 * max(0, sin(b)); p.rsZ += 0.05 * max(0, sin(b)); k = 11;
+        }
+        break;
       }
       case 'relief': {
         const inhale = pulse(st, 0, 0.12, 0.16, 0.38), sigh = smooth(0.1, 0.58, st);
@@ -767,7 +824,7 @@ export class Character {
 
   /** Loose parts lag behind: the hero's floating head, antennae and scarves. */
   follow(dt) {
-    if (!(this.player || this.ants || this.tail) || dt <= 0) return;
+    if (!(this.player || this.ants || this.swings.length || this.pack) || dt <= 0) return;
     const j = this.j, r = this.root, b = this.bob, yaw = r.rotation.y;
     // Track the actual neck in world space so a lean still pulls the head
     // and loose accessories in the right direction after a turn.
@@ -784,7 +841,13 @@ export class Character {
       this.ball.scale.set(1 - q * 0.5, 1 + q, 1 - q * 0.5);
     }
     this.ants?.forEach(({ n, s }) => { n.rotation.z = -s * (this.wild ? 0.75 : 0.35) - ox * 5 + sin(this.t * 2.1 + s) * 0.04 + (this.wild ? sin(this.t * 37 + s * 2) * 0.09 : 0); n.rotation.x = oz * 5 + j.hdX * -0.2 + sin(this.t * 1.7 + s * 2) * 0.05; });
-    if (this.tail) { this.tail.rotation.x = clamp(-oz * 4 + j.spX, -0.05, 1.1); this.tail.rotation.z = 0.095 - ox * 4; }
+    // What hangs off him trails behind when he sets off, flies out when he turns, and stays plumb when he tips his head.
+    for (const q of this.swings) {
+      const head = q.n.parent === this.head, tip = j.spX + j.hipRX + (head ? j.hdX : 0), turn = this.yawV + this.v.spY + (head ? this.v.hdY : 0);
+      for (let left = min(dt, 0.1); left > 1e-5; left -= 0.02) { const h = min(left, 0.02); spring(q.x, -oz * q.k - tip * q.hang + abs(turn) * q.turn * 0.4, q.w, 0.3, h); spring(q.z, ox * q.k + turn * q.turn, q.w, 0.3, h); }
+      q.n.rotation.set(clamp(q.x.x, q.lo, q.hi), 0, (q.rest ?? 0) + clamp(q.z.x, -0.9, 0.9));
+    }
+    if (this.pack) this.pack.position.y = clamp(ly * 0.5, -0.014, 0.014); // rides up as he drops
   }
 
   face(dt) {
@@ -815,7 +878,7 @@ export class Character {
       q.happy.value = d(q.happy.value, F.happy ?? 0, 22); q.tense.value = d(q.tense.value, F.tense ?? 0, 26);
       q.g.value = d(q.g.value, worried && !bad && m !== 'bliss' ? 0.85 : 0); q.o.value = d(q.o.value, F.o); q.c.value = d(q.c.value, F.c); q.w.value = d(q.w.value, F.w); q.q.value = d(q.q.value, F.q ?? 0); q.t.value = this.t; q.blush.value = d(q.blush.value, F.blush ?? 0, 5); q.browY.value = d(q.browY.value, F.by); q.browT.value = d(q.browT.value, F.bt);
       q.look.value.set(d(q.look.value.x, clamp(side * 0.05 + dartX * 0.014, -0.02, 0.02), 16), d(q.look.value.y, clamp(rise * 0.04 + dartY * 0.006, -0.012, 0.014), 16));
-      this.heat = d(this.heat ?? 0, hot ? clamp((u - 0.55) * 1.7) : bad ? 0.55 : 0, 4); this.headMat.color.lerpColors(FRESH, FLUSHED, this.heat * 0.8); return;
+      this.heat = d(this.heat ?? 0, hot ? clamp((u - 0.55) * 1.7) : bad ? 0.55 : 0, 4); this.flushed.value = this.heat; return;
     }
     if (this.wild) { this.wildFace(dt, shut, side, rise); return; }
     const judge = m === 'judge', shock = m === 'shock';

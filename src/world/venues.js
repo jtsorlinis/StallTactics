@@ -1,6 +1,7 @@
 // The venues: palette, surfaces, fixtures, dressing and lighting.
 import * as THREE from 'three';
-import { tiles, plaster, brick, block, panels, damask, concrete, canvasTexture } from '../core/textures.js';
+import { tiles, plaster, brick, block, panels, damask, concrete, planks, canvasTexture } from '../core/textures.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { box, cyl, ball, plane, tube, std, glow, neonSign, drawMan, FONT, glowTexture } from './kit.js';
 import { meshSDF, cached, ellipsoid, smin, box as sBox } from '../core/sdf.js';
 import { EXPRESS } from './express.js';
@@ -12,6 +13,19 @@ export const surf = (set, extra = {}) => {
 };
 export const chrome = (c = 0xdfe6ea, r = 0.14) => std(c, r, 1, { envMapIntensity: 1.6 });
 export const porcelain = (color = 0xf7f8f6, o = {}) => new THREE.MeshPhysicalMaterial({ color, roughness: 0.2, clearcoat: 1, clearcoatRoughness: 0.06, envMapIntensity: 0.95, ...o });
+
+/**
+ * A ceiling, lit by what bounces up off the floor. The lamps are all fixed to it or hang from it, so on their own they
+ * would leave it black, and it is a good part of the picture in the long rooms. `like` lends it a surface that the room
+ * has already baked.
+ */
+export const overhead = (color, bounce, like = null, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, emissive: color, emissiveIntensity: bounce, ...(like && { map: like.map, emissiveMap: like.map, normalMap: like.normalMap }), ...o });
+/** The same box many times over, in one draw: beams, slats and strip lights. `at` is a list of centres. */
+export function many(g, mat, w, h, d, at, { r = 0.01, geo = null } = {}) {
+  const m = new THREE.InstancedMesh(geo ?? cached(`many${w.toFixed(3)},${h},${d}`, () => new RoundedBoxGeometry(w, h, d, 1, Math.min(r, w / 2.01, h / 2.01, d / 2.01))), mat, at.length), o = new THREE.Matrix4();
+  at.forEach((p, i) => m.setMatrixAt(i, o.makeTranslation(...p))); m.computeBoundingSphere(); g.add(m); return m;
+}
+const REACH = 10; // how far out from the wall a ceiling is dressed: as much of it as any camera sees
 
 // ----------------------------------------------------------------- dressing
 function poster(g, draw, w, h, x, y, { frame = 0x1b1b1d, px = 512, z = 0.02, tilt = 0 } = {}) {
@@ -54,7 +68,8 @@ function dryer(g, mat, dark, x, y) {
   box(g, dark, 0.2, 0.03, 0.1, x, y - 0.17, 0.12, { r: 0.01 });
   cyl(g, dark, 0.035, 0.035, 0.02, x, y + 0.04, 0.2).rotation.x = Math.PI / 2;
 }
-function clock(g, x, y, rim = 0x22262c) {
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+function clock(g, x, y, c, rim = 0x22262c) {
   cyl(g, std(rim, 0.4), 0.2, 0.2, 0.05, x, y, 0.03, { seg: 40 }).rotation.x = Math.PI / 2;
   const tex = canvasTexture(256, 256, (c) => {
     c.fillStyle = '#fbfaf5'; c.fillRect(0, 0, 256, 256); c.translate(128, 128); c.fillStyle = '#16191f';
@@ -63,6 +78,8 @@ function clock(g, x, y, rim = 0x22262c) {
     c.lineWidth = 7; c.beginPath(); c.moveTo(0, 0); c.lineTo(-22, -92); c.stroke(); c.beginPath(); c.arc(0, 0, 9, 0, 7); c.fill();
   });
   const f = new THREE.Mesh(new THREE.CircleGeometry(0.178, 40), std(0xffffff, 0.4, 0, { map: tex })); f.position.set(x, y, 0.057); g.add(f);
+  const hand = new THREE.Group(); hand.position.set(x, y, 0.064); g.add(hand); const red = std(0xd8322a, 0.4); box(hand, red, 0.007, 0.185, 0.004, 0, 0.052, 0, { r: 0.001 }); cyl(hand, red, 0.012, 0.012, 0.008, 0, 0, 0).rotation.x = Math.PI / 2;
+  c.tick((_, t) => { const s = Math.floor(t), q = t - s; hand.rotation.z = -(s - Math.exp(-q * 16) * Math.cos(q * 42)) * Math.PI / 30; }); // jumps to each second, and quivers there
 }
 function halo(g, color, k, x, y, z, s, ctx) {
   const m = new THREE.SpriteMaterial({ map: glowTexture(), color: new THREE.Color(color).multiplyScalar(k), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
@@ -92,21 +109,21 @@ export const VENUES = {
   office: {
     sign: { bg: '#1c4fa1', fg: '#ffffff' }, accent: '#ffc400', model: 'classic', flush: 'valve', divider: 'porcelain', hall: 0xffe9c4,
     split: 2.0, bpm: 'office',
-    light: { hemi: [0xe6f4ff, 0xc9b899, 0.86], key: [0xfff3df, 2.2], env: 0.62, points: [{ color: 0xfff1d8, i: 3, x: 0.5, y: 2.9, z: 2.4 }], down: { color: 0xffeccd, i: 9, every: 1.2, z: 0.5, focus: 4 } },
+    light: { hemi: [0xe6f4ff, 0xc9b899, 0.66], key: [0xfff3df, 3.0], env: 0.55, points: [{ color: 0xfff1d8, i: 3, x: 0.5, y: 2.9, z: 2.4 }], down: { color: 0xffeccd, i: 9, every: 1.2, z: 0.5, focus: 4 } },
     env: { room: 0x9fb4ba, floor: 0xb5aa98, panels: [[0xffffff, 7, 5, 1.2, 0, 2.8, 2], [0xffffff, 5, 1.4, 3, -5, 0.6, 3], [0xfff0d6, 3, 3, 2, 5, 1, 3]] },
-    grade: { sat: 1.12, contrast: 1.05, shadow: 0x03070c, high: 0xfffdf8, vignette: 0.34 },
+    grade: { sat: 1.12, contrast: 1.05, shadow: 0x03070c, high: 0xfffdf8, vignette: 0.2, expose: 0.8 },
     surfaces: () => ({
       low: surf(tiles({ w: 0.16, color: 0x2389a0, grout: 0xdfe9e8, gap: 0.0028, bevel: 0.01, depth: 0.0032, vary: 0.1, rough: 0.12, wobble: 0.0022, meters: 1.92 })),
       high: surf(plaster({ color: 0xf3ecdd })),
       floor: surf(tiles({ w: 0.6, color: 0xe6ded0, grout: 0xb3aa9b, gap: 0.0022, bevel: 0.003, depth: 0.0012, vary: 0.02, rough: 0.22, speckle: [0xb98a5d, 0x5c7f86, 0xcfc3ae, 0x3d4a50, 0xd9a679], meters: 2.4 })),
-      ceil: surf(tiles({ w: 0.6, color: 0xf3f2ec, grout: 0xc9c9c2, gap: 0.006, bevel: 0.004, rough: 0.9, vary: 0.015, meters: 2.4, px: 512 })),
+      ceil: surf(tiles({ w: 0.6, color: 0xf3f2ec, grout: 0xc9c9c2, gap: 0.006, bevel: 0.004, rough: 0.9, vary: 0.015, meters: 2.4, px: 512 }), { emissive: 0xf3efe2, emissiveIntensity: 0.16 }),
       trim: std(0xf7f5ee, 0.4), door: std(0xd8a262, 0.48), frame: std(0xf7f5ee, 0.4),
       porcelain: porcelain(), chrome: chrome(), cake: std(0x2f7fe0, 0.6), divider: std(0xd8a262, 0.45), dividerRail: std(0xf7f5ee, 0.3),
     }),
     dress(g, c) {
       cans(g, c, VENUES.office, 0xfff0d0);
       for (const x of spread(c.left, c.right, 2.4)) {
-        box(g, c.s.trim, 1.26, 0.03, 0.66, x, c.H - 0.005, 1.5, { cast: false }); c.emitMesh(box(g, glow(0xf4fbff, 3.4), 1.18, 0.02, 0.58, x, c.H - 0.018, 1.5, { cast: false }));
+        for (const z of [1.5, 3.9]) { box(g, c.s.trim, 1.26, 0.03, 0.66, x, c.H - 0.005, z, { cast: false }); c.emitMesh(box(g, glow(0xf4fbff, z < 2 ? 3.4 : 2.2), 1.18, 0.02, 0.58, x, c.H - 0.018, z, { cast: false })); }
       }
       dryer(g, porcelain(0xf3f5f5), std(0x23272d, 0.5), c.far(0.72), 1.32);
       bin(g, chrome(0xc6ced3, 0.32), c.far(0.72), 0.36); plant(g, c.far(0.1), 0.5, 1.15);
@@ -116,29 +133,37 @@ export const VENUES = {
         x.fillStyle = '#173a6b'; x.textAlign = 'center'; x.font = `900 ${w * 0.15}px ${FONT}`; x.fillText('TEAMWORK', w / 2, h * 0.17);
         x.font = `700 ${w * 0.066}px ${FONT}`; x.fillText('starts with personal space', w / 2, h * 0.9);
       }, 0.66, 0.84, c.mid(-0.17), 2.62, { frame: 0xf7f5ee });
-      clock(g, c.mid(0.2), 2.62);
+      clock(g, c.mid(0.2), 2.62, c);
     },
   },
 
   bar: {
     sign: { bg: '#9c1f1a', fg: '#ffe9c2' }, accent: '#ff4fa3', model: 'classic', flush: 'valve', divider: 'wood', hall: 0xff8a3c,
     split: 2.0,
-    light: { hemi: [0xc4b8d6, 0x66503c, 1.15], key: [0xffdcb4, 2.0], env: 0.62, keyFrom: [-1.6, 5, 4.4], points: [{ color: 0xff3d93, i: 7.5, x: 0.34, y: 2.5, z: 0.55, dist: 5 }, { color: 0x18d8c4, i: 6.5, x: 0.82, y: 2.5, z: 0.6, dist: 5 }, { color: 0xffb066, i: 7, x: 0.5, y: 2.4, z: 2.6, dist: 9 }, { color: 0xffb066, i: 5, x: 0.08, y: 2.3, z: 1.6, dist: 6 }], down: { color: 0xffa24e, i: 9, every: 2.1, z: 1.75, y: 2.85, focus: 2.4 } },
+    light: { hemi: [0xc4b8d6, 0x66503c, 0.92], key: [0xffdcb4, 2.9], env: 0.56, keyFrom: [-1.6, 5, 4.4], points: [{ color: 0xff3d93, i: 7.5, x: 0.34, y: 2.5, z: 0.55, dist: 5 }, { color: 0x18d8c4, i: 6.5, x: 0.82, y: 2.5, z: 0.6, dist: 5 }, { color: 0xffb066, i: 7, x: 0.5, y: 2.4, z: 2.6, dist: 9 }, { color: 0xffb066, i: 5, x: 0.08, y: 2.3, z: 1.6, dist: 6 }], down: { color: 0xffa24e, i: 9, every: 2.1, z: 1.75, y: 2.85, focus: 2.4 } },
     env: { room: 0x2a2028, floor: 0x1b1512, panels: [[0xffa75a, 9, 2, 1, 0, 2.6, 2.5], [0xff3f97, 7, 3, 1.2, -5, 1, 1], [0x21e0cc, 6, 2.4, 1.2, 5, 1, 1]] },
-    grade: { sat: 1.18, contrast: 1.08, shadow: 0x0a0312, high: 0xfff6ea, vignette: 0.5 },
+    grade: { sat: 1.18, contrast: 1.08, shadow: 0x0a0312, high: 0xfff6ea, vignette: 0.32, expose: 0.92 },
     surfaces: () => ({
       low: surf(tiles({ w: 0.2, h: 0.1, offset: 0.5, color: 0x1d6b48, grout: 0x1d1a16, gap: 0.0032, bevel: 0.012, depth: 0.004, vary: 0.16, rough: 0.14, wobble: 0.0035, grime: 0.55, meters: 2 })),
       high: surf(brick({ color: 0x7d3a2a, color2: 0x4d241c, grout: 0x2a211c })),
       floor: surf(tiles({ w: 0.25, color: 0x1a1a1d, color2: 0xd9cfba, pattern: 'checker', grout: 0x14110e, gap: 0.002, bevel: 0.004, depth: 0.0015, vary: 0.08, rough: 0.26, grime: 0.5, meters: 2 })),
-      ceil: std(0x17120f, 0.95), trim: std(0x3a2013, 0.5), door: std(0x5b1d16, 0.45), frame: std(0x2c180e, 0.5),
+      ceil: surf(planks({ color: 0x6b4528, color2: 0x4a2d1a }), { emissive: 0x6b3f22, emissiveIntensity: 0.16 }), joist: overhead(0x3a2314, 0.12), trim: std(0x3a2013, 0.5), door: std(0x5b1d16, 0.45), frame: std(0x2c180e, 0.5),
       porcelain: porcelain(0xf1ead6, { roughness: 0.3 }), chrome: chrome(0xcab892, 0.3), cake: std(0xff5fa2, 0.6), divider: std(0x9c5a2a, 0.42), dividerRail: std(0xe8b04a, 0.3, 0.7, { envMapIntensity: 1.6 }),
     }),
     dress(g, c) {
+      // joists, and a string of bulbs somebody put up one Christmas
+      c.emit(c.s.joist); many(g, c.s.joist, 0.13, 0.17, REACH, spread(c.left, c.right, 1.05).map((x) => [x + 0.52, c.H - 0.08, REACH / 2]).filter(([x]) => x < c.right - 0.1));
+      const hang = (x) => { const u = (((x - c.left) / 1.9) % 1 + 1) % 1; return c.H - 0.2 - 0.17 * (1 - (2 * u - 1) ** 2); }, wire = [], bulbs = [];
+      for (let x = c.left + 0.02; x < c.right; x += 0.095) wire.push([x, hang(x), 3.1]); for (let x = c.left + 0.24; x < c.right - 0.1; x += 0.317) bulbs.push([x, hang(x) - 0.045, 3.1]);
+      tube(g, std(0x0e0d0c, 0.7), wire, 0.006, { seg: wire.length * 2, cast: false });
+      c.emitMesh(many(g, glow(0xffb259, 3.4), 0, 0, 0, bulbs, { geo: cached('festoon', () => new THREE.SphereGeometry(0.026, 12, 10)) }));
       for (const x of spread(c.left, c.right, 2.1)) {
-        cyl(g, std(0x0e0d0c, 0.6), 0.006, 0.006, 0.24, x, c.H - 0.12, 1.75, { cast: false });
-        const shade = cyl(g, std(0x1f3d2f, 0.35, 0.3, { side: THREE.DoubleSide }), 0.05, 0.2, 0.16, x, c.H - 0.3, 1.75, { open: true, cast: false }); shade.receiveShadow = false;
-        c.emitMesh(ball(g, glow(0xffb45c, 6), 0.05, x, c.H - 0.36, 1.75, { cast: false }));
-        halo(g, 0xff9b3d, 0.5, x, c.H - 0.36, 1.75, 1.1, c); coneOfLight(g, 0xff9a48, 0.08, x, c.H - 0.34, 1.75, 0.17, 1.15, 2.7, c);
+        const lamp = new THREE.Group(); lamp.position.set(x, c.H, 1.75); g.add(lamp); // hangs from the ceiling, and swings a little to the band next door
+        cyl(lamp, std(0x0e0d0c, 0.6), 0.006, 0.006, 0.24, 0, -0.12, 0, { cast: false });
+        const shade = cyl(lamp, std(0x1f3d2f, 0.35, 0.3, { side: THREE.DoubleSide }), 0.05, 0.2, 0.16, 0, -0.3, 0, { open: true, cast: false }); shade.receiveShadow = false;
+        c.emitMesh(ball(lamp, glow(0xffb45c, 6), 0.05, 0, -0.36, 0, { cast: false }));
+        halo(lamp, 0xff9b3d, 0.5, 0, -0.36, 0, 1.1, c); coneOfLight(lamp, 0xff9a48, 0.08, 0, -0.34, 0, 0.17, 1.15, 2.7, c);
+        if (!calm) c.tick((_, t) => { lamp.rotation.z = Math.sin(t * 1.9 + x) * 0.035; lamp.rotation.x = Math.sin(t * 1.5 + x * 2) * 0.02; });
       }
       const sign = (mat, w, h, x, y, flick) => { c.emit(mat, flick); const p = plane(g, mat, w, h, x, y, 0.05); c.noShadow(p); return p; };
       sign(neonSign('LAST CALL', 0xff3d93, { w: 768, h: 192, size: 128 }), 1.9, 0.475, c.mid(-0.12), 2.5);
@@ -154,14 +179,14 @@ export const VENUES = {
   airport: {
     sign: { bg: '#ffc800', fg: '#14171c' }, accent: '#ffc800', model: 'modern', flush: 'sensor', divider: 'glass', hall: 0xf4fbff,
     split: 2.15,
-    light: { hemi: [0xf4faff, 0x9aa3ad, 0.85], key: [0xffffff, 2.1], env: 0.7, points: [{ color: 0xdff1ff, i: 4, x: 0.5, y: 2.6, z: 2.6 }], down: { color: 0xfff2d8, i: 11, every: 0.96, z: 0.42, y: 2.6, focus: 4 } },
+    light: { hemi: [0xf4faff, 0x9aa3ad, 0.66], key: [0xffffff, 3.0], env: 0.62, points: [{ color: 0xdff1ff, i: 4, x: 0.5, y: 2.6, z: 2.6 }], down: { color: 0xfff2d8, i: 11, every: 0.96, z: 0.42, y: 2.6, focus: 4 } },
     env: { room: 0x8a98a5, floor: 0x7d858c, panels: [[0xffffff, 10, 8, 0.5, 0, 2.7, 2], [0xffffff, 8, 8, 0.5, 0, 2.7, -2], [0xffffff, 4, 2, 4, -5, 1, 3]] },
-    grade: { sat: 1.08, contrast: 1.07, shadow: 0x02060c, high: 0xfbfdff, vignette: 0.32 },
+    grade: { sat: 1.08, contrast: 1.07, shadow: 0x02060c, high: 0xfbfdff, vignette: 0.18, expose: 0.86 },
     surfaces: () => ({
       low: surf(tiles({ w: 0.8, h: 0.4, color: 0x323a45, grout: 0x14181d, gap: 0.002, bevel: 0.002, depth: 0.0015, vary: 0.07, rough: 0.3, marble: true, vein: 0x56616f, veinAmt: 0.35, veinSharp: 8, meters: 1.6 })),
       high: surf(panels({ w: 1.2, h: 0.6, color: 0xf1f3f5, color2: 0xe6eaee, seam: 0x9aa4ad, rough: 0.42, wear: 0.12, meters: 2.4 })),
       floor: surf(tiles({ w: 1, color: 0xaab2ba, grout: 0x7c848c, gap: 0.0014, bevel: 0.001, depth: 0.0006, vary: 0.03, rough: 0.14, speckle: [0x59626b, 0xe3e8ec, 0x8a949d, 0x3b434b], meters: 2 })),
-      ceil: std(0xe9edf0, 0.85), trim: std(0xc3cbd2, 0.25, 1), door: std(0xe7ebee, 0.35), frame: std(0xaab4bd, 0.28, 1),
+      ceil: overhead(0x8d99a4, 0.2), slat: overhead(0xf2f5f7, 0.3), trim: std(0xc3cbd2, 0.25, 1), door: std(0xe7ebee, 0.35), frame: std(0xaab4bd, 0.28, 1),
       porcelain: porcelain(0xffffff, { roughness: 0.14 }), chrome: chrome(), cake: std(0x34c3a2, 0.6),
       divider: new THREE.MeshPhysicalMaterial({ color: 0xa8ecec, roughness: 0.28, transparent: true, opacity: 0.72, clearcoat: 1, metalness: 0, envMapIntensity: 1.4 }), dividerRail: glow(0x8ff3ea, 1.25),
     }),
@@ -170,6 +195,7 @@ export const VENUES = {
       c.emitMesh(box(g, glow(0xffe9bd, 3.2), c.right - c.left - 0.1, 0.03, 0.05, (c.left + c.right) / 2, 2.2, 0.07, { cast: false }));
       box(g, c.s.trim, c.right - c.left, 0.1, 0.12, (c.left + c.right) / 2, 2.14, 0.06, { r: 0.004 });
       for (const z of [1.2, 2.5]) { box(g, c.s.trim, c.right - c.left, 0.04, 0.22, (c.left + c.right) / 2, c.H - 0.01, z, { cast: false }); c.emitMesh(box(g, glow(0xf2faff, 3.6), c.right - c.left, 0.02, 0.13, (c.left + c.right) / 2, c.H - 0.034, z, { cast: false })); }
+      c.emit(c.s.slat); many(g, c.s.slat, 0.05, 0.15, REACH - 2.75, spread(c.left, c.right, 0.3).map((x) => [x, c.H - 0.075, 2.75 + (REACH - 2.75) / 2]));
       // wayfinding board
       const tex = canvasTexture(1536, 256, (x, w, h) => {
         x.fillStyle = '#ffc800'; x.fillRect(0, 0, w, h); drawMan(x, 120, h / 2, 190, '#14171c'); x.fillStyle = '#14171c'; x.fillRect(222, 30, 8, h - 60);
@@ -189,20 +215,23 @@ export const VENUES = {
   stadium: {
     sign: { bg: '#0d6b3c', fg: '#ffffff' }, accent: '#ff5a36', model: 'modern', flush: 'valve', divider: 'steel', hall: 0xfff4c9,
     split: 1.7,
-    light: { hemi: [0xe8f0e4, 0x6f6a5e, 0.8], key: [0xfff6d8, 2.2], env: 0.6, points: [{ color: 0xf2ffd8, i: 5, x: 0.18, y: 2.8, z: 1.4 }, { color: 0xf2ffd8, i: 5, x: 0.82, y: 2.8, z: 1.4 }], down: { color: 0xf4ffd6, i: 9, every: 1.3, z: 1.0, focus: 2.2 } },
+    light: { hemi: [0xe8f0e4, 0x6f6a5e, 0.64], key: [0xfff6d8, 3.2], env: 0.56, points: [{ color: 0xf2ffd8, i: 5, x: 0.18, y: 2.8, z: 1.4 }, { color: 0xf2ffd8, i: 5, x: 0.82, y: 2.8, z: 1.4 }], down: { color: 0xf4ffd6, i: 9, every: 1.3, z: 1.0, focus: 2.2 } },
     env: { room: 0x7c7f78, floor: 0x5b5a55, panels: [[0xf8ffe6, 9, 3, 0.5, -2, 2.7, 2], [0xf8ffe6, 9, 3, 0.5, 2, 2.7, 2], [0xffd9c0, 3, 2, 3, 5, 0, 3]] },
-    grade: { sat: 1.12, contrast: 1.09, shadow: 0x040805, high: 0xfffef2, vignette: 0.42 },
-    surfaces: () => ({
+    grade: { sat: 1.12, contrast: 1.09, shadow: 0x040805, high: 0xfffef2, vignette: 0.26, expose: 0.86 },
+    surfaces: () => { const floor = surf(concrete({ color: 0x9a978f, color2: 0x74726c, rough: 0.55, meters: 3 })); return {
       low: surf(block({ color: 0xc02a30, color2: 0xa81f27, rough: 0.36 })), high: surf(block({ color: 0xeee8d8, color2: 0xe0d8c4, rough: 0.5 })),
-      floor: surf(concrete({ color: 0x9a978f, color2: 0x74726c, rough: 0.55, meters: 3 })), ceil: std(0x55564f, 0.9),
+      floor, ceil: overhead(0xb4b2a4, 0.13, floor), rib: overhead(0xa8a698, 0.16),
       trim: std(0x1c2b4a, 0.45), door: std(0x1c3f7c, 0.42), frame: std(0x1c2b4a, 0.4),
       porcelain: std(0xc8d0d4, 0.3, 1, { envMapIntensity: 1.35 }), chrome: chrome(0xcfd5d8, 0.22), cake: std(0xffd23b, 0.6), divider: std(0x1f4a94, 0.38), dividerRail: std(0xf4f1e6, 0.35),
-    }),
+    }; },
     dress(g, c) {
       const steel = std(0x585c5c, 0.5, 0.8);
       for (const x of spread(c.left, c.right, 2.6)) {
-        box(g, steel, 1.5, 0.06, 0.16, x, c.H - 0.1, 1.35, { cast: false }); const t = cyl(g, glow(0xf6ffe2, 4), 0.028, 0.028, 1.36, x, c.H - 0.16, 1.35, { cast: false }); t.rotation.z = Math.PI / 2; c.emitMesh(t, x > c.right - 2.4);
+        for (const z of [1.35, 4.5]) { box(g, steel, 1.5, 0.06, 0.16, x, c.H - 0.1, z, { cast: false }); const t = cyl(g, glow(0xf6ffe2, z < 2 ? 4 : 2.6), 0.028, 0.028, 1.36, x, c.H - 0.16, z, { cast: false }); t.rotation.z = Math.PI / 2; c.emitMesh(t, z < 2 && x > c.right - 2.4); }
       }
+      // the underside of the stand: concrete ribs with a beam across them every few metres
+      c.emit(c.s.rib); const bays = Math.max(1, Math.round((c.right - c.left) / 2.6)), W = c.right - c.left;
+      many(g, c.s.rib, 0.24, 0.26, REACH, Array.from({ length: bays + 1 }, (_, i) => [c.left + (W * i) / bays, c.H - 0.12, REACH / 2])); many(g, c.s.rib, W, 0.17, 0.2, [2.9, 6.1, 8.6].map((z) => [(c.left + c.right) / 2, c.H - 0.08, z]));
       tube(g, steel, [[c.left, c.H - 0.3, 0.2], [c.right, c.H - 0.3, 0.2]], 0.055); tube(g, std(0xb5352c, 0.5, 0.4), [[c.left, c.H - 0.46, 0.14], [c.right, c.H - 0.46, 0.14]], 0.032);
       const banner = (txt, bg, fg, x, w) => { const tex = canvasTexture(1024, 256, (k, W, H) => { k.fillStyle = bg; k.fillRect(0, 0, W, H); k.fillStyle = fg; k.fillRect(0, 18, W, 12); k.fillRect(0, H - 30, W, 12); k.textAlign = 'center'; k.textBaseline = 'middle'; k.font = `italic 900 ${txt.length > 10 ? 112 : 140}px ${FONT}`; k.fillText(txt, W / 2, H / 2 + 12); }); const p = plane(g, std(0xffffff, 0.8, 0, { map: tex }), w, w / 4, x, 2.34, 0.03); p.castShadow = true; };
       banner('HOLD THE LINE', '#16315f', '#ffd23b', c.mid(-0.16), 2.2); banner('HALF TIME', '#ffd23b', '#16315f', c.mid(0.26), 1.7);
@@ -215,20 +244,23 @@ export const VENUES = {
   casino: {
     sign: { bg: '#15110c', fg: '#e9c46a' }, accent: '#f2c14e', model: 'classic', flush: 'sensor', divider: 'marble', hall: 0xffc873,
     split: 2.05,
-    light: { hemi: [0xffe6c4, 0x5a2a28, 0.8], key: [0xffe2b8, 2.2], env: 0.72, points: [{ color: 0xffb04d, i: 8, x: 0.16, y: 2.35, z: 0.75, dist: 5 }, { color: 0xffb04d, i: 8, x: 0.84, y: 2.35, z: 0.75, dist: 5 }, { color: 0xffc679, i: 9, x: 0.5, y: 2.7, z: 2.2, dist: 9 }], down: { color: 0xffc27a, i: 13, every: 1.05, z: 0.46, focus: 5 } },
+    light: { hemi: [0xffe6c4, 0x5a2a28, 0.66], key: [0xffe2b8, 3.2], env: 0.66, points: [{ color: 0xffb04d, i: 8, x: 0.16, y: 2.35, z: 0.75, dist: 5 }, { color: 0xffb04d, i: 8, x: 0.84, y: 2.35, z: 0.75, dist: 5 }, { color: 0xffc679, i: 9, x: 0.5, y: 2.35, z: 2.2, dist: 9 }], down: { color: 0xffc27a, i: 13, every: 1.05, z: 0.46, focus: 5 } },
     env: { room: 0x50301f, floor: 0x3b1a17, panels: [[0xffd591, 11, 1.4, 1.4, 0, 2.7, 2], [0xffc266, 8, 0.7, 1.6, -4, 0.8, 3], [0xffc266, 8, 0.7, 1.6, 4, 0.8, 3], [0xfff0d0, 3, 5, 1, 0, 1, 5]] },
-    grade: { sat: 1.15, contrast: 1.08, shadow: 0x0b0304, high: 0xfff8ea, vignette: 0.46 },
-    surfaces: () => ({
+    grade: { sat: 1.15, contrast: 1.08, shadow: 0x0b0304, high: 0xfff8ea, vignette: 0.3, expose: 0.92 },
+    surfaces: () => { const high = surf(damask({ color: 0x640f1e, color2: 0xa8473a })); return {
       low: surf(tiles({ w: 0.8, h: 1.0, color: 0x17130f, grout: 0x8a6a2c, gap: 0.0022, bevel: 0.002, depth: 0.001, vary: 0.1, rough: 0.12, marble: true, vein: 0xb98f45, veinAmt: 0.75, veinSharp: 70, meters: 4 })),
-      high: surf(damask({ color: 0x640f1e, color2: 0xa8473a })),
+      high,
       floor: surf(tiles({ w: 0.5, color: 0xf0e6d4, color2: 0x4a0f18, pattern: 'checker', grout: 0xb08a3e, gap: 0.0022, bevel: 0.001, depth: 0.0006, vary: 0.04, rough: 0.1, marble: true, vein: 0xb39b7c, veinAmt: 0.5, veinSharp: 10, meters: 2 })),
-      ceil: std(0x2a0d10, 0.8), trim: std(0xe0b04c, 0.24, 1, { envMapIntensity: 1.5 }), door: std(0x3a1710, 0.32), frame: std(0xe0b04c, 0.24, 1, { envMapIntensity: 1.5 }),
+      ceil: overhead(0xb98f7c, 0.2, high), beam: overhead(0x5a2414, 0.17, null, { roughness: 0.75 }), bead: overhead(0xd9a441, 0.26, null, { roughness: 0.5, metalness: 0.5 }), trim: std(0xe0b04c, 0.24, 1, { envMapIntensity: 1.5 }), door: std(0x3a1710, 0.32), frame: std(0xe0b04c, 0.24, 1, { envMapIntensity: 1.5 }),
       porcelain: porcelain(0xfffaf0, { roughness: 0.1 }), chrome: chrome(0xf0bd55, 0.16), rim: std(0xf0bd55, 0.16, 1, { envMapIntensity: 1.8 }), cake: std(0xb3263a, 0.5), divider: porcelain(0x97162a, { roughness: 0.16 }), dividerRail: std(0xffca62, 0.22, 0.6, { envMapIntensity: 1.9 }),
-    }),
+    }; },
     dress(g, c) {
       cans(g, c, VENUES.casino, 0xffd59a);
       const gold = c.s.trim;
-      box(g, gold, c.right - c.left, 0.05, 0.07, (c.left + c.right) / 2, c.H - 0.04, 0.035, { cast: false });
+      // a coffered ceiling, its beams edged in gold. An odd number of bays, so that none of them runs over the chandelier
+      c.emit(c.s.beam); c.emit(c.s.bead); const W = c.right - c.left, mid = (c.left + c.right) / 2, bays = 2 * Math.round(W / 3.6) + 1, at = Array.from({ length: bays + 1 }, (_, i) => c.left + (W * i) / bays), zs = [3.15, 5.55, 7.95];
+      many(g, c.s.beam, 0.2, 0.17, REACH, at.map((x) => [x, c.H - 0.08, REACH / 2])); many(g, c.s.beam, W, 0.17, 0.2, zs.map((z) => [mid, c.H - 0.08, z]));
+      many(g, c.s.bead, 0.026, 0.026, REACH, at.flatMap((x) => [-1, 1].map((q) => [x + q * 0.1, c.H - 0.16, REACH / 2]))); many(g, c.s.bead, W, 0.026, 0.026, zs.map((z) => [mid, c.H - 0.16, z + 0.1]));
       for (const x of [c.mid(-0.31), c.mid(0.31)]) {
         cyl(g, gold, 0.02, 0.045, 0.22, x, 2.42, 0.1); box(g, gold, 0.09, 0.2, 0.03, x, 2.36, 0.016);
         c.emitMesh(cyl(g, glow(0xffd08a, 3.6), 0.09, 0.055, 0.17, x, 2.62, 0.1, { cast: false })); halo(g, 0xffa845, 0.5, x, 2.64, 0.2, 1.5, c);
@@ -254,19 +286,20 @@ export const VENUES = {
   orbital: {
     sign: { bg: '#0f1c2e', fg: '#7ff3ff' }, accent: '#5ceaff', model: 'pod', flush: 'sensor', divider: 'holo', hall: 0x9fe9ff,
     split: 2.0,
-    light: { hemi: [0xbfdcff, 0x26324a, 0.75], key: [0xe8f3ff, 1.8], env: 0.65, points: [{ color: 0x35d6ff, i: 3.6, x: 0.2, y: 0.35, z: 1.5, dist: 7 }, { color: 0x35d6ff, i: 3.6, x: 0.8, y: 0.35, z: 1.5, dist: 7 }, { color: 0xb06bff, i: 5, x: 0.5, y: 2.7, z: 1.5, dist: 7 }, { color: 0xcfe9ff, i: 6, x: 0.5, y: 2.8, z: 3 }], down: { color: 0xbfeaff, i: 8, every: 1.9, z: 0.7, focus: 3 } },
+    light: { hemi: [0xbfdcff, 0x26324a, 0.62], key: [0xe8f3ff, 2.8], env: 0.6, points: [{ color: 0x35d6ff, i: 3.6, x: 0.2, y: 0.35, z: 1.5, dist: 7 }, { color: 0x35d6ff, i: 3.6, x: 0.8, y: 0.35, z: 1.5, dist: 7 }, { color: 0xb06bff, i: 5, x: 0.5, y: 2.3, z: 1.5, dist: 7 }, { color: 0xcfe9ff, i: 6, x: 0.5, y: 2.2, z: 3 }], down: { color: 0xbfeaff, i: 8, every: 1.9, z: 0.7, focus: 3 } },
     env: { room: 0x2c3b55, floor: 0x1c2536, panels: [[0xe6f7ff, 9, 7, 0.4, 0, 2.7, 2], [0x38dcff, 7, 6, 0.4, 0, -1.6, 4], [0xb27bff, 5, 1.2, 3, -5, 1, 1]] },
-    grade: { sat: 1.14, contrast: 1.07, shadow: 0x020818, high: 0xf6fbff, vignette: 0.44 },
-    surfaces: () => ({
+    grade: { sat: 1.14, contrast: 1.07, shadow: 0x020818, high: 0xf6fbff, vignette: 0.28, expose: 0.94 },
+    surfaces: () => { const high = surf(panels({ w: 1.6, h: 0.8, color: 0xd5dde6, color2: 0xc2ccd8, seam: 0x1a2436, rough: 0.4, vents: true, bolts: true, wear: 0.3, meters: 3.2 })); return {
       low: surf(panels({ w: 0.8, h: 0.65, color: 0x2c3d5c, color2: 0x35496c, seam: 0x0a101c, rough: 0.34, bolts: true, wear: 0.35, meters: 3.2, offset: 0 })),
-      high: surf(panels({ w: 1.6, h: 0.8, color: 0xd5dde6, color2: 0xc2ccd8, seam: 0x1a2436, rough: 0.4, vents: true, bolts: true, wear: 0.3, meters: 3.2 })),
-      floor: surf(panels({ w: 1, h: 1, color: 0x475468, color2: 0x3f4b5e, seam: 0x0b111c, rough: 0.3, tread: true, wear: 0.4, metal: 0.4, meters: 2, bump: 0.7 })), ceil: std(0x1d2738, 0.7, 0.3),
+      high,
+      floor: surf(panels({ w: 1, h: 1, color: 0x475468, color2: 0x3f4b5e, seam: 0x0b111c, rough: 0.3, tread: true, wear: 0.4, metal: 0.4, meters: 2, bump: 0.7 })), ceil: overhead(0x5f7391, 0.26, high), rib: overhead(0x8ea2bd, 0.2, null, { roughness: 0.45 }),
       trim: std(0xe4ebf2, 0.35), door: std(0xd7dfe8, 0.3, 0.2), frame: std(0x26344d, 0.35, 0.5),
       porcelain: porcelain(0xffffff, { roughness: 0.1 }), chrome: chrome(0xcfe0ee, 0.15), halo: glow(0x4fe3ff, 2.6), cake: glow(0x6ff2ff, 1.4),
       divider: new THREE.MeshPhysicalMaterial({ color: 0x54dcff, emissive: 0x1aa7d8, emissiveIntensity: 0.75, roughness: 0.15, transparent: true, opacity: 0.6, clearcoat: 1, depthWrite: false }), dividerRail: glow(0x7fefff, 2.2),
-    }),
+    }; },
     dress(g, c) {
-      c.emit(c.s.halo); c.emit(c.s.divider); c.emit(c.s.dividerRail);
+      c.emit(c.s.halo); c.emit(c.s.divider); c.emit(c.s.dividerRail); c.emit(c.s.rib);
+      many(g, c.s.rib, c.right - c.left, 0.09, 0.22, [1.0, 3.2, 5.4, 7.6].map((z) => [(c.left + c.right) / 2, c.H - 0.035, z]));
       const w = Math.min(c.right - c.left - 1.2, 7.4), cx = c.mid(0.02);
       const sky = new THREE.ShaderMaterial({
         uniforms: { t: { value: 0 }, a: { value: w / 0.95 } }, vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',

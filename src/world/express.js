@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { tiles, panels, canvasTexture } from '../core/textures.js';
 import { cached } from '../core/sdf.js';
 import { box, cyl, ball, plane, std, glow, signTexture, FONT } from './kit.js';
-import { surf, chrome, porcelain, bin, cans, spread } from './venues.js';
+import { surf, chrome, porcelain, bin, cans, spread, overhead } from './venues.js';
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -93,9 +93,9 @@ let travelled = 0; // keeps the scenery from jumping back between rounds
 export const EXPRESS = {
   sign: { bg: '#f0561d', fg: '#ffffff' }, accent: '#ff8a3c', model: 'modern', flush: 'sensor', divider: 'train', hall: 0xffd9a0,
   split: 1.6,
-  light: { hemi: [0xfff1dc, 0x7e8581, 0.82], key: [0xffefd6, 2.0], env: 0.62, points: [], down: { color: 0xffe2b4, i: 10, every: 1.1, z: 0.6, focus: 3.6 } },
+  light: { hemi: [0xfff1dc, 0x7e8581, 0.66], key: [0xffefd6, 3.0], env: 0.56, points: [], down: { color: 0xffe2b4, i: 10, every: 1.1, z: 0.6, focus: 3.6 } },
   env: { room: 0x6d7f80, floor: 0x2c3436, panels: [[0xfff0d2, 9, 8, 0.5, 0, 2.7, 2], [0xfff0d2, 8, 8, 0.5, 0, 2.7, -2], [0xffa060, 4, 1.6, 2.4, -5, 1, 2]] },
-  grade: { sat: 1.14, contrast: 1.07, shadow: 0x03070b, high: 0xfffaf0, vignette: 0.42 },
+  grade: { sat: 1.14, contrast: 1.07, shadow: 0x03070b, high: 0xfffaf0, vignette: 0.24, expose: 0.86 },
   mood: carriageMood,
   /** Who rides it. Further out, the passengers get stranger. */
   crowd: (m) => [...['office', 'airport', 'bar', 'stadium', 'casino'], ...Array(Math.min(8, Math.max(0, m.c - 4) * 2)).fill('orbital')],
@@ -105,7 +105,7 @@ export const EXPRESS = {
     low: surf(panels({ w: 0.96, h: 0.8, color: 0x0f5c62, color2: 0x0d5359, seam: 0x062a2e, rough: 0.3, wear: 0.16, meters: 1.92, offset: 0 })),
     high: surf(panels({ w: 1.92, h: 1.65, color: 0xf2e8d4, color2: 0xeee3cc, seam: 0xb9ab8e, rough: 0.38, wear: 0.1, meters: 3.84, offset: 0 })),
     floor: surf(tiles({ w: 1, color: 0x2b3a40, grout: 0x1b262b, gap: 0.0014, bevel: 0.001, depth: 0.0005, vary: 0.03, rough: 0.24, speckle: [0x7a5f48, 0x5d6d70, 0x35515a, 0x1c272c], meters: 2 })),
-    ceil: std(0xefe6d3, 0.7), trim: std(0xd7dcdc, 0.26, 1, { envMapIntensity: 1.4 }), door: std(0xe8551d, 0.36), frame: std(0xc7cdcd, 0.28, 1),
+    ceil: overhead(0xefe6d3, 0.3, null, { roughness: 0.7 }), trim: std(0xd7dcdc, 0.26, 1, { envMapIntensity: 1.4 }), door: std(0xe8551d, 0.36), frame: std(0xc7cdcd, 0.28, 1),
     porcelain: porcelain(0xfff9ee, { roughness: 0.14 }), chrome: chrome(), cake: std(0x2fc4b2, 0.6), divider: std(0xe8551d, 0.36), dividerRail: std(0xfff1d6, 0.28),
   }),
   dress(g, c) {

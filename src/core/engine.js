@@ -9,6 +9,23 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { N8AOPass } from 'n8ao';
 import { hookLights } from '../world/lights.js';
 
+// The film curve. A straight middle, so a colour on screen is the colour that was mixed, with a short toe for the
+// blacks and a long shoulder for the lamps. Judged mostly on the brightest channel, so that yellow stays yellow as it
+// gets brighter where a curve on each channel alone would turn it to mustard and then to cream.
+THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace('vec3 CustomToneMapping( vec3 color ) { return color; }', `
+  vec3 film( vec3 x ) {
+    const float m = 0.24, a = 1.06, l = 0.34, c = 1.22; // where the straight part starts, its slope, its length, and the toe
+    const float l0 = ( 1.0 - m ) * l / a, S0 = m + l0, S1 = m + a * l0, C2 = a / ( 1.0 - S1 );
+    vec3 w0 = 1.0 - smoothstep( 0.0, m, x ), w2 = step( m + l0, x ), w1 = 1.0 - w0 - w2;
+    return m * pow( x / m, vec3( c ) ) * w0 + ( m + a * ( x - m ) ) * w1 + ( 1.0 - ( 1.0 - S1 ) * exp( - C2 * ( x - S0 ) ) ) * w2;
+  }
+  vec3 CustomToneMapping( vec3 color ) {
+    color = max( color * toneMappingExposure, 0.0 );
+    float peak = max( color.r, max( color.g, color.b ) );
+    vec3 each = film( color ), kept = color * ( film( vec3( peak ) ).x / max( peak, 1e-4 ) );
+    return saturate( mix( kept, each, 0.35 + 0.65 * smoothstep( 0.7, 3.5, peak ) ) );
+  }`);
+
 const srgb = (hex) => new THREE.Color().setHex(hex, THREE.LinearSRGBColorSpace);
 
 const GRADE = {
@@ -44,17 +61,19 @@ const GRADE = {
       float ab = 0.0009 * r2 * 4.0 + uShame * 0.0024 * r2 * 4.0;
       vec3 col = vec3(texture2D(tDiffuse, vUv + c * ab).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - c * ab).b);
       float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
-      col = mix(vec3(l), col, uSat * (1.0 - uShame * 0.62));
+      // shame: the room goes cold and dark round the edges, and leaves the two of them in the light
+      float away = uShame * smoothstep(0.12, 0.5, length(c * vec2(0.8, 0.92)));
+      col = mix(vec3(l), col, uSat * (1.0 - away * 0.72));
       col = (col - 0.5) * uContrast + 0.5;
       col = col * uHigh + uShadow * (1.0 - smoothstep(0.0, 0.55, l));
-      col = mix(col, vec3(dot(col, vec3(0.33))) * vec3(1.06, 0.94, 0.9), uShame * 0.35);
+      col *= mix(vec3(1.0), vec3(0.6, 0.68, 0.86), away);
       float v = smoothstep(0.18, 0.86, length(c * vec2(1.0, 0.86)) * 1.28);
-      col *= 1.0 - v * (uVignette + uShame * 0.4);
+      col *= 1.0 - v * (uVignette + uShame * 0.5);
       col *= 1.0 - uDim;
       float edge = smoothstep(0.24, 0.74, length(c * vec2(1.0, 0.9)));
       col = mix(col, uDangerColor, edge * uDanger * 0.55);
       col += uFlash * vec3(1.0, 0.96, 0.86);
-      col += (hash(vUv * 913.0 + fract(uTime)) - 0.5) * 0.022;
+      col += (hash(vUv * 913.0 + fract(uTime)) - 0.5) * 0.014;
       if (uLines > 0.002) {
         vec2 q = (vUv - uLinesAt) * vec2(uAspect, 1.0); float a = atan(q.y, q.x) * 15.9, i = floor(a), t = floor(uTime * 14.0), h = hash(vec2(i, t)), w = abs(fract(a) - 0.5), r = length(q);
         float from = 0.34 + h * 0.3 + (1.0 - uLines) * 0.5, l = smoothstep(from, from + 0.06, r) * step(0.45, hash(vec2(t, i + 3.0)));
@@ -97,8 +116,8 @@ export class Engine {
   constructor(canvas) {
     this.canvas = canvas;
     const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false }));
-    r.toneMapping = THREE.ACESFilmicToneMapping;
-    r.toneMappingExposure = 0.64;
+    r.toneMapping = THREE.CustomToneMapping;
+    r.toneMappingExposure = 0.6;
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.PCFShadowMap;
     this.scene = new THREE.Scene();

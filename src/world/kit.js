@@ -153,6 +153,7 @@ export const sparkTexture = () => cachedCanvas('spark', 128, 128, (c, w) => {
 /** Frees everything a stage created that isn't in a shared cache. */
 export function disposeTree(root, keep = new Set()) {
   root.traverse((o) => {
+    if (o.isInstancedMesh) o.dispose();
     if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose();
     for (const m of [].concat(o.material ?? [])) {
       if (keep.has(m) || m.userData.shared) continue;
