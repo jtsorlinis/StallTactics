@@ -81,13 +81,13 @@ const covered = (d, x, y, z, b, k) => smin(d, seatD(x, y + RIG.spine, z, b) - k,
 const creases = (x, y, z, k = 0.003) => k * sin(y * 78 + sin(x * 14) * 1.6 + z * 12) * bump(y - 0.05, 0.1);
 
 const TORSO = {
-  tee: (b) => (x, y, z) => smax(covered(torsoD(x, y, z, b, 0.009), x, y, z, b, 0.023) - creases(x, y, z), -(y + 0.115 + sin(x * 22) * 0.004), 0.012),
+  tee: (b) => (x, y, z) => smax(covered(torsoD(x, y, z, b, 0.009), x, y, z, b, 0.023) - creases(x, y, z), -(y + 0.115 + sin(x * 22) * 0.004), 0.02),
   shirt: (b) => (x, y, z) => smax(torsoD(x, y, z, b, 0.007 + 0.018 * max(0, 1 - abs(y - 0.012) / 0.085)) - creases(x, y, z, 0.0035), -(y + 0.04), 0.016),
   jacket: (b) => (x, y, z) => {
     let d = torsoD(x, y, z, b, 0.02);
     d = smin(d, sBox(x, y, z, 0, -0.13, 0, 0.165 * b[0] + 0.018 - y * 0.06, 0.23, 0.12 * b[0] + 0.018 - y * 0.04, 0.09), 0.08); // the skirt hangs straight to its hem, which is cut below
     d = covered(d, x, y, z, b, 0.02) - creases(x, y, z, 0.002);
-    d = smax(d, -(y + 0.2), 0.014);
+    d = smax(d, -(y + 0.2), 0.022);
     return smax(d, -sBox(x, y, z, 0, -0.18, -0.2, 0.005, 0.11, 0.12, 0.004), 0.008);
   },
   hoodie: (b) => (x, y, z) => {
@@ -99,6 +99,8 @@ const TORSO = {
   },
   puffer: (b) => (x, y, z) => smax(covered(torsoD(x, y, z, b, 0.034), x, y, z, b, 0.012) - 0.016 * abs(sin((y + 0.02) * 34)), -(y + 0.115), 0.026),
 };
+// How softly cuffs and hems are cut. The mesh can't follow an edge much sharper than its own cells, and leaves it ragged.
+const HEM = 0.02;
 const SLEEVE = { tee: [0.073, 0.059, 0.05], shirt: [0.071, 0.062, 0.051], jacket: [0.079, 0.069, 0.058], hoodie: [0.088, 0.078, 0.061], puffer: [0.092, 0.078, 0.064] };
 
 const armPoint = (w, t) => [w + t * SA, SHY - t * CA];
@@ -108,12 +110,12 @@ export const topGeo = (kind, build, short) => cached(`top-${kind}-${build}-${sho
     const ax = abs(x), ly = y - SP; let d = body(x, ly, z);
     const t = (ax - w) * SA + (SHY - y) * CA;
     let a = smin(capsule(ax, y, z, w, SHY, 0, E[0], E[1], 0, r0, r1), capsule(ax, y, z, E[0], E[1], 0, W[0], W[1], 0, r1, r2), 0.02);
-    if (short) a = smax(a - sm(0.05, 0.17, t) * 0.014 - 0.006 * sm(0.134, 0.146, t), t - 0.17, 0.008);
+    if (short) a = smax(a - sm(0.05, 0.17, t) * 0.014 - 0.006 * sm(0.134, 0.146, t), t - 0.17, HEM);
     else {
       a -= kind === 'puffer' ? 0.011 * abs(sin(t * 34)) : 0.0032 * sin(t * 120 + z * 22) * (bump(t - RIG.upper, 0.055) + 0.45 * bump(t - 0.42, 0.04));
       const ribbed = kind === 'hoodie' || kind === 'puffer';
       a -= (ribbed ? 0.014 : 0.006) * bump(t - 0.388, 0.027);
-      a = smax(a + (ribbed ? 0.007 : -0.006) * sm(0.4, 0.42, t), t - 0.462, 0.008);
+      a = smax(a + (ribbed ? 0.007 : -0.006) * sm(0.4, 0.42, t), t - 0.462, HEM);
     }
     return smin(d, a, kind === 'puffer' ? 0.03 : 0.055);
   };
@@ -138,16 +140,18 @@ export const tieGeo = (build) => cached(`tie-${build}`, () => meshSDF((x, y, z) 
   return smin(d, smax(ellipsoid(x, y, z, 0, 0.452, 0.092, 0.021, 0.02, 0.016), -z, 0.004), 0.004);
 }, [-0.06, 0.01, 0.0, 0.06, 0.49, 0.3], 0.0058));
 
-export const trousersGeo = (build, shorts) => cached(`legs-${build}-${shorts ? 1 : 0}`, () => {
-  const b = BUILD[build], K = [RIG.hipX + RIG.thigh * SL, HJ - RIG.thigh * CL], A = [RIG.hipX + 0.7 * SL, HJ - 0.7 * CL];
-  const f = (x, y, z) => {
+const trousersD = (b, shorts) => {
+  const K = [RIG.hipX + RIG.thigh * SL, HJ - RIG.thigh * CL], A = [RIG.hipX + 0.7 * SL, HJ - 0.7 * CL];
+  return (x, y, z) => {
     const ax = abs(x), t = (HJ - y) / CL, d = seatD(x, y - RIG.hip, z, b);
     let l = shorts ? capsule(ax, y, z, RIG.hipX, HJ - 0.02, 0, K[0], K[1], 0, 0.094 * b[0], 0.096) : smin(capsule(ax, y, z, RIG.hipX, HJ - 0.02, 0, K[0], K[1], 0, 0.098 * b[0], 0.076), capsule(ax, y, z, K[0], K[1], 0, A[0], A[1], 0.002, 0.076, 0.06), 0.02);
     if (!shorts) l -= 0.0022 * sin(t * 88 + ax * 46 + z * 30) * bump(t - 0.37, 0.06) + 0.0042 * sin(t * 92 + z * 34 + ax * 20) * bump(t - 0.655, 0.045) + 0.008 * sm(0.61, 0.65, t);
-    l = smax(l, t - (shorts ? 0.3 : 0.689), 0.008);
+    l = smax(l, t - (shorts ? 0.3 : 0.689), HEM);
     return smax(smin(d, l, 0.07), y - 0.9, 0.02);
   };
-  const geo = weigh(meshSDF(f, [-0.28, 0.05, -0.22, 0.28, 0.95, 0.22], 0.0155), (x, y) => legWeights(x, y, false));
+};
+export const trousersGeo = (build, shorts) => cached(`legs-${build}-${shorts ? 1 : 0}`, () => {
+  const b = BUILD[build], f = trousersD(b, shorts), geo = weigh(meshSDF(f, [-0.28, 0.05, -0.22, 0.28, 0.95, 0.22], 0.0155), (x, y) => legWeights(x, y, false));
   const fab = geo.attributes.position.clone();
   for (let i = 0; i < fab.count; i++) fab.setXYZ(i, fab.getX(i) / b[0], fab.getY(i) - 0.415, fab.getZ(i));
   geo.setAttribute('fab', fab);
@@ -156,10 +160,15 @@ export const trousersGeo = (build, shorts) => cached(`legs-${build}-${shorts ? 1
     return 1 - 0.3 * sm(0.7, 0.87, y) - 0.22 * sm(fold + 0.01, fold, y) - 0.26 * bump(x, 0.064);
   });
 });
-export const beltGeo = (build) => cached(`belt-${build}`, () => meshSDF((x, y, z) => {
-  const b = BUILD[build], d = smax(abs(min(torsoD(x, y, z, b, 0.004), seatD(x, y + RIG.spine, z, b)) - 0.008) - 0.0075, abs(y + 0.056) - 0.02, 0.005);
-  return min(d, smax(abs(min(torsoD(x, y, z, b, 0.004), seatD(x, y + RIG.spine, z, b)) - 0.012) - 0.0085, max(abs(abs(x) - 0.014) - 0.016 + 0.01 * sm(0.02, 0.0, abs(abs(y + 0.056) - 0.0)), abs(y + 0.056) - 0.024, -z), 0.003));
-}, [-0.3, -0.11, -0.28, 0.3, 0.0, 0.3], 0.0085));
+/** A belt around the trousers just below the waist, with a buckle. */
+export const beltGeo = (build) => cached(`belt-${build}`, () => {
+  const f = trousersD(BUILD[build], false);
+  return meshSDF((x, y, z) => {
+    const d = f(x, y + SP, z), h = abs(y + 0.056), strap = smax(abs(d - 0.004) - 0.009, h - 0.021, 0.008); if (z < 0) return strap;
+    const ax = abs(x), plate = smax(smax(abs(d - 0.01) - 0.01, max(ax - 0.035, h - 0.028), 0.006), -max(ax - 0.02, h - 0.014), 0.005);
+    return smin(strap, plate, 0.003);
+  }, [-0.3, -0.105, -0.28, 0.3, -0.005, 0.3], 0.0085);
+});
 export const neckGeo = () => cached('neck', () => meshSDF((x, y, z) => capsule(x, y, z, 0, 0.36, -0.008, 0, 0.56, -0.008, 0.066, 0.06), [-0.1, 0.3, -0.1, 0.1, 0.6, 0.1], 0.0135));
 
 // ------------------------------------------------------------------- skin

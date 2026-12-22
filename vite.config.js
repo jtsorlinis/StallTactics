@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 import { viteSingleFile } from 'vite-plugin-singlefile';
 
@@ -18,10 +19,22 @@ const loaderFirst = () => ({
   } },
 });
 
+// three.js and the lettering may be passed on only along with their licences, so the page carries them, and the credits show them.
+const licences = () => ({
+  name: 'licences',
+  transformIndexHtml() {
+    const read = ([name, dir]) => {
+      const lines = readFileSync(new URL(`./node_modules/${dir}/LICENSE`, import.meta.url), 'utf8').trim().split('\n').map((l) => l.trim()).filter((l) => !/^-{5,}$/.test(l));
+      return `${name}\n\n${lines.reduce((s, l, i) => s + (i && l && lines[i - 1] && !/^[A-Z &]+$/.test(lines[i - 1]) ? ' ' : i ? '\n' : '') + l, '')}`; // each paragraph on one line, to be wrapped to fit
+    };
+    return [{ tag: 'script', attrs: { type: 'text/plain', id: 'licences' }, children: [['three.js', 'three'], ['Overpass', '@fontsource-variable/overpass']].map(read).join('\n\n\n').replace(/\n{4,}/g, '\n\n\n'), injectTo: 'body' }];
+  },
+});
+
 // Everything (three.js, fonts, styles) is inlined so dist/index.html can be
 // opened by double-clicking it, with no server.
 export default defineConfig({
-  plugins: [viteSingleFile(), loaderFirst()],
+  plugins: [licences(), viteSingleFile(), loaderFirst()],
   server: { port: 5199 },
   build: { assetsInlineLimit: 1e8, chunkSizeWarningLimit: 4000, target: 'es2022' },
 });

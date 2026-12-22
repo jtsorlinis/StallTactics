@@ -1,8 +1,8 @@
 // People: sculpted heads on seamless bodies, animated by blending target poses
 // with feet that stay planted (two-bone leg solver).
 import * as THREE from 'three';
-import { meshSDF, cached, paint, ellipsoid, capsule, sphere, box as sBox, cylinder, smin, smax } from '../core/sdf.js';
-import { cachedCanvas } from '../core/textures.js';
+import { meshSDF, cached, nearby, paint, ellipsoid, capsule, sphere, box as sBox, cylinder, smin, smax } from '../core/sdf.js';
+import { canvasTexture } from '../core/textures.js';
 import { clamp, damp, lerp, smooth } from '../core/tween.js';
 import { drawMan, FONT, glow, std, box } from './kit.js';
 import { hookLights } from './lights.js';
@@ -71,7 +71,8 @@ const LOCKS = (n, lift, r0, r1, a, s, base) => {
   }
   return L;
 };
-const lockField = (L, x, y, z, k) => { let d = 1; for (const [a, b, c, r] of L) { const e = hypot(x - a, y - b, z - c) - r; d = e < d + k ? smin(d, e, k) : d; } return d; };
+const FAR = 0.075; // further off than this, a lock makes no difference to the surface
+const lockField = (near, x, y, z, k) => { let d = FAR; for (const [a, b, c, r] of near(x, y, z)) { const e = hypot(x - a, y - b, z - c) - r; d = e < d + k ? smin(d, e, k) : d; } return d; };
 // hair that has been pulled at all day: tapering spikes, every one a different length and lean
 const SPIKES = (n) => LOCKS(n, -0.006, 0, 1, 0.075, 0.8, 0.06).map(([x, y, z, r], i) => {
   const dx = x + (rnd(i * 3 + 1) - 0.5) * 0.13, dy = y - 0.15 + 0.04 + (rnd(i * 3 + 2) - 0.5) * 0.1, dz = z + (rnd(i * 3 + 5) - 0.5) * 0.13, l = hypot(dx, dy, dz), k = (0.05 + r * 0.1) / l; return [x, y, z, x + dx * k, y + dy * k, z + dz * k];
@@ -86,9 +87,9 @@ const HAIR = {
     const crest = ellipsoid(x, y - x * 0.32, z, -0.035, 0.397, 0.012, 0.132, 0.052, 0.09);
     return smin(HAIR.short(x, y, z), smin(fringe, crest, 0.028) - 0.003 * sin(y * 98 - x * 24 + z * 55), 0.035);
   },
-  curly: (x, y, z) => { curls ??= LOCKS(120, 0.022, 0.027, 0.04, 0.085, 0.8, 0.05); return smin(lockField(curls, x, y, z, 0.013), smax(smax(headD(x, y, z, 0.012), hairline(y, z, 0.07), 0.02), nape(y, z, 0.06), 0.02), 0.015); },
-  afro: (x, y, z) => { puffs ??= LOCKS(170, 0.085, 0.036, 0.048, 0.1, 0.6, 0.06); return smin(lockField(puffs, x, y, z, 0.03), smax(smax(smin(sphere(x, y, z, 0, 0.25, -0.03, 0.225), headD(x, y, z, 0.03), 0.05), hairline(y, z, 0.075, 0.5), 0.03), nape(y, z, 0.05), 0.02), 0.03); },
-  wild: (x, y, z) => { spikes ??= SPIKES(95); let d = smax(smax(headD(x, y, z, 0.014), hairline(y, z, 0.07), 0.02), nape(y, z, 0.06), 0.015); for (const [a, b, c, e, f, g] of spikes) if (hypot(x - (a + e) / 2, y - (b + f) / 2, z - (c + g) / 2) < 0.15) d = smin(d, capsule(x, y, z, a, b, c, e, f, g, 0.03, 0.005), 0.012); return d; },
+  curly: (x, y, z) => { curls ??= nearby(LOCKS(120, 0.022, 0.027, 0.04, 0.085, 0.8, 0.05), (l) => l, FAR); return smin(lockField(curls, x, y, z, 0.013), smax(smax(headD(x, y, z, 0.012), hairline(y, z, 0.07), 0.02), nape(y, z, 0.06), 0.02), 0.015); },
+  afro: (x, y, z) => { puffs ??= nearby(LOCKS(170, 0.085, 0.036, 0.048, 0.1, 0.6, 0.06), (l) => l, FAR); return smin(lockField(puffs, x, y, z, 0.03), smax(smax(smin(sphere(x, y, z, 0, 0.25, -0.03, 0.225), headD(x, y, z, 0.03), 0.05), hairline(y, z, 0.075, 0.5), 0.03), nape(y, z, 0.05), 0.02), 0.03); },
+  wild: (x, y, z) => { spikes ??= nearby(SPIKES(95), ([a, b, c, e, f, g]) => [(a + e) / 2, (b + f) / 2, (c + g) / 2, 0.15], 0); let d = smax(smax(headD(x, y, z, 0.014), hairline(y, z, 0.07), 0.02), nape(y, z, 0.06), 0.015); for (const [a, b, c, e, f, g] of spikes(x, y, z)) if (hypot(x - (a + e) / 2, y - (b + f) / 2, z - (c + g) / 2) < 0.15) d = smin(d, capsule(x, y, z, a, b, c, e, f, g, 0.03, 0.005), 0.012); return d; },
   // what is left when the top has gone: fades into the scalp above, hugs the ears
   ring: (x, y, z) => { const t = smooth(0.275, 0.185, y + 0.018 * sin(x * 30)) * smooth(0.075, -0.015, z); return smax(headD(x, y, z, -0.006 + 0.026 * t) - strands(x, y, z, 0.0022) * t, nape(y, z, 0.07), 0.015); },
   long: (x, y, z) => smax(smin(headD(x, y, z, 0.026), smax(ellipsoid(x, y, z, 0, 0.02, -0.07, 0.155, 0.24, 0.105), -(y + 0.16), 0.03), 0.06) - 0.0032 * sin(x * 80 + sin(y * 20)), hairline(y, z, 0.03, 0.75), 0.03),
@@ -107,10 +108,10 @@ const hairGeo = (k, hat) => {
 const TAIL = [0, 0.252, -0.182];
 const tailGeo = () => sculpt('ponytail', (x, y, z) => smin(smin(capsule(x, y, z, 0, 0.25, -0.185, 0, 0.15, -0.247, 0.027, 0.046), capsule(x, y, z, 0, 0.15, -0.247, 0, -0.01, -0.236, 0.046, 0.011), 0.03), sphere(x, y, z, 0, 0.252, -0.18, 0.03), 0.01) - 0.0032 * sin(Math.atan2(x, z + 0.24) * 9 + y * 22), [-0.08, -0.06, -0.32, 0.08, 0.31, -0.12], 0.0105, SHEEN);
 
-const dome = (x, y, z, k, cut) => smax(headD(x, y, z, k), cut - y, 0.012);
+const dome = (x, y, z, k, cut) => smax(headD(x, y, z, k), cut - y, 0.022); // rims are rounded off, or the mesh leaves them ragged
 const HATS = {
-  cap: (x, y, z) => smin(smin(dome(x, y, z, 0.034, 0.222), sphere(x, y, z, 0, 0.393, -0.005, 0.015), 0.008), smax(cylinder(x, y + z * 0.1 + x * x * 0.9, z, 0, 0.254, 0.153, 0.139, 0.012, 0.008), -z + 0.08, 0.01), 0.01),
-  capBack: (x, y, z) => min(dome(x, y, z, 0.034, 0.222), smax(cylinder(x, y - z * 0.12 + x * x * 0.9, z, 0, 0.245, -0.16, 0.134, 0.012, 0.008), z + 0.08, 0.01)),
+  cap: (x, y, z) => smin(smin(dome(x, y, z, 0.034, 0.222), sphere(x, y, z, 0, 0.393, -0.005, 0.015), 0.008), smax(cylinder(x, y + z * 0.1 + x * x * 0.9, z, 0, 0.254, 0.153, 0.139, 0.013, 0.011), -z + 0.08, 0.01), 0.01),
+  capBack: (x, y, z) => min(dome(x, y, z, 0.034, 0.222), smax(cylinder(x, y - z * 0.12 + x * x * 0.9, z, 0, 0.245, -0.16, 0.134, 0.013, 0.011), z + 0.08, 0.01)),
   beanie: (x, y, z) => min(smin(smax(headD(x, y, z, 0.037 + 0.02 * max(0, y - 0.25)) - 0.0035 * sin(Math.atan2(x, z) * 34), 0.21 - y, 0.01), sphere(x, y, z, 0, 0.44, -0.02, 0.046) - 0.004 * sin(x * 150) * sin(y * 150) * sin(z * 150), 0.01), smax(headD(x, y, z, 0.053) - 0.0038 * sin(Math.atan2(x, z) * 34), abs(y - 0.214) - 0.036, 0.02)),
   cowboy: (x, y, z) => {
     const lift = x * x * 1.35 - z * z * 0.45;
@@ -120,9 +121,10 @@ const HATS = {
     return smin(brim, crown, 0.02);
   },
   hardhat: (x, y, z) => min(smin(dome(x, y, z, 0.042, 0.225), smax(headD(x, y, z, 0.058), abs(x) - 0.022, 0.01), 0.015), smax(headD(x, 0.22 + (y - 0.22) * 0.2, z - 0.01, 0.075), abs(y - 0.222) - 0.008, 0.008)),
-  tophat: (x, y, z) => min(smax(hypot(x / 1.04, z) - 0.25, abs(y - 0.258 - x * x * 0.7) - 0.0095, 0.008), cylinder(x, y, z, 0, 0.4, -0.005, 0.162 + (y - 0.27) * 0.07, 0.142, 0.012)),
-  pilot: (x, y, z) => min(smin(smax(headD(x, y, z, 0.034), abs(y - 0.242) - 0.03, 0.008), smax(ellipsoid(x, y - z * 0.12, z, 0, 0.315, 0, 0.232, 0.064, 0.232), 0.262 - y, 0.02), 0.025), smax(cylinder(x, y + z * 0.35, z, 0, 0.27, 0.13, 0.125, 0.008, 0.006), -z + 0.1, 0.01)),
-  bucket: (x, y, z) => min(dome(x, y, z, 0.036, 0.226), smax(abs(hypot(x, z) - 0.197 - (0.25 - y) * 0.8) - 0.0135, max(y - 0.262, 0.172 - y), 0.011)),
+  tophat: (x, y, z) => min(smax(hypot(x / 1.04, z) - 0.25, abs(y - 0.258 - x * x * 0.7) - 0.0125, 0.014), cylinder(x, y, z, 0, 0.4, -0.005, 0.162 + (y - 0.27) * 0.07, 0.142, 0.012)),
+  pilot: (x, y, z) => min(smin(smax(headD(x, y, z, 0.034), abs(y - 0.242) - 0.03, 0.018), smax(ellipsoid(x, y - z * 0.12, z, 0, 0.315, 0, 0.232, 0.064, 0.232), 0.262 - y, 0.02), 0.025), smax(cylinder(x, y + z * 0.35, z, 0, 0.27, 0.13, 0.125, 0.0115, 0.0095), -z + 0.1, 0.01)),
+  // The brim is a good two cells thick: any thinner and the mesh tears holes in it.
+  bucket: (x, y, z) => smin(dome(x, y, z, 0.036, 0.226), smax(abs(hypot(x, z) - 0.197 - (0.25 - y) * 0.8) - 0.0195, max(y - 0.262, 0.172 - y), 0.022), 0.008),
 };
 const hatGeo = (k) => sculpt(`hat-${k}`, HATS[k], [-0.34, 0.1, -0.36, 0.34, 0.62, 0.36], 0.0135, (x, y, z) => {
   let v = 1;
@@ -163,8 +165,15 @@ const backpackGeo = (build, puffer) => sculpt(`backpack-${build}${puffer ? '-puf
 const lifePackGeo = () => sculpt('lifepack', (x, y, z) => min(sBox(x, y, z, 0, 0.22, -0.19, 0.13, 0.17, 0.06, 0.03), capsule(abs(x), y, z, 0.075, 0.12, -0.25, 0.075, 0.33, -0.25, 0.04)), [-0.2, 0, -0.34, 0.2, 0.46, -0.06], 0.0135);
 
 // ---------------------------------------------------------------- fabrics
-// Front of the body uses the left half of the texture, the back uses the right.
-const fabric = (key, draw) => cachedCanvas(`fab-${key}`, 1024, 512, (c) => { for (const [x, back] of [[0, false], [512, true]]) { c.save(); c.beginPath(); c.rect(x, 0, 512, 512); c.clip(); c.translate(x, 0); draw(c, back); c.restore(); } });
+// Front of the body uses the left half of the texture, the back uses the right. There are hundreds of tops to wear and each takes up
+// two megabytes, more than a phone has to spare, so only the last few worn are kept. Drawing one again takes next to no time.
+const wardrobe = new Map();
+const fabric = (key, draw) => {
+  const t = wardrobe.get(key) ?? canvasTexture(1024, 512, (c) => { for (const [x, back] of [[0, false], [512, true]]) { c.save(); c.beginPath(); c.rect(x, 0, 512, 512); c.clip(); c.translate(x, 0); draw(c, back); c.restore(); } });
+  wardrobe.delete(key); wardrobe.set(key, t); return t; // what was worn last is at the end
+};
+/** Throws out what hasn't been worn lately. Only between crowds, when nobody has any of it on. */
+export function tidyWardrobe(keep = 16) { for (const [key, t] of wardrobe) { if (wardrobe.size <= keep) return; t.dispose(); wardrobe.delete(key); } }
 const placket = (c, back, ink = 'rgba(20,30,50,.16)') => {
   c.strokeStyle = ink; c.lineWidth = 3; c.beginPath();
   if (back) { c.moveTo(90, 166); c.quadraticCurveTo(256, 190, 422, 166); c.moveTo(256, 180); c.lineTo(256, 512); } else { c.moveTo(243, 0); c.lineTo(243, 512); c.moveTo(269, 0); c.lineTo(269, 512); }
@@ -351,6 +360,8 @@ const spring = (s, to, w, z, dt) => {
   s.x = to + e * (x * c + b * n); s.v = e * (s.v * c - (z * w * b + wd * x) * n);
 };
 // What a change of mind does to the body before the new pose arrives: a start (up), a sag (down), a flinch (back).
+// Shoulder and elbow angles that bring the hands together in front of the chest, and that hold them apart, for each build.
+const CLAP = { slim: [[-0.58, 0.75, 0.16, -1.38], [-0.33, 0.17, 0.33, -1.65]], mid: [[-0.72, 0.95, 0.12, -1.27], [-0.36, 0.2, 0.17, -1.65]], big: [[-1.11, 1.23, 0.13, -1.1], [-0.64, 0.32, 0.17, -1.56]] };
 const S = { x: 0, v: 0 }, WRISTS = [['L', 'lsX', 'lE'], ['R', 'rsX', 'rE']];
 const KICK = { stare: { sq: 1.1, lurch: -1.3 }, yikes: { sq: 2 }, shame: { sq: -1.5, lurch: 1.2 }, facepalm: { sq: -1.1 }, cough: { sq: -1, lurch: 1.4 }, zip: { sq: -0.6 }, cheer: { sq: -0.8 } };
 
@@ -517,7 +528,7 @@ export class Character {
   /** Leans the whole man in a swaying room, whichever way he faces. */
   leanBy(a) { this.root.rotation.order = 'ZYX'; this.root.rotation.z = a; }
   place(p, yaw = 0) { this.root.position.copy(p); this.root.position.y = 0; this.root.rotation.y = yaw; this.yawV = 0; this.anchor = null; return this; }
-  set(state) { if (this.state !== state) { this.state = state; this.stateT = 0; if (state === 'dance') this.dancePhase = 0; const k = KICK[state]; if (k) { this.v.sq += k.sq ?? 0; this.lurch.v += k.lurch ?? 0; } } return this; }
+  set(state) { if (this.state !== state) { this.state = state; this.stateT = 0; if (state === 'dance') this.dancePhase = 0; if (state === 'clap') this.claps = 0; const k = KICK[state]; if (k) { this.v.sq += k.sq ?? 0; this.lurch.v += k.lurch ?? 0; } } return this; }
   nod() { this.nodT = 0; }
 
   /** Walks through points; resolves on arrival. */
@@ -736,6 +747,12 @@ export class Character {
         p.hop = up * 0.24; p.hipY = -0.01 - crouch * 0.13 - land * 0.08; p.sq = up * 0.05 - land * 0.05 - crouch * 0.03; const a = 1 - crouch * 0.75; p.lsZ = -0.4 - 2.3 * a + sin(t * 16) * 0.12 * up; p.rsZ = 0.4 + 2.3 * a - sin(t * 16) * 0.12 * up; p.lE = p.rE = -0.3 - crouch * 0.8; p.hdX = -0.12 - up * 0.2 + crouch * 0.2; p.hdZ = side * 0.1 * up; p.spX = crouch * 0.25 - up * 0.08; p.hipRY = side * up * 0.25;
         lf.y = up * (side > 0 ? 0.16 : 0.05); rf.y = up * (side > 0 ? 0.05 : 0.16); lf.p = rf.p = up * 0.5 + (q > 0.2 && q < 0.26 ? 0.4 : 0); wide(0.12 + up * 0.04); k = 26; fk = 26; break;
       }
+      case 'clap': {
+        // `tempo` is claps a second, and `claps` counts them: his hands meet each time it passes a whole number.
+        this.claps += dt * (this.tempo ?? 4); const q = this.claps % 1, apart = pulse(q, 0, 0.45, 0.6, 1), [shut, open] = CLAP[this.look?.build ?? 'mid'], at = (i) => lerp(shut[i], open[i], apart), slow = clamp(1.6 - (this.tempo ?? 4) * 0.3);
+        p.lsX = p.rsX = at(0); p.lsY = at(1); p.rsY = -at(1); p.rsZ = at(2); p.lsZ = -at(2); p.lE = p.rE = at(3);
+        const w = sin(this.claps * PI * (slow > 0.5 ? 1 : 0.5) + s); wide(0.12, 0.2); p.hipX = w * 0.016; p.hipRZ = -w * 0.02; p.spZ = w * 0.03; p.spX = -0.05 + 0.05 * apart * slow; p.hdX = -0.03 - 0.08 * apart * slow; p.hipY = -0.012 - 0.012 * (1 - apart); k = 34; break;
+      }
       case 'wave': p.rsZ = 2.55 + sin(t * 9) * 0.22; p.rE = -0.5; p.hdZ = 0.06; p.hipRZ = 0.03; k = 10; break;
       default: { const w = sin(t * 0.6 + s); p.hipX = w * 0.02; p.hipRZ = -w * 0.02; p.spZ = w * 0.02; p.hdY = sin(t * 0.45 + s) * 0.2; }
     }
@@ -881,21 +898,21 @@ export class Character {
       this.heat = d(this.heat ?? 0, hot ? clamp((u - 0.55) * 1.7) : bad ? 0.55 : 0, 4); this.flushed.value = this.heat; return;
     }
     if (this.wild) { this.wildFace(dt, shut, side, rise); return; }
-    const judge = m === 'judge', shock = m === 'shock';
+    const judge = m === 'judge', shock = m === 'shock', joy = m === 'joy';
     const glance = clamp(side * 0.7 + dartX * 0.36, -0.44, 0.44);
     for (const eye of this.eyes) {
       const { gaze, s } = eye;
-      const opening = shock ? 1 : judge ? (s > 0 ? 0.59 : 0.37) : m === 'bliss' ? 0.05 : 0.84;
+      const opening = shock ? 1 : judge ? (s > 0 ? 0.59 : 0.37) : m === 'bliss' ? 0.05 : joy ? 0.7 : 0.84;
       eye.open = d(eye.open ?? 0.84, opening, 22);
       aimEye(gaze, dt, shut, eye.open, shock ? 0.39 : 0.55, glance, rise * 0.6 + dartY * 0.2 - (judge ? 0.1 : 0));
     }
     for (const { b, s } of this.brows) {
-      const tilt = judge ? s * (s > 0 ? -0.2 : 0.42) : shock ? -s * 0.26 : -s * 0.04;
-      const y = judge ? (s > 0 ? 0.266 : 0.238) : shock ? 0.278 : 0.258;
+      const tilt = judge ? s * (s > 0 ? -0.2 : 0.42) : shock ? -s * 0.26 : joy ? -s * 0.13 : -s * 0.04;
+      const y = judge ? (s > 0 ? 0.266 : 0.238) : shock ? 0.278 : joy ? 0.272 : 0.258;
       b.rotation.z = d(b.rotation.z, tilt); b.position.y = d(b.position.y, this.look.hat ? min(0.249, y) : y);
       b.position.z = 0.153 - (b.position.y - 0.24) * 0.62;
     }
-    const q = this.mouth.material.uniforms, M = shock ? [1.24, 0, 0.021] : judge ? [0, -0.65, 0.031] : [0, 0.35, 0.028];
+    const q = this.mouth.material.uniforms, M = shock ? [1.24, 0, 0.021] : judge ? [0, -0.65, 0.031] : joy ? [0.82, 0.84, 0.036] : [0, 0.35, 0.028];
     q.o.value = d(q.o.value, M[0]); q.c.value = d(q.c.value, M[1]); q.w.value = d(q.w.value, M[2]);
   }
 

@@ -4,7 +4,7 @@ import { VENUES, spread } from './venues.js';
 import { makeEnvironment } from './lights.js';
 import { buildUrinal, buildDivider } from './urinal.js';
 import { box, cyl, ball, plane, plateMaterial, numberPlate, std, glow, drawMan, footprints, ringTexture, poolTexture, spillTexture, disposeTree, signTexture, FONT } from './kit.js';
-import { canvasTexture } from '../core/textures.js';
+import { canvasTexture, bakeSome, bakeNone } from '../core/textures.js';
 import { meshSDF, cached, box as sBox } from '../core/sdf.js';
 import { damp } from '../core/tween.js';
 
@@ -15,14 +15,20 @@ const H = 3.25, DEPTH = 46, DOOR_W = 1.0, DOOR_H = 2.12;
 
 /** A venue's surfaces are baked once and kept until another venue replaces them. */
 export class VenueCache {
-  constructor(engine) { this.engine = engine; this.name = null; }
+  constructor(engine) { this.engine = engine; this.name = this.next = null; }
+  begin(name) { bakeNone(); return (this.next = { name, s: VENUES[name].surfaces() }); }
+  /** Makes a start on a venue in the gaps between frames, so that getting there isn't a wait in the dark. `load` does whatever is left. */
+  prepare(name) {
+    if (this.name === name || this.next?.name === name) return;
+    const next = this.begin(name), more = () => { if (this.next === next && bakeSome(8)) setTimeout(more, 8); }; setTimeout(more, 900);
+  }
   load(name) {
     if (this.name === name) return this.current;
     if (this.current) {
       for (const m of Object.values(this.current.s)) if (m?.isMaterial) { m.userData.maps?.forEach((t) => t.dispose()); m.dispose(); }
       this.current.envRT.dispose();
     }
-    const v = VENUES[name], s = v.surfaces();
+    const v = VENUES[name], { s } = this.next?.name === name ? this.next : this.begin(name); this.next = null; bakeSome();
     this.engine.reflective(s.floor, name === 'casino' || name === 'airport' || name === 'express' ? { strength: 0.85, base: 0.12, blur: 2.2 } : name === 'stadium' ? { strength: 0.8, base: 0.06, blur: 3.4 } : { strength: 0.75, base: 0.08, blur: 3 });
     s.floor.envMapIntensity = 0.35;
     Object.assign(s, { model: v.model, flush: v.flush, black: std(0x0d0f12, 0.25), led: glow(0xff3020, 3) });
@@ -32,6 +38,8 @@ export class VenueCache {
     this.current = { v, s, envRT: makeEnvironment(this.engine.pmrem, v.env) };
     return this.current;
   }
+  /** What shiny things reflect is drawn on the graphics card and kept only there, so it has to be drawn again if the card has been taken away. */
+  relight() { const c = this.current; if (c) { c.envRT = makeEnvironment(this.engine.pmrem, c.v.env); this.engine.scene.environment = c.envRT.texture; } }
 }
 
 const puddleGeometry = (seed) => cached(`puddle${seed}`, () => {
@@ -172,8 +180,8 @@ export function buildStage(engine, rig, venues, venueName, puzzle) {
   return {
     group: g, venue: v, venueName, mood, puzzle, slots, n, left, right, cx, dir, doorX, width, row,
     frameLeft: Math.min(doorX + dir * 0.75, farWall + dir * 0.55), frameRight: Math.max(doorX + dir * 0.75, farWall + dir * 0.55),
+    rowLeft: Math.min(doorX + dir * 0.42, -dir * (row / 2 + 0.3)), rowRight: Math.max(doorX + dir * 0.42, -dir * (row / 2 + 0.3)), // no more than an upright screen needs
     doorIn: new THREE.Vector3(doorX, 0, -1.5), doorOut: new THREE.Vector3(doorX, 0, 0.9),
-    waitSpot: new THREE.Vector3(doorX - dir * 0.25, 0, 2.35),
     standAt: (i) => new THREE.Vector3(slots[i].x, 0, puzzle.slots[i].junior ? 0.72 : 0.79),
     openDoor(open) { doorTarget = open ? 1 : 0; },
     setPower(p) { rig.setPower(p); powered.forEach((fn) => fn(p)); },

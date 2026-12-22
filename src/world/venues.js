@@ -86,12 +86,13 @@ function halo(g, color, k, x, y, z, s, ctx) {
   const sp = new THREE.Sprite(m); sp.position.set(x, y, z); sp.scale.setScalar(s); g.add(sp); ctx.emit(m); ctx.noReflect(sp);
   return sp;
 }
+/** The air lit up under a lamp. It thins out as the camera nears it: from close to, it would be a bright wedge with an edge. */
 function coneOfLight(g, color, k, x, y, z, r0, r1, h, ctx) {
   const mat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
     uniforms: { c: { value: new THREE.Color(color) }, k: { value: k } },
-    vertexShader: 'varying vec2 vUv; varying vec3 vN; varying vec3 vV; void main(){ vUv=uv; vec4 p=modelViewMatrix*vec4(position,1.); vN=normalize(normalMatrix*normal); vV=normalize(-p.xyz); gl_Position=projectionMatrix*p; }',
-    fragmentShader: 'varying vec2 vUv; varying vec3 vN; varying vec3 vV; uniform vec3 c; uniform float k; void main(){ float f=pow(abs(dot(vN,vV)),2.2); gl_FragColor=vec4(c*k*f*vUv.y*vUv.y, 1.); }',
+    vertexShader: 'varying vec2 vUv; varying vec3 vN; varying vec3 vV; varying float vD; void main(){ vUv=uv; vec4 p=modelViewMatrix*vec4(position,1.); vD=-p.z; vN=normalize(normalMatrix*normal); vV=normalize(-p.xyz); gl_Position=projectionMatrix*p; }',
+    fragmentShader: 'varying vec2 vUv; varying vec3 vN; varying vec3 vV; varying float vD; uniform vec3 c; uniform float k; void main(){ float f=pow(abs(dot(vN,vV)),2.2)*smoothstep(3.2,6.4,vD); gl_FragColor=vec4(c*k*f*vUv.y*vUv.y, 1.); }',
   });
   const m = new THREE.Mesh(new THREE.CylinderGeometry(r0, r1, h, 40, 1, true), mat);
   m.position.set(x, y - h / 2, z); g.add(m);

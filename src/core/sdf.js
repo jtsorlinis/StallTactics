@@ -42,9 +42,23 @@ export const smin = (a, b, k) => {
 export const smax = (a, b, k) => -smin(-a, -b, k);
 
 /**
+ * Finds what is near a point without trying everything: `at(x, y, z)` gives the items of `list` that come within `reach` of it, and
+ * maybe a few more, in order. `ball(item)` is a sphere around an item, [x, y, z, r]. Each cell's list is made when it's first asked for.
+ */
+export function nearby(list, ball, reach, cell = 0.035) {
+  const balls = list.map(ball), cells = new Map(), pad = reach + cell * 0.8661; // half a cell's diagonal: its points are no further than that from its middle
+  return (x, y, z) => {
+    const i = Math.floor(x / cell), j = Math.floor(y / cell), k = Math.floor(z / cell), key = (i + 512) * 1048576 + (j + 512) * 1024 + k + 512; let got = cells.get(key);
+    if (!got) { const cx = (i + 0.5) * cell, cy = (j + 0.5) * cell, cz = (k + 0.5) * cell; cells.set(key, got = list.filter((_, n) => { const b = balls[n]; return hypot(b[0] - cx, b[1] - cy, b[2] - cz) < b[3] + pad; })); }
+    return got;
+  };
+}
+
+/**
  * Meshes f(x, y, z) inside bounds. Vertices are snapped onto the true surface
  * and normals come from the field's gradient, so low cell counts still shade
- * perfectly smooth.
+ * perfectly smooth. Nearly all of loading is spent asking f, so it is asked
+ * as little as possible: eight times for most vertices.
  */
 export function meshSDF(f, [x0, y0, z0, x1, y1, z1], cell, uv = null) {
   const nx = Math.ceil((x1 - x0) / cell) + 1;
@@ -64,24 +78,18 @@ export function meshSDF(f, [x0, y0, z0, x1, y1, z1], cell, uv = null) {
   const ids = new Int32Array(nx * ny * nz).fill(-1);
   const pos = [], nor = [], uvs = [], idx = [];
   const e = cell * 0.35;
-  const grad = (x, y, z) => {
-    const gx = f(x + e, y, z) - f(x - e, y, z);
-    const gy = f(x, y + e, z) - f(x, y - e, z);
-    const gz = f(x, y, z + e) - f(x, y, z - e);
-    const l = sqrt(gx * gx + gy * gy + gz * gz) || 1;
-    return [gx / l, gy / l, gz / l, l / (2 * e)];
-  };
 
   for (let k = 0; k < nz - 1; k++) for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
     let mask = 0;
     for (let c = 0; c < 8; c++) if (v[at(i + (c & 1), j + ((c >> 1) & 1), k + (c >> 2))] < 0) mask |= 1 << c;
     if (mask === 0 || mask === 255) continue;
-    let sx = 0, sy = 0, sz = 0, n = 0;
+    let sx = 0, sy = 0, sz = 0, n = 0, gx = 0, gy = 0, gz = 0;
     for (let a = 0; a < 8; a++) for (let axis = 0; axis < 3; axis++) {
-      const b = a | (1 << axis);
-      if (b === a || ((mask >> a) & 1) === ((mask >> b) & 1)) continue;
+      const b = a | (1 << axis); if (b === a) continue;
       const va = v[at(i + (a & 1), j + ((a >> 1) & 1), k + (a >> 2))];
       const vb = v[at(i + (b & 1), j + ((b >> 1) & 1), k + (b >> 2))];
+      if (axis === 0) gx += vb - va; else if (axis === 1) gy += vb - va; else gz += vb - va;
+      if (((mask >> a) & 1) === ((mask >> b) & 1)) continue;
       const t = va / (va - vb);
       sx += (a & 1) + (axis === 0 ? t : 0);
       sy += ((a >> 1) & 1) + (axis === 1 ? t : 0);
@@ -89,15 +97,21 @@ export function meshSDF(f, [x0, y0, z0, x1, y1, z1], cell, uv = null) {
       n++;
     }
     let x = x0 + (i + sx / n) * cell, y = y0 + (j + sy / n) * cell, z = z0 + (k + sz / n) * cell;
+    // The cell's own corners say which way the surface is, near enough to walk to it by.
+    let l = sqrt(gx * gx + gy * gy + gz * gz) || 1; const rise = max(l / (4 * cell), 0.3); gx /= l; gy /= l; gz /= l;
     for (let s = 0; s < 2; s++) {
-      const [gx, gy, gz, l] = grad(x, y, z);
-      const step = max(-cell * 0.6, min(cell * 0.6, f(x, y, z) / max(l, 0.3)));
-      x -= gx * step; y -= gy * step; z -= gz * step;
+      let d = f(x, y, z), r = rise;
+      if (s && abs(d) > cell * 0.06) { // it missed, as it will by a crease: look again from here
+        gx = f(x + e, y, z) - f(x - e, y, z); gy = f(x, y + e, z) - f(x, y - e, z); gz = f(x, y, z + e) - f(x, y, z - e);
+        l = sqrt(gx * gx + gy * gy + gz * gz) || 1; gx /= l; gy /= l; gz /= l; r = max(l / (2 * e), 0.3);
+      }
+      d = max(-cell * 0.6, min(cell * 0.6, d / r)); x -= gx * d; y -= gy * d; z -= gz * d;
     }
-    const g = grad(x, y, z);
+    gx = f(x + e, y, z) - f(x - e, y, z); gy = f(x, y + e, z) - f(x, y - e, z); gz = f(x, y, z + e) - f(x, y, z - e);
+    l = sqrt(gx * gx + gy * gy + gz * gz) || 1;
     ids[at(i, j, k)] = pos.length / 3;
     pos.push(x, y, z);
-    nor.push(g[0], g[1], g[2]);
+    nor.push(gx / l, gy / l, gz / l);
     if (uv) uvs.push(...uv(x, y, z)); else uvs.push(x, y);
   }
 

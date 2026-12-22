@@ -8,7 +8,7 @@ A three.js game about choosing the right urinal. Six washrooms, then Endless, wh
 npm install
 npm run dev      # http://localhost:5199
 npm test         # checks every puzzle has one fair answer
-npm run build    # one self-contained file: dist/index.html
+npm run build    # one self-contained file, dist/index.html, with the songs and icons beside it
 npm run deploy   # tests, builds and publishes to the gh-pages branch
 ```
 
@@ -40,8 +40,18 @@ npx wrangler d1 execute stall-tactics --remote --command "DELETE FROM scores WHE
 
 The server gives each run a signed, dated ticket and refuses scores that are impossible, too quick, or already posted. That stops casual cheating, not a determined one: the game runs in the player's browser, so a patient person can still fake a believable score.
 
-## Music
+## Sound
 
 The title screen, each washroom, Endless and the losing screen have a song each, generated with Suno. The files are in `public/music/`, and the table at the top of `src/core/audio.js` says which plays where.
 
+Everything else is made up in the browser as the game runs: the effects, and the sound of each room, which sits well under the song and comes through when it stops. On an Android phone some of it can be felt too.
+
 The songs are streamed, not built into the page. A build puts them in `dist/music/`, and `npm run deploy` publishes them with it. `dist/index.html` still works on its own: opened from disk, or built with `npm run build:offline`, the game plays its synthesised band instead, as it does for any song that fails to load.
+
+## Sharing
+
+`public/` also holds the picture shown when somebody links to the game (`share.jpg`), and the icons and manifest for putting it on a phone's home screen. Both pictures are screenshots of the game. `index.html` gives the game's full address for the picture, so change it there if the game moves.
+
+## Licences
+
+The game is built with [three.js](https://threejs.org) (MIT) and [n8ao](https://github.com/N8python/n8ao) (CC0), and set in [Overpass](https://github.com/RedHatOfficial/Overpass) (OFL). `vite.config.js` puts the licences that ask for it into the page, where Settings > Credits shows them.

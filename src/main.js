@@ -30,7 +30,7 @@ const canvas = document.getElementById('view'), root = document.getElementById('
 // thirty regulars and the loose cannon, the game, the title screen and its first frame. Most of a crowd is quick, being made of parts
 // someone before them needed too. The loading screen fills at this pace until it has seen how this machine does, and a machine that
 // has loaded the game before goes by its own times. The game says what they were in the console when run with `npm run dev`.
-const COSTS = [20, 395, 81, 9, 8, 91, 578, 78, 1, 82, 1, 20, 32, 19, 77, 25, 55, 73, 1, 18, 9, 56, 80, 1, 1, 1, 3, 58, 42, 1, 1, 348, 89, 332, 176];
+const COSTS = [30, 184, 69, 10, 11, 69, 108, 65, 1, 60, 1, 18, 24, 16, 59, 18, 42, 58, 5, 14, 7, 43, 55, 1, 1, 1, 4, 39, 33, 3, 1, 81, 63, 215, 257];
 // The last two are the graphics: the title screen's washroom and its reflections, and the first frame, where every shader is built. A
 // phone is slower at those than its pace through the rest says, and the fill would reach the top with them still to do and wait there.
 // So a touch screen is told to expect three times as long of them: if that is too long, the fill only finishes in a hurry. It is a
@@ -77,10 +77,10 @@ async function main() {
   addEventListener('pointermove', (e) => game.pointerMove(...ndc(e)));
   canvas.addEventListener('pointerdown', (e) => { audio.unlock(); game.pointerMove(...ndc(e)); });
   canvas.addEventListener('pointerup', (e) => game.tap(...ndc(e)));
-  addEventListener('keydown', (e) => { audio.unlock(); if (!e.repeat || e.key.startsWith('Arrow')) game.key(e); });
+  addEventListener('keydown', (e) => { audio.unlock(); if (e.ctrlKey || e.metaKey || e.altKey) return; if (!e.repeat || e.key.startsWith('Arrow')) game.key(e); }); // changing tabs with Cmd+1 isn't choosing the first urinal
   addEventListener('contextmenu', (e) => { if (!e.target.closest?.('input')) e.preventDefault(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden && game.phase === 'choose' && game.autoPause !== false) game.pause(); });
-  engine.onResize = () => cam.refit();
+  engine.onResize = () => game.resized(); engine.onLost = () => game.lost(); engine.onBack = () => game.back();
   if (import.meta.env.DEV) (await import('./dev.js')).devtools(game, engine);
 }
-main();
+main().catch((e) => { console.error(e); boot.fail('Something went wrong on the way in. Loading the page again may help.'); });

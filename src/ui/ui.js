@@ -4,12 +4,12 @@ import { LEVELS } from '../game/levels.js';
 import { VENUES } from '../world/venues.js';
 import { clamp, ease, lerp } from '../core/tween.js';
 import { NAME_MAX } from '../core/scores.js';
-import office from '../assets/venues/office.jpg';
-import bar from '../assets/venues/bar.jpg';
-import airport from '../assets/venues/airport.jpg';
-import stadium from '../assets/venues/stadium.jpg';
-import casino from '../assets/venues/casino.jpg';
-import orbital from '../assets/venues/orbital.jpg';
+import office from '../assets/venues/office.webp';
+import bar from '../assets/venues/bar.webp';
+import airport from '../assets/venues/airport.webp';
+import stadium from '../assets/venues/stadium.webp';
+import casino from '../assets/venues/casino.webp';
+import orbital from '../assets/venues/orbital.webp';
 
 const PHOTO = { office, bar, airport, stadium, casino, orbital };
 const el = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
@@ -19,6 +19,11 @@ const fmt = (n) => Math.round(n).toLocaleString('en-US');
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const nth = (n) => fmt(n) + (['th', 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] ?? 'th');
 const precise = matchMedia('(pointer: fine)');
+/** The whole screen, where a browser lets a page have it. An iPhone doesn't, and a game opened from the home screen has it already. */
+export const full = {
+  get on() { return !!document.fullscreenElement; }, can: () => !!document.fullscreenEnabled && (full.on || !matchMedia('(display-mode: fullscreen)').matches),
+  set: (on) => (on ? document.documentElement.requestFullscreen({ navigationUI: 'hide' }) : document.exitFullscreen()).catch(() => {}),
+};
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 const stars = (n) => `<span class="s" role="img" aria-label="${n} of 3 stars">${[0, 1, 2].map((i) => ICON.star.replace('<svg', `<svg class="${i < n ? 'got' : ''}"`)).join('')}</span>`;
 const starOn = (name) => (name === 'airport' ? VENUES[name].sign.fg : '#ffc400'); // yellow stars vanish on a yellow sign
@@ -32,9 +37,9 @@ export class UI {
       <div class="gauge" role="img" aria-label="Bladder"><canvas></canvas></div>
       <div class="col right"><div class="score plate"><b>0</b><em class="off"></em></div>
         <div class="tools"><button class="tool" data-a="book" aria-label="Open the handbook">${ICON.book}</button><button class="tool" data-a="mute" aria-label="Mute sound">${ICON.sound}</button><button class="tool" data-a="pause" aria-label="Pause">${ICON.pause}</button></div></div>
-      <div class="inplay"></div><div class="turn">Turn your phone sideways for a closer look</div></div>`);
+      <div class="inplay"></div><div class="turn" role="status">Turn your phone sideways for a closer look</div></div>`);
     this.labels = el('<div class="labels"></div>');
-    root.append(this.labels, this.hud);
+    root.append(this.hud, this.labels); // the read-out's pins go over the plates: on a short window the two can meet
     this.q = (s) => this.hud.querySelector(s);
     this.cv = this.q('canvas'); this.cx = this.cv.getContext('2d');
     this.hud.addEventListener('click', (e) => { const a = e.target.closest('[data-a]')?.dataset.a; if (a) { audio.fx('click'); this.onTool?.(a); } });
@@ -42,8 +47,11 @@ export class UI {
   }
 
   theme(name) { const s = VENUES[name].sign, r = document.documentElement.style; r.setProperty('--sign-bg', s.bg); r.setProperty('--sign-fg', s.fg); r.setProperty('--accent', VENUES[name].accent); r.setProperty('--star', starOn(name)); }
-  choosing(on) { this.hud.classList.toggle('choosing', on); }
-  showHud(on) { this.hud.classList.toggle('on', on); }
+  /** `long` is a row that an upright phone can only show small. */
+  choosing(on, long = false) { this.hud.classList.toggle('choosing', on); this.hud.classList.toggle('long', long); }
+  showHud(on) { this.hud.classList.toggle('on', on); if (!on) this.choosing(false); this.reach(); }
+  /** Keeps Tab, and anything reading the page aloud, to what can be used now: the open sign if there is one, and never a HUD that's off screen. */
+  reach() { const m = this.modal?.v; for (const n of this.root.children) n.inert = m ? n !== m : n.classList.contains('out') || (n === this.hud && !n.classList.contains('on')); }
 
   // ------------------------------------------------------------------- HUD
   place(name, total, idx, results, endless) {
@@ -101,7 +109,7 @@ export class UI {
 
   // ------------------------------------------------------ result read-out
   showAwkwardness(slots, best, you, project, slotPx) {
-    this.clearLabels(); const w = Math.min(68, Math.floor(slotPx - 3)), tight = w < 56; this.labels.style.cssText = `--w:${w}px;--f:${Math.max(11, w * 0.31).toFixed(1)}px`;
+    this.clearLabels(); this.hud.classList.add('pins'); const w = Math.min(68, Math.floor(slotPx - 3)), tight = w < 56; this.labels.style.cssText = `--w:${w}px;--f:${Math.max(11, w * 0.31).toFixed(1)}px`;
     this.marks = slots.filter((s) => s.available).map((s) => {
       const pct = s.pct, c = heatColor(pct, s.i === best), i = Math.abs(s.i - (you < 0 ? best : you));
       const n = el(`<div class="awk ${s.i === best ? 'best' : ''} ${s.i === you ? 'you' : ''} ${tight ? 'tight' : ''}" style="--c:${c};--t:${s.i !== best && pct < 55 ? '#14171c' : '#fff'};--i:${i}"><div>${s.i === best ? ICON.tick : ''}<b aria-label="${pct}%">0%</b></div></div>`);
@@ -114,7 +122,7 @@ export class UI {
   }
   track() { const now = performance.now(); const k = this.key; this.marks?.forEach((m) => { const p = m.at(); if (Math.abs(p.x - k.x) < k.w + m.n.offsetWidth / 2) p.y = Math.max(p.y, k.y + m.n.offsetHeight + (m.you ? 30 : 0)); // clear of the key
       m.n.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) translateY(-100%)`; m.count(now); }); }
-  clearLabels() { this.labels.textContent = ''; this.marks = null; }
+  clearLabels() { this.labels.textContent = ''; this.marks = null; this.hud.classList.remove('pins'); }
 
   verdict({ kind, head, text, gain, parts, button }, onNext) {
     this.hideVerdict(); this.hud.classList.add('reading');
@@ -134,7 +142,7 @@ export class UI {
   }
   hideVerdict() { const v = this.v; this.v = null; this.hud.classList.remove('reading'); if (v) this.drop(v, 180); }
   /** Plays an element's exit animation, then removes it. */
-  drop(n, ms) { n.classList.add('out'); n.setAttribute('aria-hidden', 'true'); setTimeout(() => n.remove(), still.matches ? 0 : ms); }
+  drop(n, ms) { n.classList.add('out'); n.inert = true; setTimeout(() => n.remove(), still.matches ? 0 : ms); }
 
   arrive(level, best) {
     this.leave(); this.a = el(`<div class="arrive"><div class="plate">${ICON.man}<div><h2>${level.name}</h2><p>${level.place}</p>${best ? stars(best) : ''}</div></div></div>`); this.root.append(this.a);
@@ -142,10 +150,17 @@ export class UI {
   leave() { const a = this.a; if (!a) return; this.a = null; this.drop(a, 400); }
 
   // -------------------------------------------------------------- dialogs
-  open(node, { onKey = null, side = false, cls = '' } = {}) { this.close(); const v = el(`<div class="veil ${side ? 'side' : ''} ${cls}" role="dialog" aria-modal="true"></div>`); v.append(node); this.root.append(v); this.modal = { v, onKey, side, at: performance.now() }; ((precise.matches && v.querySelector('[data-focus]')) || v.querySelector('.btn, button'))?.focus({ preventScroll: true, focusVisible: false }); return v; }
+  open(node, { onKey = null, side = false, cls = '' } = {}) {
+    const at = document.activeElement, from = this.modal?.from ?? (at?.matches(':focus-visible') ? at : null); if (this.modal) this.modal.from = null; this.close(); // the button to go back to afterwards, for anyone getting about by keyboard. One sign may take another's place: it's what was in use before the first
+    const v = el(`<div class="veil ${side ? 'side' : ''} ${cls}" role="dialog" aria-modal="true"></div>`), body = node.querySelector('.body'); v.setAttribute('aria-label', node.querySelector('h2')?.textContent ?? ''); v.append(node); this.root.append(v);
+    this.modal = { v, onKey, side, from, at: performance.now() }; this.reach();
+    ((precise.matches && v.querySelector('[data-focus]')) || v.querySelector('.btn') || v.querySelector('button'))?.focus({ preventScroll: true, focusVisible: false });
+    const more = () => body.classList.toggle('more', body.scrollHeight - body.clientHeight - body.scrollTop > 6); if (body) { body.addEventListener('scroll', more, { passive: true }); new ResizeObserver(more).observe(body); for (const c of body.children) new ResizeObserver(more).observe(c); } // whether there's more of it to scroll to
+    return v;
+  }
   /** True once a full-screen menu has settled over the scene. */
   covered(now) { const m = this.modal; return !!m && !m.side && now - m.at > 700; }
-  close() { const m = this.modal; this.modal = null; if (m) this.drop(m.v, 200); }
+  close() { const m = this.modal; this.modal = null; if (!m) return; this.drop(m.v, 200); this.reach(); if (m.from?.isConnected && this.root.contains(m.from)) m.from.focus({ preventScroll: true }); else document.activeElement?.blur?.(); } // back to the button that opened it
   sign(title, body, cls = '', extra = '') { return el(`<div class="sign ${cls}"><header><h2>${title}</h2>${extra}</header><div class="body">${body}</div></div>`); }
 
   ruleCard(key) {
@@ -170,13 +185,22 @@ export class UI {
     n.querySelectorAll('[data-v]').forEach((b) => { b.onclick = () => { this.audio.fx('click'); this.close(); pick(+b.dataset.v); }; });
   }
 
+  credits(onClose) {
+    const n = this.sign('Credits', `${this.summary([['Songs', 'Made with Suno'], ['3D', 'three.js and n8ao'], ['Lettering', 'Overpass']])}<details><summary>Licences</summary><p>${esc(document.getElementById('licences')?.textContent.trim() ?? '')}</p></details>`, 'credits', '<button class="btn alt small">Back</button>');
+    const c = () => { this.audio.fx('click'); this.close(); onClose(); }; this.open(n, { onKey: c }); n.querySelector('header button').onclick = c;
+  }
+
   settings(s, onChange, onClose) {
     const n = this.sign('Settings', `
       <label class="opt">Music<input type="range" min="0" max="100" value="${s.music * 100}" data-k="music"></label>
       <label class="opt">Effects<input type="range" min="0" max="100" value="${s.sfx * 100}" data-k="sfx"></label>
       <div class="opt">Graphics<div class="seg">${['auto', 'high', 'low'].map((q) => `<button data-q="${q}" aria-pressed="${s.quality === q}">${q[0].toUpperCase() + q.slice(1)}</button>`).join('')}</div></div>
-      <div class="stack"><button class="btn" data-close>Done</button></div>`);
+      ${full.can() ? `<div class="opt">Full screen<div class="seg">${['Off', 'On'].map((t, i) => `<button data-f="${i}">${t}</button>`).join('')}</div></div>` : ''}
+      <div class="stack"><button class="btn" data-close>Done</button><button class="btn quiet" data-credits>Credits</button></div>`);
     const c = () => { this.audio.fx('click'); this.close(); onClose(); }; this.open(n, { onKey: c });
+    const sync = () => { if (!n.isConnected) { document.removeEventListener('fullscreenchange', sync); return; } n.querySelectorAll('[data-f]').forEach((b) => b.setAttribute('aria-pressed', full.on === !!+b.dataset.f)); }; sync(); document.addEventListener('fullscreenchange', sync); // it can be left with Escape too
+    n.querySelectorAll('[data-f]').forEach((b) => { b.onclick = () => { this.audio.fx('click'); full.set(!!+b.dataset.f); }; });
+    n.querySelector('[data-credits]').onclick = () => { this.audio.fx('click'); this.credits(() => this.settings(s, onChange, onClose)); };
     n.querySelectorAll('input').forEach((i) => { const f = () => { i.style.setProperty('--v', i.value); }; f(); i.oninput = () => { f(); onChange(i.dataset.k, i.value / 100); }; i.onchange = () => this.audio.fx('coin'); });
     n.querySelectorAll('[data-q]').forEach((b) => { b.onclick = () => { n.querySelectorAll('[data-q]').forEach((x) => x.setAttribute('aria-pressed', x === b)); this.audio.fx('click'); onChange('quality', b.dataset.q); }; });
     n.querySelector('[data-close]').onclick = c;
@@ -184,7 +208,7 @@ export class UI {
 
   menu(title, body, buttons, { stars: got = null, side = false, again = false, onKey = () => buttons[0][1]() } = {}) {
     const n = this.sign(title, `${got === null ? '' : `<div class="stars" role="img" aria-label="${got} of 3 stars">${[0, 1, 2].map((i) => `<span>${ICON.star}${i < got ? ICON.star.replace('<svg', `<svg class="got" style="--i:${i}"`) : ''}</span>`).join('')}</div>`}${body}<div class="stack">${buttons.map(([t, , cls], i) => `<button class="btn ${cls ?? ''}" data-i="${i}">${t}</button>`).join('')}</div>`);
-    this.open(n, { side, onKey });
+    this.open(n, { side, onKey }); if (side && !again) this.audio.fx('card'); // these come down like the rule cards do
     n.querySelectorAll('[data-i]').forEach((b) => { b.onclick = () => { this.audio.fx('click'); buttons[b.dataset.i][1](); }; });
     if (got) for (let i = 0; i < got; i++) setTimeout(() => this.audio.fx('star', i), 480 + i * 260);
     const t0 = performance.now() + 350, nums = [...n.querySelectorAll('[data-n]')]; if (nums.length && !still.matches && !again) { const tick = (now) => { const k = ease.out(clamp((now - t0) / 900)); nums.forEach((x) => { x.textContent = fmt(+x.dataset.n * k); }); if (k < 1 && n.isConnected) requestAnimationFrame(tick); }; requestAnimationFrame(tick); } else nums.forEach((x) => { x.textContent = fmt(+x.dataset.n); });
@@ -234,6 +258,8 @@ export class UI {
     this.t.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; this.audio.unlock(); this.audio.fx('click'); on[b.dataset.a]?.(b); });
     this.root.append(this.t);
   }
+  /** Presses the title's big button. */
+  play() { this.t?.querySelector('[data-a=play]').click(); }
   hideTitle(now) { const t = this.t; this.t = null; if (t) { if (now) t.remove(); else this.drop(t, 350); } }
   /** Has the title make its entrance again: the first one was made behind the loading screen. */
   reenter() { const t = this.t; if (t?.isConnected) { const p = t.parentNode, after = t.nextSibling; t.remove(); p.insertBefore(t, after); } }

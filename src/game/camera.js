@@ -1,7 +1,10 @@
 // Cinematic camera: named shots blended with critically damped motion.
 import * as THREE from 'three';
-import { damp } from '../core/tween.js';
+import { clamp, damp } from '../core/tween.js';
 import { SLOT } from '../world/stage.js';
+
+// An upright screen: how wide its lens is, how high it is held, and how far down the picture the foot of the wall comes.
+const TALL = { fov: 76, y: 2.7, foot: 0.485, near: 8.8 };
 
 export class CameraRig {
   constructor(engine) {
@@ -9,20 +12,40 @@ export class CameraRig {
     this.k = 4; this.roll = 0; this.tRoll = 0; this.fov = 32; this.tFov = 32; this.shake = 0; this.mx = 0; this.my = 0; this.px = 0; this.py = 0; this.parallax = 1; this.drift = 0; this.punch = 0; this.tFocus = null; this.tBlur = 0; this.sway = 0;
     this.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   }
-  portrait() { return this.e.camera.aspect < 0.85; }
-  /** Re-derives the framing after a resize or rotation. */
-  refit() { if (this.isWide) this.wide(...this.isWide); }
+  get aspect() { return this.e.camera.aspect; }
+  portrait() { return this.aspect < 0.85; }
+  /** Holds the shot that `frame` describes, as [position, target, options], and asks for it again whenever the window changes shape. */
+  show(frame) { this.frame = frame; this.framed = this.aspect; this.shot(...frame()); }
+  /** Re-frames after a resize or rotation. */
+  refit() { if (!this.frame || this.framed === this.aspect) return; this.framed = this.aspect; const [pos, look, o] = this.frame(); this.shot(pos, look, { ...o, cut: true }); }
   shot(pos, look, { k = 4, roll = 0, fov = 32, parallax = 0.35, cut = false, drift = 0, focus = null, blur = 0 } = {}) {
-    this.isWide = null; this.tFocus = focus; this.tBlur = blur; this.punch = 0;
+    this.tFocus = focus; this.tBlur = blur; this.punch = 0;
     this.tPos.set(...pos); this.tLook.set(...look); this.k = k; this.tRoll = this.calm ? 0 : roll; this.tFov = fov; this.parallax = parallax; this.drift = drift;
     if (cut) { this.cutFocus = true; this.pos.copy(this.tPos); this.look.copy(this.tLook); this.roll = this.tRoll; this.fov = this.tFov; }
   }
+  /**
+   * The shot that takes in the whole row. An upright screen has height to spare and no width, so there the camera comes closer behind a
+   * taller lens and looks down. That puts the row in the upper half, trimmed to the urinals and most of the door, and leaves the floor for him.
+   */
   wideFrame(st) {
-    const a = this.e.camera.aspect, fov = this.portrait() ? 46 : 32, w = st.frameRight - st.frameLeft + 0.5, cx = (st.frameLeft + st.frameRight) / 2;
-    const d = Math.max(7.2, w / 2 / (Math.tan((fov * Math.PI) / 360) * a)) + 0.35;
-    return { cx, d, fov };
+    const a = this.aspect;
+    if (this.portrait()) {
+      const t = Math.tan((TALL.fov * Math.PI) / 360), cx = (st.rowLeft + st.rowRight) / 2, d = Math.max(TALL.near, (st.rowRight - st.rowLeft) / 2 / (t * a));
+      return { cx, d, fov: TALL.fov, y: TALL.y, at: TALL.y - d * Math.tan(Math.atan(TALL.y / d) + Math.atan((1 - 2 * TALL.foot) * t)) };
+    }
+    const fov = 32, w = st.frameRight - st.frameLeft + 0.5, d = Math.max(7.2, w / 2 / (Math.tan((fov * Math.PI) / 360) * a)) + 0.35;
+    return { cx: (st.frameLeft + st.frameRight) / 2, d, fov, y: Math.min(3, 2.25 + d * 0.035), at: 1.3 };
   }
-  wide(st, { low = 0, ...o } = {}) { const { cx, d, fov } = this.wideFrame(st); this.shot([cx, Math.min(3, 2.25 + d * 0.035) - low * 0.3, d], [cx, 1.3 - low, 0], { k: 3.6, fov, parallax: 1, ...o }); this.isWide = [st, { low, ...o, cut: false }]; }
+  wide(st, { low = 0, ...o } = {}) { this.show(() => { const { cx, d, fov, y, at } = this.wideFrame(st); return [[cx, y - low * 0.3, d], [cx, at - low, 0], { k: 3.6, fov, parallax: 1, ...o }]; }); }
+  /**
+   * Where he waits while he makes up his mind: by the door, a little further back when a short row has brought the camera close, or on an
+   * upright screen out in front of the row, big, with his head no higher than its floor.
+   */
+  waitSpot(st) {
+    const { cx, d, fov } = this.wideFrame(st), half = (z) => (d - z) * Math.tan((fov * Math.PI) / 360) * this.aspect;
+    if (this.portrait()) { const z = d * 0.64; return new THREE.Vector3(cx + st.dir * half(z) * 0.36, 0, z); }
+    const z = clamp(d * 0.3 - 0.4, 1.8, 2.35), out = Math.abs(st.doorX - st.dir * 0.25 - cx); return new THREE.Vector3(cx + st.dir * Math.min(out, half(z) - 0.62), 0, z);
+  }
   /** Width of one urinal slot on screen once the wide shot has settled, in CSS pixels. */
   slotPx(st) { const { d, fov } = this.wideFrame(st); return (SLOT * innerHeight) / (2 * Math.tan((fov * Math.PI) / 360) * (d - 0.3)); }
   /** A quick push towards the subject that eases back. */

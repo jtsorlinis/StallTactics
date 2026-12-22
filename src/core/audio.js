@@ -1,5 +1,5 @@
-// The effects, the bathroom reverb and a small lounge band are all synthesised, and the band has a
-// different arrangement for each venue. Recorded songs play in its place wherever they can load.
+// The effects, the sound of each room, the bathroom reverb and a small lounge band are all synthesised, and the band
+// has a different arrangement for each venue. Recorded songs play in its place wherever they can load.
 const mtof = (m) => 440 * 2 ** ((m - 69) / 12);
 
 const TRACKS = {
@@ -20,6 +20,63 @@ const SONGS = { title: '01-leave-a-gap', office: '02-quick-sync-with-dave', bar:
 const ONCE = { lost: 1.5 }; // these wait this many seconds, play once from the top and stop; the others loop, and pick up where they left off
 const STREAM = import.meta.env.MODE !== 'offline' && location.protocol.startsWith('http');
 const SONG_LEVEL = 0.7; // a mastered song is louder than the band; this leaves it a little in front, so the words carry
+
+// What each room sounds like when the song stops: the air in it, as bands of noise [from, to, how much, how far it swells], anything that
+// hums, how many people can be heard through the wall, and, every so often, something in particular. It all sits far below the song, and is there for the silences.
+const any = (lo, hi) => lo + Math.random() * (hi - lo);
+const ROOMS = {
+  office: { level: 0.0024, air: [[70, 300, 1], [700, 1600, 0.16]], hum: [[100, 0.16], [200, 0.09]], every: [5, 12], now: (a, t) => a.tone(any(1100, 1500), t, 0.05, { g: 0.02, to: 620, dest: a.air, send: 0.5 }) }, // the vent, the lights, and a tap that wants a new washer
+  bar: { level: 0.0026, voices: 12, wall: 850, air: [[60, 200, 0.12]], every: [4, 11], now: (a, t) => { for (const f of [any(2500, 3300), any(4000, 4700)]) a.tone(f, t, 0.16, { g: 0.004, dest: a.air, send: 0.5 }); } }, // glasses
+  airport: { level: 0.0024, voices: 5, wall: 650, air: [[90, 500, 1, 0.2], [900, 2200, 0.14]], every: [22, 45], now: (a, t) => [76, 72].forEach((m, i) => a.tone(mtof(m), t + i * 0.5, 1.3, { g: 0.0075, a: 0.012, dest: a.air, send: 0.9 })) }, // bing, bong
+  stadium: { level: 0.0022, air: [[260, 900, 1, 0.45], [900, 2000, 0.4, 0.6]], every: [8, 18], now: (a, t) => a.noise(t, any(3, 5), { f: any(560, 800), q: 0.8, g: 0.018, a: 1.3, dest: a.air, send: 0.5 }) }, // they've nearly scored
+  casino: { level: 0.0026, voices: 9, wall: 1100, air: [[80, 240, 0.12]], every: [2.5, 7], now: (a, t) => { for (let i = 0, n = any(3, 7); i < n; i++) a.tone(mtof(84 + [0, 2, 4, 7, 9, 12][Math.floor(any(0, 6))]), t + i * 0.085, 0.14, { type: 'triangle', g: 0.004, lp: 2400, dest: a.air, send: 0.6 }); } }, // somebody else's luck
+  orbital: { level: 0.0025, air: [[40, 150, 0.8], [1800, 4200, 0.09]], hum: [[55, 0.5], [82.5, 0.3], [110.125, 0.25]], every: [7, 16], now: (a, t) => { const f = any(1200, 1900); for (let i = 0; i < any(1, 3); i++) a.tone(f * (i % 2 ? 1.25 : 1), t + i * 0.11, 0.07, { g: 0.0045, dest: a.air, send: 0.6 }); } },
+  express: { level: 0.0032, air: [[35, 130, 1, 0.2], [150, 420, 0.4]], every: [1.05, 1.05], now: (a, t) => { for (const d of [0, 0.12]) a.noise(t + d, 0.09, { f: 190, q: 1.6, g: 0.035, dest: a.air, send: 0.2 }); } }, // over the joints
+};
+
+/** Eight seconds of a room, made to loop. The browser works it out off to one side, so the game doesn't wait for it, and at half the usual rate: nothing in it is high enough to need more. */
+async function roomTone({ air = [], voices = 0, wall = 900 }) {
+  const sr = 22050, secs = 8, lap = 1, c = new OfflineAudioContext(2, sr * (secs + lap), sr), hiss = c.createBuffer(2, sr * (secs + lap), sr), q = (type, f, k = 0.7) => { const b = c.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = k; return b; }, vol = (g) => { const v = c.createGain(); v.gain.value = g; return v; };
+  for (let ch = 0; ch < 2; ch++) { const d = hiss.getChannelData(ch); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+  for (const [lo, hi, g, swell = 0] of air) { // narrower bands let less through, so they're turned up to match
+    const s = c.createBufferSource(), v = vol(g * Math.sqrt(8000 / (hi - lo))); s.buffer = hiss; s.connect(q('highpass', lo)).connect(q('lowpass', hi)).connect(q('lowpass', hi)).connect(v).connect(c.destination); s.start();
+    if (swell) for (const n of [1, 3]) { const o = c.createOscillator(); o.frequency.value = n / secs; o.connect(vol((v.gain.value * swell) / n)).connect(v.gain); o.start(any(0, 0.5)); }
+  }
+  if (voices) { // a hum of talk: each drones through vowels at the pace of speech, with a breath between sentences, and the wall takes the words out of it
+    const w = q('lowpass', wall), e = c.createConvolver(), ir = c.createBuffer(2, sr * 1.2, sr); for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp((-4.5 * i) / sr); } e.buffer = ir; w.connect(vol(0.8)).connect(c.destination); w.connect(e).connect(vol(0.5)).connect(c.destination);
+    for (let n = 0; n < voices; n++) {
+      const o = c.createOscillator(), v = vol(0), p = c.createStereoPanner(), F = [[1, 9], [0.5, 11]].map(([g, k]) => { const b = q('bandpass', 500, k); o.connect(b).connect(vol(g)).connect(v); return b; }), pitch = any(92, 150); o.type = 'sawtooth'; p.pan.value = any(-0.8, 0.8); v.connect(p).connect(w); o.start();
+      for (let t = any(0, 1); t < secs + lap; t += any(0.25, 1.3)) for (let k = 0, words = any(4, 13); k < words && t < secs + lap; k++) {
+        const d = any(0.1, 0.24), [f1, f2] = [[730, 1090], [530, 1840], [300, 2200], [570, 840], [320, 870], [640, 1190]][Math.floor(any(0, 6))]; F[0].frequency.setTargetAtTime(f1, t, 0.02); F[1].frequency.setTargetAtTime(f2, t, 0.02);
+        o.frequency.setTargetAtTime(pitch * (1.14 - (0.24 * k) / words) * any(0.95, 1.08), t, 0.03); v.gain.setTargetAtTime(any(0.5, 1), t, 0.018); v.gain.setTargetAtTime(0.03, t + d * 0.7, 0.03); t += d;
+      }
+    }
+  }
+  const raw = await c.startRendering(), n = Math.floor(sr * secs), m = Math.floor(sr * lap), buf = new AudioBuffer({ numberOfChannels: 2, length: n, sampleRate: sr }); let sum = 0;
+  for (let ch = 0; ch < 2; ch++) {
+    const a = raw.getChannelData(ch), d = buf.getChannelData(ch); for (let i = 0; i < n; i++) { d[i] = i < m ? a[i] * Math.sqrt(i / m) + a[n + i] * Math.sqrt(1 - i / m) : a[i]; sum += d[i] * d[i]; } // the end runs on into the start
+  }
+  const k = 1 / Math.sqrt(sum / (2 * n) + 1e-12); for (let ch = 0; ch < 2; ch++) { const d = buf.getChannelData(ch); for (let i = 0; i < n; i++) d[i] *= k; } // all come out equally strong, and each room says how loud it is
+  return buf;
+}
+
+// What the phone does in the hand along with a sound, in milliseconds on, off, on. Only Android's browsers can, and it goes quiet with the effects.
+const FELT = { pick: 12, blocked: [16, 50, 16], scratch: [40, 45, 90], perfect: [10, 45, 18], stamp: 24, star: 9, card: 14, clap: 10, heart: [10, 130, 8] }, touch = matchMedia('(any-pointer: coarse)');
+
+/** Seven men and an echo, clapping: it builds from a few, holds, and thins out. Each keeps his own time and has his own pair of hands. */
+function clapping(c) {
+  const sr = c.sampleRate, buf = c.createBuffer(2, sr * 5.4, sr), [l, r] = [buf.getChannelData(0), buf.getChannelData(1)]; let top = 0;
+  for (let p = 0; p < 9; p++) {
+    const gap = 0.19 + Math.random() * 0.08, w = (2 * Math.PI * (780 + Math.random() * 1250)) / sr, ring = Math.exp(-1 / (sr * 0.0032)), a1 = 2 * ring * Math.cos(w), a2 = -ring * ring, fall = Math.exp(-1 / (sr * 0.0045)), side = 0.2 + 0.6 * Math.random(), from = p * 0.13;
+    for (let t = from; t < 5.3; t += gap * (0.92 + Math.random() * 0.16)) {
+      const g = Math.min(1, 0.45 + (t - from) * 0.7) * Math.min(1, (5.35 - t) / 2.1) * (0.7 + Math.random() * 0.3), at = Math.floor(t * sr), n = Math.min(Math.floor(sr * 0.022), l.length - at); let y1 = 0, y2 = 0, e = g;
+      for (let i = 0; i < n; i++) { const y = (Math.random() * 2 - 1) * e + a1 * y1 + a2 * y2; y2 = y1; y1 = y; e *= fall; l[at + i] += y * (1 - side); r[at + i] += y * side; }
+    }
+  }
+  for (const d of [l, r]) for (let i = 0; i < d.length; i++) top = Math.max(top, Math.abs(d[i]));
+  for (const d of [l, r]) for (let i = 0; i < d.length; i++) d[i] *= 0.9 / top;
+  return buf;
+}
 
 export class Audio {
   constructor() {
@@ -50,16 +107,16 @@ export class Audio {
     const len = c.sampleRate * 1.9, ir = c.createBuffer(2, len, c.sampleRate);
     for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < len; i++) { const t = i / c.sampleRate; d[i] = (Math.random() * 2 - 1) * Math.exp(-t * 3.6) * (t < 0.07 && i % 900 < 8 ? 2.4 : 1); } }
     const mk = (dest, g) => { const v = c.createConvolver(); v.buffer = ir; const s = c.createGain(); s.gain.value = g; s.connect(v).connect(dest); return s; };
-    this.verb = mk(this.sfx, 0.35); this.mverb = mk(this.lp, 1);
+    this.verb = mk(this.sfx, 0.35); this.mverb = mk(this.lp, 1); this.air = c.createGain(); this.air.connect(this.sfx);
     const nb = (this.noiseBuf = c.createBuffer(1, c.sampleRate * 2, c.sampleRate)), nd = nb.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
     this.setVolumes(this.vol.music, this.vol.sfx);
-    if (this.pending) this.play(...this.pending);
+    if (this.pending) this.play(...this.pending); if (this.place) this.room(this.place);
     setInterval(() => this.schedule(), 40);
   }
   /** True while the browser is still keeping the page silent, which the first click, tap or key press ends. */
   get held() { return !!this.ctx && (this.ctx.state !== 'running' || !!this.blocked); }
   setVolumes(m, s) { this.vol = { music: m, sfx: s }; if (!this.ctx) return; const t = this.ctx.currentTime; this.music.gain.setTargetAtTime(m * 1.15, t, 0.05); this.sfx.gain.setTargetAtTime(s * 1.9, t, 0.05); }
-  muffle(on) { this.muffled = on; if (this.ctx) this.lp.frequency.setTargetAtTime(on ? 480 : this.song ? 16000 : 9000, this.ctx.currentTime, 0.12); }
+  muffle(on) { this.muffled = on; if (this.ctx) this.air.gain.setTargetAtTime(on ? 0.4 : 1, this.ctx.currentTime, 0.12); if (this.ctx) this.lp.frequency.setTargetAtTime(on ? 480 : this.song ? 16000 : 9000, this.ctx.currentTime, 0.12); }
   pauseAll(p) { this.away = p; if (!this.ctx) return; if (p) this.ctx.suspend(); else this.ctx.resume(); if (this.song) { if (p) this.el.pause(); else this.resume(); } }
 
   // ------------------------------------------------------------ primitives
@@ -74,14 +131,15 @@ export class Audio {
   }
 
   fx(name, x = 0) {
-    if (!this.ctx || this.ctx.state !== 'running') return; const t = this.ctx.currentTime + 0.005, T = (...a) => this.tone(...a), N = (...a) => this.noise(...a);
+    if (!this.ctx || this.ctx.state !== 'running') return; if (FELT[name] && touch.matches && this.vol.sfx > 0) navigator.vibrate?.(FELT[name]);
+    const t = this.ctx.currentTime + 0.005, T = (...a) => this.tone(...a), N = (...a) => this.noise(...a);
     switch (name) {
-      case 'hover': T(880, t, 0.05, { type: 'triangle', g: 0.05 }); break;
-      case 'click': T(520, t, 0.07, { type: 'triangle', g: 0.16, to: 760 }); N(t, 0.03, { f: 3000, g: 0.08 }); break;
+      case 'hover': T(880, t, 0.05, { type: 'triangle', g: 0.09 }); break;
+      case 'click': T(520, t, 0.07, { type: 'triangle', g: 0.28, to: 760 }); N(t, 0.03, { f: 3000, g: 0.14 }); break;
       case 'pick': T(330, t, 0.1, { type: 'triangle', g: 0.25, to: 660, send: 0.3 }); T(660, t + 0.06, 0.14, { type: 'triangle', g: 0.18, send: 0.3 }); break;
       case 'blocked': T(150, t, 0.12, { type: 'square', g: 0.1, lp: 900 }); T(120, t + 0.11, 0.16, { type: 'square', g: 0.1, lp: 800 }); break;
-      case 'step': N(t, 0.07, { f: 420 + Math.random() * 160, q: 1.4, g: 0.2 * (x || 1), send: 0.35 }); N(t, 0.025, { f: 2600, q: 2, g: 0.06 * (x || 1), send: 0.3 }); break;
-      case 'door': T(170, t, 0.5, { type: 'sawtooth', g: 0.018, to: 320, lp: 900, send: 0.5 }); N(t, 0.4, { f: 300, to: 700, g: 0.08, send: 0.4 }); break;
+      case 'step': N(t, 0.07, { f: 420 + Math.random() * 160, q: 1.4, g: 0.85 * (x || 1), send: 0.35 }); N(t, 0.025, { f: 2600, q: 2, g: 0.26 * (x || 1), send: 0.3 }); break;
+      case 'door': T(170, t, 0.5, { type: 'sawtooth', g: 0.05, to: 320, lp: 900, send: 0.5 }); N(t, 0.4, { f: 300, to: 700, g: 0.26, send: 0.4 }); break;
       case 'shut': N(t, 0.14, { type: 'lowpass', f: 420, g: 0.4, send: 0.6 }); T(82, t, 0.16, { g: 0.3, to: 50 }); break;
       case 'trickle': for (let i = 0; i < 26; i++) { const q = t + i * 0.052 + Math.random() * 0.03; T(700 + Math.random() * 900, q, 0.05, { g: 0.018 + Math.random() * 0.018, to: 500 + Math.random() * 500, send: 0.5 }); } N(t, 1.5, { f: 2400, q: 0.8, g: 0.035, a: 0.15, send: 0.4 }); break;
       case 'flush': N(t, 1.9, { f: 500, to: 1500, q: 0.6, g: 0.28, a: 0.12, send: 0.5 }); N(t + 0.3, 1.8, { type: 'lowpass', f: 900, to: 160, g: 0.28, a: 0.25, send: 0.3 }); for (let i = 0; i < 8; i++) T(220 - i * 14, t + 1.2 + i * 0.09, 0.09, { g: 0.06, to: 110, send: 0.3 }); break;
@@ -90,8 +148,8 @@ export class Audio {
       case 'scratch': N(t, 0.13, { f: 900, to: 4200, q: 3, g: 0.5 }); N(t + 0.13, 0.22, { f: 3800, to: 300, q: 3, g: 0.5 }); T(900, t, 0.12, { type: 'sawtooth', g: 0.07, to: 2400 }); T(1800, t + 0.13, 0.2, { type: 'sawtooth', g: 0.07, to: 160 }); break;
       case 'trombone': [58, 57, 56, 55].forEach((n, i) => { const d = i === 3 ? 0.95 : 0.24; T(mtof(n - 5), t + i * 0.28, d, { type: 'sawtooth', g: 0.14, a: 0.03, lp: 1500, send: 0.3, to: i === 3 ? mtof(n - 7) : null }); T(mtof(n - 5), t + i * 0.28, d, { type: 'square', g: 0.05, a: 0.03, lp: 900, detune: 8, to: i === 3 ? mtof(n - 7) : null }); }); break;
       case 'alert': T(mtof(84), t, 0.09, { type: 'square', g: 0.07, lp: 3000, send: 0.3 }); T(mtof(90), t + 0.07, 0.2, { type: 'square', g: 0.08, lp: 3000, send: 0.3 }); break;
-      case 'tick': T(x > 0.85 ? 1500 : 1150, t, 0.035, { type: 'square', g: 0.045 + x * 0.035, lp: 4000 }); break;
-      case 'heart': T(64, t, 0.15, { g: 0.5, to: 42 }); T(58, t + 0.17, 0.17, { g: 0.36, to: 38 }); break;
+      case 'tick': T(x > 0.85 ? 1500 : 1150, t, 0.035, { type: 'square', g: 0.14 + x * 0.14, lp: 4000 }); break;
+      case 'heart': T(64, t, 0.15, { g: 0.22, to: 42 }); T(58, t + 0.17, 0.17, { g: 0.16, to: 38 }); break;
       case 'splash': N(t, 0.35, { f: 1400, to: 500, g: 0.4, send: 0.5 }); for (let i = 0; i < 6; i++) T(500 + Math.random() * 900, t + 0.05 + Math.random() * 0.25, 0.06, { g: 0.06, to: 300, send: 0.5 }); break;
       case 'mutter': for (let i = 0, q = t; i < 7; i++) { const f = 96 + Math.random() * 74, d = 0.05 + Math.random() * 0.07; T(f, q, d, { type: 'sawtooth', g: 0.075, to: f * (0.75 + Math.random() * 0.5), lp: 420 + Math.random() * 900, send: 0.25 }); q += d + 0.02 + Math.random() * 0.05; } break;
       case 'cough': for (const d of [0, 0.24]) { N(t + d, 0.15, { f: 620, q: 1.6, g: 0.5, send: 0.4 }); T(190, t + d, 0.1, { type: 'sawtooth', g: 0.1, to: 120, lp: 800 }); } break;
@@ -101,11 +159,27 @@ export class Audio {
       case 'coin': T(mtof(88), t, 0.07, { type: 'square', g: 0.05, lp: 5000 }); T(mtof(93), t + 0.06, 0.22, { type: 'square', g: 0.05, lp: 5000, send: 0.3 }); break;
       case 'star': T(mtof(72 + x * 4), t, 0.5, { type: 'triangle', g: 0.24, send: 0.5 }); T(mtof(79 + x * 4), t + 0.04, 0.5, { type: 'triangle', g: 0.14, send: 0.5 }); N(t, 0.05, { f: 4000, g: 0.12 }); break;
       case 'power': T(120, t, 0.55, { type: 'sawtooth', g: 0.16, to: 34, lp: 700, send: 0.4 }); N(t, 0.06, { f: 2600, g: 0.25 }); break;
-      case 'buzz': for (let i = 0; i < 3; i++) N(t + i * 0.07, 0.035, { f: 3200, q: 4, g: 0.14 }); T(100, t, 0.2, { type: 'sawtooth', g: 0.05, lp: 600 }); break;
+      case 'buzz': for (let i = 0; i < 3; i++) N(t + i * 0.07, 0.035, { f: 3200, q: 4, g: 0.28 }); T(100, t, 0.2, { type: 'sawtooth', g: 0.1, lp: 600 }); break;
       case 'fanfare': [[67, 0, 0.16], [67, 0.16, 0.12], [67, 0.28, 0.12], [72, 0.4, 0.9], [76, 0.4, 0.9], [79, 0.4, 0.9], [84, 0.62, 0.9]].forEach(([n, d, l]) => T(mtof(n), t + d, l, { type: 'sawtooth', g: 0.085, a: 0.015, lp: 3200, send: 0.45 })); break;
+      case 'clap': N(t, 0.07, { f: 1150, q: 1.2, g: 1.8, a: 0.001, send: 0.6 }); N(t, 0.03, { f: 2500, q: 0.9, g: 0.9, a: 0.001, send: 0.4 }); break;
+      case 'applause': { const c = this.ctx, s = c.createBufferSource(), g = c.createGain(), e = c.createGain(); s.buffer = this.clapping(); g.gain.value = 0.42; e.gain.value = 0.3; s.connect(g).connect(this.sfx); g.connect(e).connect(this.verb); s.start(t); break; }
       case 'over': [67, 63, 60, 55].forEach((n, i) => T(mtof(n), t + i * 0.24, i === 3 ? 1.6 : 0.4, { type: 'triangle', g: 0.22, send: 0.6 })); break;
     }
   }
+
+  /** Moves to another room, as far as the ears are concerned. */
+  async room(name) {
+    if (!this.ctx) { this.place = name; return; } if (this.bed?.name === name || !ROOMS[name]) return;
+    const c = this.ctx, was = this.bed, bed = (this.bed = { name }), R = ROOMS[name]; this.place = name; if (was?.v) { was.v.gain.setTargetAtTime(0, c.currentTime, 0.25); for (const s of was.from) s.stop(c.currentTime + 1.5); }
+    try {
+      const buf = await roomTone(R); if (this.bed !== bed) return; const s = c.createBufferSource(), v = (bed.v = c.createGain()); s.buffer = buf; s.loop = true; bed.from = [s];
+      for (const [f, g] of R.hum ?? []) { const o = c.createOscillator(), k = c.createGain(); o.frequency.value = f; k.gain.value = g; o.connect(k).connect(v); bed.from.push(o); }
+      v.gain.setValueAtTime(0, c.currentTime); v.gain.setTargetAtTime(R.level, c.currentTime, 0.5); s.connect(v).connect(this.air); for (const q of bed.from) q.start(); bed.next = c.currentTime + any(...R.every);
+    } catch { /* an old browser that can't: the room is silent, as it always was there */ }
+  }
+
+  /** The applause, which takes a moment to make: asked for early, it's ready when it's wanted. */
+  clapping() { return this.ctx && (this.crowd ??= clapping(this.ctx)); }
 
   // ----------------------------------------------------------------- music
   /** `name` is a song, or one of the band's arrangements. `band` is the arrangement to play where there's no song; with neither, the music carries on as it is. */
@@ -137,6 +211,7 @@ export class Audio {
   newMotif() { const m = []; let p = 2 + Math.floor(Math.random() * 3); for (let i = 0; i < 16; i++) { p = Math.max(1, Math.min(4, p + Math.floor(Math.random() * 3) - 1)); m.push(Math.random() < (i % 4 === 0 ? 0.6 : i % 2 === 0 ? 0.4 : 0.16) ? p : 0); } return m; }
 
   schedule() {
+    const bed = this.bed, now = this.ctx.currentTime; if (bed?.next < now && this.ctx.state === 'running') { const { every, now: play } = ROOMS[bed.name]; bed.next = now + any(...every) / (1 + this.rush); if (!this.muffled) play(this, now + 0.02); }
     if (this.song) { const rate = this.song in ONCE ? 1 : 1 + Math.min(0.3, this.rush); if (this.el.playbackRate !== rate) this.el.playbackRate = rate; } // the train's song hurries as the band does
     if (!this.track || this.ctx.state !== 'running') return; const c = this.ctx, T = this.T;
     if (this.next < c.currentTime - 0.3) this.next = c.currentTime + 0.05;

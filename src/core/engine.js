@@ -150,11 +150,14 @@ export class Engine {
     this.frame = { n: 0, t: 0 };
     this.timeScale = 1;
     this.time = 0;
-    this.onResize = () => {};
+    this.onResize = this.onLost = this.onBack = () => {};
     this.pace = () => PLAY;
     this.stale = true; // the canvas needs drawing whatever the pace
     addEventListener('resize', () => this.resize());
     document.addEventListener('visibilitychange', () => { this.stale = true; });
+    // A phone short of memory may take the graphics away, and give them back when it can. three.js puts nearly everything back itself.
+    canvas.addEventListener('webglcontextlost', () => this.onLost());
+    canvas.addEventListener('webglcontextrestored', () => { this.pmrem = new THREE.PMREMGenerator(r); this.stale = true; this.onBack(); });
     this.setTier(Math.min(devicePixelRatio, 2) > 1.5 || innerWidth > 900 ? 0 : 1);
   }
 

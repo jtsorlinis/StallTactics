@@ -56,11 +56,8 @@ export class LightRig {
     this.hemi.color.set(cfg.hemi[0]); this.hemi.groundColor.set(cfg.hemi[1]);
     this.key.color.set(cfg.key[0]);
     const dir = cfg.keyFrom ?? [2.2, 5.2, 4.6];
-    this.key.position.set(cx + dir[0], dir[1], dir[2]);
     this.key.target.position.set(cx, 0, 0.7);
-    const s = this.key.shadow.camera;
-    s.left = -half - 1.5; s.right = half + 1.5; s.top = 4.2; s.bottom = -4.2; s.near = 0.5; s.far = 16;
-    s.updateProjectionMatrix();
+    this.from = new THREE.Vector3(dir[0], dir[1], dir[2] - 0.7); this.half = half; this.reach(2.4);
     this.points.forEach((p, i) => {
       const c = cfg.points?.[i];
       p.userData.base = c ? c.i : 0;
@@ -72,6 +69,16 @@ export class LightRig {
     if (d && at?.length) { const step = at.length > 1 ? at[1] - at[0] : 99; DOWN.uDown.value.set(at[0], step, d.y ?? 3.1, d.z ?? 0.62); DOWN.uDownN.value.set(at.length, d.focus ?? 5, d.range ?? 16, 0); } else DOWN.uDownN.value.x = 0;
     this.setPower(1);
   }
+
+  /** Has the lamp that casts shadows take in the floor as far out as `z`. On an upright screen he waits a long way from the wall, and would lose his. */
+  reach(z) {
+    const { key, from } = this, s = key.shadow.camera, near = from.length(), { x, y, z: b } = from.clone().normalize(), flat = Math.hypot(x, b), out = Math.max(0, z - 0.1), across = (-x / flat) * out;
+    const back = Math.max(near, out * b + 2 * y + 1.1); key.position.copy(key.target.position).addScaledVector(from, back / near); // further up the same slope lights the room just the same
+    s.left = Math.min(-this.half - 1.5, across - 2); s.right = Math.max(this.half + 1.5, across + 2); s.top = 4.2; s.bottom = -Math.max(4.2, out * ((y * b) / flat) + 0.3); s.near = 0.5; s.far = 16 + back - near; s.updateProjectionMatrix();
+  }
+
+  /** Backs any lamp away from a man at `p` who is close enough for it to burn out his face, until the next room is set up. */
+  spare(p, room = 1.35) { for (const l of this.points) { const d = l.position.distanceTo(p); if (d > 0 && d < room) l.position.sub(p).multiplyScalar(room / d).add(p); } }
 
   setPower(p) {
     this.power = p;

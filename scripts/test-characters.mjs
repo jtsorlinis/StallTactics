@@ -62,6 +62,11 @@ for (const [points, speed, yaw, end] of [
   [[at(0, 2.4), at(-0.25, 3.85)], 2.5, 0, Math.PI + 0.55],
   [[at(0, 0.61), at(-3, 0.61), at(-3, -1.7)], 2.3, Math.PI, Math.PI],
   [[at(8, -0.85), at(8, -1.56)], 7.2, 2.59, Math.PI],
+  // On an upright phone he waits well out in front of the row, so there is further to go each way: in and out again, for rows of four and of ten.
+  [[at(0, 2.4), at(-1.9, 7.1)], 4.3, 0, Math.PI + 0.42],
+  [[at(0, 2.4), at(-5, 11.5)], 5.6, 0, Math.PI + 0.42],
+  [[at(-1.6, -4.1), at(-1.6, -4.99)], 5.2, Math.PI + 0.42, Math.PI],
+  [[at(-5, -8.5), at(-5, -9.39)], 7.2, Math.PI + 0.42, Math.PI],
 ]) {
   const slow = await walk(points, speed, yaw, end, 30);
   const fast = await walk(points, speed, yaw, end, 120);
