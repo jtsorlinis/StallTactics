@@ -3,14 +3,21 @@ import * as THREE from 'three';
 import { LEVELS, ENDLESS, endlessRound, carriageSign } from './levels.js';
 import { generate, judge, makeRng, awkwardness, inCloud, isAvailable, whyWorse } from './rules.js';
 import { buildStage, SLOT } from '../world/stage.js';
+import { buildPuddle } from '../world/puddle.js';
+import { OUTLINE } from '../world/urinal.js';
 import { VENUES } from '../world/venues.js';
+import { ringTexture } from '../world/kit.js';
 import { Character, randomLook, agitate, setRim, dimRim, tidyWardrobe } from '../world/character.js';
 import { ContactShadows } from '../world/shadows.js';
+import { PLAYER_HEAD } from '../world/faces.js';
 import { Scope, clamp, damp, ease, lerp } from '../core/tween.js';
 import { heatColor, full } from '../ui/ui.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const BACK = Math.PI; // facing the wall
+const TITLE = 1.14; // how far right of the middle he stands on the title, in the gap between two men
+const LANES = { out: 1.46, in: 2.1 }; // how far from the wall people walk, so that those on their way out don't meet those on their way in
+const WAYS = [[2.1, 1], [2.1, 1.2], [2.6, 1], [2.1, 0.82], [2.6, 1.2], [1.5, 1.25], [1.5, 0.8], [2.6, 0.82], [2.1, 1.45], [2.6, 1.45], [2.1, 0.66], [2.6, 0.66], [1.5, 0.62], [2.1, 0.52]]; // for him: which lane, and how much faster than usual
 const RIM = { office: [0xbfe2ff, 0.4], bar: [0xff6fb0, 0.5], airport: [0xdcebff, 0.45], stadium: [0xfff1c4, 0.4], casino: [0xffc46a, 0.5], orbital: [0x6fe4ff, 0.6], express: [0xffd9a8, 0.45] };
 
 const HEADS = { perfect: ['Textbook', 'Immaculate', 'Well spaced', 'A true gentleman', 'Flawless', 'Perfect form'], fine: ['Acceptable', 'It’ll do', 'Close enough'], bad: ['Violation', 'Oh no', 'Awkward', 'Not like this', 'Bold choice'] };
@@ -37,7 +44,7 @@ export class Game {
     this.scope = new Scope(); this.chars = []; this.phase = 'idle'; this.hover = -1; this.pointer = new THREE.Vector2(0, 0); this.paused = false; this.power = 1; this.powerT = 1; this.rng = makeRng((Math.random() * 1e9) | 0);
     this.player = new Character(null, { player: true }); engine.scene.add(this.player.root); this.player.root.visible = false;
     this.ghost = new Character(null, { player: true, ghost: true }); this.ghost.set('pee'); this.ghost.setGhost(0); engine.scene.add(this.ghost.root); engine.noReflect.add(this.ghost.root);
-    this.mark = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.9), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, color: 0xff4a30, polygonOffset: true, polygonOffsetFactor: -5 })); this.mark.rotation.x = -Math.PI / 2; this.mark.visible = false; engine.scene.add(this.mark); engine.noReflect.add(this.mark);
+    this.mark = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.9), new THREE.MeshBasicMaterial({ map: ringTexture(), transparent: true, depthWrite: false, color: 0xff4a30, polygonOffset: true, polygonOffsetFactor: -5 })); this.mark.rotation.x = -Math.PI / 2; this.mark.visible = false; engine.scene.add(this.mark); engine.noReflect.add(this.mark);
     this.shadows = new ContactShadows(engine); this.accident = null; this.torchAt = V(0, 1, 0); this.footT = 0;
   }
 
@@ -53,18 +60,22 @@ export class Game {
     puzzle.slots.forEach((s, i) => {
       st.slots[i].available = isAvailable(puzzle, i);
       const o = s.occupant; if (!o) return;
-      let look; for (let k = 0; k < 6; k++) { look = randomLook(crowd ? this.rng.pick(crowd) : venueName, this.rng); const id = `${look.shirt}${look.hair}${look.hat}`; if (!used.has(id)) { used.add(id); break; } }
+      let look; for (let k = 0; k < 18; k++) { // nobody with the same clothes, hat or head of hair as somebody else, or as near to that as there is a wardrobe for
+        look = randomLook(crowd ? this.rng.pick(crowd) : venueName, this.rng); const top = `top ${look.fabric ?? look.shirt}`, head = look.hat ? `hat ${look.hat}${look.hatColor}` : `hair ${look.hair}${look.hairColor}${look.skin}`; if (used.has(top) || (k < 12 && used.has(head)) || (k < 6 && !look.hat && used.has(`cut ${look.hair}`))) continue;
+        for (const id of [top, head, `cut ${look.hat ? '' : look.hair}`]) used.add(id); break;
+      }
       if (o.kind === 'smoker') look.headphones = false;
       if (o.kind === 'stance') look = agitate(look);
       const c = new Character(look); c.slot = i; c.kind = o.kind; c.at = st.standAt(i); this.engine.scene.add(c.root); this.chars.push(c);
-      if (o.kind === 'incoming') { c.place(V(st.doorX - st.dir * 0.75, 0, 1.75), -st.dir * Math.PI / 2); c.set('idle'); } else c.place(c.at, BACK);
+      if (o.kind === 'incoming') { c.place(V(st.doorX - st.dir * 0.9, 0, LANES.in), -st.dir * Math.PI / 2); c.set('idle'); } else c.place(c.at, BACK);
       if (o.kind === 'normal') c.set('pee');
       if (o.kind === 'stance') c.set('stance');
-      if (o.kind === 'smoker') { c.smokeSide = -o.dir; c.set('smoke'); c.hold('cigar', o.dir < 0 ? 'R' : 'L'); this.fx.cloud(st.slots[i].x, o.dir, SLOT); }
+      if (o.kind === 'smoker') { c.smokeSide = -o.dir; c.tucked = !!puzzle.dividers?.[o.dir < 0 ? i - 1 : i]; c.set('smoke'); c.hold('cigar', o.dir < 0 ? 'R' : 'L'); this.fx.cloud(st.slots[i].x, o.dir, SLOT, c.tip); }
       if (o.kind === 'leaver') c.set('pee');
       for (let k = 0; k < 40; k++) c.update(0.05); // settle into the pose
     });
-    this.seat = null;
+    const m = (this.accident = buildPuddle(this.venues.current.s, 3)); m.visible = false; this.engine.scene.add(m); this.engine.noReflect.add(m); // in case he leaves it too late
+    this.seat = null; this.engine.warm((ms) => this.venues.paint(ms));
     return st;
   }
 
@@ -72,13 +83,13 @@ export class Game {
   async toTitle() {
     this.scope.cancel(); this.sweating = false; this.phase = 'title'; this.ui.close(); this.ui.showHud(false); this.ui.leave(); this.ui.hideVerdict(); this.engine.fx.uDanger.value = this.engine.fx.uShame.value = this.engine.fx.uDim.value = 0; this.danger = this.shame = 0; this.audio.tension = 0;
     const venue = this.save.unlocked >= LEVELS.length ? ENDLESS.venue : LEVELS[this.save.unlocked].venue;
-    const spec = { office: { n: 6, occ: 3 }, bar: { n: 6, occ: 3 }, airport: { n: 6, occ: 3, dividers: 0.3 }, stadium: { n: 6, occ: 3 }, casino: { n: 6, occ: 3, smoker: 1 }, orbital: { n: 7, occ: 3 }, express: { n: 6, occ: 3, dividers: 0.3 } }[venue];
-    const st = this.mount(venue, generate({ ...spec, door: 'right' }, this.rng)); this.audio.play('title', venue);
-    this.player.root.visible = true; this.player.urgent = false; this.player.mood = 'calm'; this.player.stop(); this.player.lookTarget = null; this.player.urge = 0.55; this.player.place(V(st.cx + 1.35, 0, 2.5), 0.16); this.player.yawTarget = null; this.player.set('dance');
-    // The wider the window, the further to the right he stands, clear of the buttons. On an upright one he's between them and the name.
-    this.cam.show(() => { const port = this.cam.portrait(), o = { k: 1.4, parallax: 0.8, cut: true, focus: V(st.cx + 1.35, 1.2, 2.5), blur: 0.45 }; return port ? [[st.cx + 1.85, 1.28, 7.8], [st.cx + 0.56, 0.97, 1.2], { ...o, fov: 41 }] : [[st.cx + 2.9, 1.2, 6.9], [st.cx - 0.25 - clamp((this.cam.aspect - 1.5) * 2.1, 0, 1.9), 1.17, 1.0], { ...o, fov: 32 }]; });
+    const p = generate({ n: 6, occ: 3, door: 'right' }, this.rng), men = p.slots.map((s) => s.occupant).filter(Boolean); for (const s of p.slots) s.occupant = null; for (const k of [2, 4, 5]) p.slots[k].occupant = men.pop() ?? null; p.quiet = true; // nobody behind the name, and nobody right behind him
+    const st = this.mount(venue, p); this.audio.play('title', venue);
+    this.player.root.visible = true; this.player.urgent = false; this.player.mood = 'calm'; this.player.stop(); this.player.lookTarget = null; this.player.urge = 0.55; this.player.place(V(st.cx + TITLE, 0, 2.5), 0.2); this.player.yawTarget = null; this.player.set('dance');
+    // The wider the window, the further to the right he stands, clear of the buttons, and so he does on the smallest phones held sideways, which the buttons nearly fill. On an upright one he's between them and the name, a little lower where there's less height for them all.
+    this.cam.show(() => { const port = this.cam.portrait(), o = { k: 1.4, parallax: 0.8, cut: true, focus: V(st.cx + TITLE, 1.2, 2.5), blur: 0.45 }; return port ? [[st.cx + 3.0, 1.28, 7.6], [st.cx - 0.02, 0.97 + 0.2 * clamp((this.cam.aspect - 0.47) / 0.08), 1.2], { ...o, fov: 48 }] : [[st.cx + 2.9, 1.2, 6.9], [st.cx - 0.25 - clamp((this.cam.aspect - 1.5) * 2.1, 0, 1.9) - clamp((660 - innerWidth) / 92, 0, 2) * 0.63, 1.17, 1.0], { ...o, fov: 32 }]; });
     this.ui.title(this.save, { play: () => this.start(this.save.unlocked % LEVELS.length), endless: () => this.start('endless'), venues: () => this.ui.venues(this.save, (i) => this.start(i)), ...(this.scores.online && { board: () => this.ui.board(() => this.scores.top()) }), book: () => this.ui.handbook(new Set(this.save.known), () => {}), settings: () => this.openSettings(() => {}), mute: () => { this.toggleMute(); this.toTitleButtons(); } });
-    this.irisOpen(V(st.cx + 1.35, 1.2, 2.5));
+    this.dark().then(() => this.irisOpen(V(st.cx + TITLE, 1.2, 2.5)));
     const wander = () => this.scope.after(3 + Math.random() * 4, () => { const c = pick(this.chars); c.lookTarget = this.player.headWorld(); c.mood = 'judge'; this.scope.after(2.2, () => { c.lookTarget = null; c.mood = 'calm'; wander(); }); }); wander();
   }
   toTitleButtons() { const b = document.querySelector('.title [data-a=mute]'); if (b) b.innerHTML = this.ui.q('[data-a=mute]').innerHTML; }
@@ -107,7 +118,7 @@ export class Game {
   }
   irisClose(p, d = 0.62) {
     const f = this.engine.fx; this.irisAt(p); this.audio.fx('whoosh');
-    if (this.cam.calm) return this.scope.tween(0.25, (k) => { f.uDim.value = k; }, ease.linear);
+    if (this.cam.calm) { const from = f.uDim.value; return this.scope.tween(0.25, (k) => { f.uDim.value = from + (1 - from) * k; }, ease.linear); }
     return this.scope.tween(d, (k) => { f.uIris.value = Math.max(0, this.irisSize(Math.min(0.999, 1 - k))); }, ease.linear);
   }
 
@@ -141,10 +152,14 @@ export class Game {
     }
   }
 
+  /** Waits, in the dark, until `done` says so. */
+  dark(done = () => this.engine.warmed()) { const f = this.engine.fx; return this.scope.until(() => { if (this.cam.calm) f.uDim.value = 1; else f.uIris.value = 0; return !(this.engine.idle = !done()); }); }
+
   async arrive(L, { n, stars = 0, carriage }) {
-    const st = this.mount(L.venue, { ...generate({ n, occ: Math.max(1, Math.floor(n / 2.6)), door: 'right' }, this.rng), carriage }); this.audio.play(L.venue); this.player.root.visible = false; this.ui.showHud(false);
+    this.ui.showHud(false); this.ui.theme(L.venue); this.ui.arrive(L, stars); await this.dark(() => this.venues.bake(L.venue)); // the sign goes up first, so there's something to look at while the room's got ready
+    const st = this.mount(L.venue, { ...generate({ n, occ: Math.max(1, Math.floor(n / 2.6)), door: 'right' }, this.rng), carriage }); this.audio.play(L.venue); this.player.root.visible = false;
     const x0 = st.cx - st.width * 0.16; this.cam.show(() => (this.cam.portrait() ? [[x0 - 1.1, 1.3, 7.2], [x0 + 0.5, 1.2, 0], { k: 2, fov: 46, cut: true, drift: 0.6, parallax: 0.3 }] : [[x0 - 1.7, 1.15, 5.2], [x0 + 0.4, 1.6, 0], { k: 2, cut: true, drift: 0.75, parallax: 0.3 }])); this.phase = 'arrive';
-    this.ui.arrive(L, stars); this.irisOpen(V(st.cx, 1.4, 0.4));
+    await this.dark(); this.irisOpen(V(st.cx, 1.4, 0.4));
     await this.skippable(3.1); this.ui.leave(); this.phase = 'busy'; await this.irisClose(V(st.cx + 1, 1.3, 0.4));
   }
   /** Waits, unless a tap or a key cuts it short, and says which. */
@@ -155,28 +170,29 @@ export class Game {
     this.showPlace(); this.ui.inPlay([]); this.ui.bladder(0, spec.time);
     P.root.visible = true; P.urgent = false; P.mood = 'calm'; P.lookTarget = null; P.urge = 0.15; P.yawTarget = null; P.stop(); P.place(st.doorIn, 0); P.set('idle'); this.hover = -1; this.choice = null; this.danger = this.shame = 0;
     this.cam.show(() => [[st.doorX - st.dir * 1.5, 1.55, 4.4], [st.doorX + st.dir * 0.1, 1.15, 0], { k: 3, cut: true }]);
-    this.phase = 'busy';
-    if (spec.rule && !this.save.known.includes(spec.rule)) { this.engine.fx.uIris.value = 99; await this.ui.ruleCard(spec.rule); this.save.known.push(spec.rule); this.persist(); }
+    this.phase = 'busy'; await this.dark();
+    if (spec.rule && !this.save.known.includes(spec.rule)) { this.engine.fx.uIris.value = 99; this.engine.fx.uDim.value = 0; await this.ui.ruleCard(spec.rule); this.save.known.push(spec.rule); this.persist(); }
     const total = r.endless ? 0 : LEVELS[r.level].rounds.length, half = !r.endless && r.round * 2 === total, mend = half && r.lives < 3; if (mend) r.lives++; // half way through a washroom, one Dignity back
     this.ui.showHud(true); this.scope.after(0.5, () => this.ui.callout(r.endless ? (r.record && r.round === r.record ? 'New best' : `Round ${r.round + 1}`) : r.round === total - 1 ? 'Last round' : half ? `Halfway${mend ? '<small>One Dignity back</small>' : ''}` : `Round ${r.round + 1}`));
     if (mend) this.scope.after(1.0, () => { this.ui.lives(r.lives, true); this.audio.fx('star', 2); }); // once the sign is on screen to see him get up
     this.irisOpen(V(st.doorX, 1.1, 0)); st.openDoor(true); this.audio.fx('door');
     const heads = [...this.chars].filter((c) => c.kind !== 'leaver' && c.kind !== 'incoming').sort((a, b) => Math.abs(a.root.position.x - st.doorX) - Math.abs(b.root.position.x - st.doorX)); heads.slice(0, 2).forEach((c, n) => this.scope.after(0.75 + n * 0.4, () => this.glance(c, 0.9 + n * 0.3)));
-    const spot = this.cam.waitSpot(st), walkIn = P.walk([st.doorOut, spot], clamp((2.4 + spot.distanceTo(st.doorOut)) / 1.75, 2.5, 5.6), this.waitYaw()); this.rig.reach(spot.z); // further to go on an upright screen, so he jogs
+    const spot = this.cam.waitSpot(st); for (const c of this.chars) if (c.kind === 'incoming') c.place(V(st.dir * Math.min(st.dir * st.doorX - 0.9, st.dir * spot.x - 0.75), 0, LANES.in), -st.dir * Math.PI / 2); // clear of where he'll be waiting
+    const walkIn = P.walk([st.doorOut, spot], clamp((2.4 + spot.distanceTo(st.doorOut)) / 1.75, 2.5, 5.6), this.waitYaw()); this.rig.reach(spot.z); // further to go on an upright screen, so he jogs
     await this.scope.wait(0.55); this.cam.wide(st, { k: 2.6 }); await walkIn; this.takePlace(); st.openDoor(false); this.scope.after(0.25, () => this.audio.fx('shut'));
     this.ui.inPlay(this.rulesInPlay(p, spec));
 
     // ---- go
+    for (const c of this.chars) if (c.kind === 'leaver') { this.fx.bubble('leave', c, 0.62, 0.48); this.leaveScene(c); }
     for (const c of this.chars) {
-      if (c.kind === 'leaver') { this.fx.bubble('leave', c, 0.62, 0.48); this.leaveScene(c); }
-      if (c.kind === 'incoming') { c.bubble = this.fx.bubble('arrive', c, 0.62, 0.48); this.mark.material.map = st.slots[0].ring.material.map; this.mark.visible = true; this.mark.position.set(c.at.x, 0.009, 0.8); c.walk([V(c.at.x, 0, 1.75), c.at], 1.15, BACK).then(() => { c.set('pee'); c.bubble.hide(); }); }
+      if (c.kind === 'incoming') { c.bubble = this.fx.bubble('arrive', c, 0.62, 0.48); this.mark.visible = true; this.mark.position.set(c.at.x, 0.009, 0.8); c.walk(...this.clearWay(c, [1.15, 1.35, 1, 1.6, 0.85, 1.9].map((v) => [[V(c.at.x, 0, LANES.in), c.at], v, BACK]))).then(() => { c.set('pee'); c.bubble.hide(); }); }
     }
     st.showFeet = true; P.set('dance'); this.phase = 'choose'; this.ui.choosing(true, this.tip(st)); this.clock = 0; this.limit = spec.time; this.blackout = spec.blackout ? { next: Math.min(2.4, spec.time * 0.4), on: true } : null; this.lastTick = 0;
-    const i = await new Promise((res) => { this.resolvePick = res; }); P.lookTarget = null;
+    const i = await new Promise((res) => { this.resolvePick = res; }); P.lookTarget = null; for (const b of this.fx.bubbles) b.hide(); // who's coming and who's going has done its job
     r.time += this.clock; r.rounds++; st.showFeet = false; st.setHover(-1); this.ui.choosing(false); this.blackout = null; this.powerT = 1; this.audio.tension = 0;
     const res = i < 0 ? null : judge(p, i);
     if (res && res.verdict !== 'violation') await this.goWell(i, res, spec); else await this.goBadly(i, res, spec);
-    const alive = r.lives > 0; await this.irisClose(P.headWorld()); this.ui.hideVerdict(); this.ui.clearLabels(); return alive;
+    const alive = r.lives > 0; this.ui.inPlay([]); this.ui.hideVerdict(); this.ui.clearLabels(true); await this.irisClose(P.headWorld()); return alive;
   }
 
   /** Which way he faces while he waits: along the row, or if he's out in front of it, towards it. */
@@ -202,64 +218,118 @@ export class Game {
     if (spec.blackout) k.push('blackout'); return k.filter((x) => this.save.known.includes(x));
   }
 
-  async leaveScene(c) { const st = this.stage; await this.scope.wait(0.35); c.set('zip'); this.scope.after(0.3, () => { if (this.stage === st) { st.flush(c.slot); this.audio.fx('flush'); } }); await this.scope.wait(0.75); this.scope.after(1.1, () => { if (this.stage === st) st.openDoor(true); }); await c.walk([V(c.at.x, 0, 1.4), V(st.doorX - st.dir * 0.1, 0, 1.4), V(st.doorX, 0, 0.5), V(st.doorX, 0, -1.7)], 2.3); c.root.visible = false; if (this.stage === st) st.openDoor(false); }
+  async leaveScene(c) {
+    const st = this.stage, out = [[V(c.at.x, 0, LANES.out), V(st.doorX - st.dir * 0.92, 0, LANES.out - 0.04), V(st.doorX, 0, 0.55), V(st.doorX, 0, -1.7)], 2.3]; c.expect(1.1, ...out); await this.scope.wait(0.35); c.set('zip'); this.scope.after(0.3, () => { if (this.stage === st) { st.flush(c.slot); this.audio.fx('flush'); } }); await this.scope.wait(0.75); if (c.waits) await this.scope.until(() => !c.waits); this.scope.until(() => Math.hypot(c.root.position.x - st.doorX, c.root.position.z - 0.55) < 1.25).then(() => { if (this.stage === st) st.openDoor(true); }); const gone = c.walk(...out); c.path.rush = c.due.path.rush; await gone; c.root.visible = false; if (this.stage === st) st.openDoor(false);
+  }
 
-  async approach(i) {
-    const P = this.player, st = this.stage, goal = st.standAt(i), lane = V(goal.x, 0, 1.5), from = P.root.position, dist = Math.hypot(goal.x - from.x, from.z - lane.z) + 1.1; P.urgent = true; this.audio.fx('pick');
+  /** Out of some walks `c` might take, the first that keeps him clear of anybody else on the move, or failing that the one that comes nearest to it. */
+  clearWay(c, ways) {
+    const movers = this.chars.filter((o) => o !== c && o.root.visible && (o.path || o.due)); let best = ways[0], room = 0; if (!movers.length) return best;
+    for (const w of ways) { const way = c.way(...w); let near = 9; for (let t = 0; t < way.length + 0.4; t += 0.05) { const a = way.ahead(t); for (const o of movers) { const b = o.ahead(t); near = Math.min(near, Math.hypot(a.x - b.x, a.z - b.z)); } } if (near > room + 0.02) { room = near; best = w; } if (near > 0.7) break; }
+    return best;
+  }
+  /** The way to `goal`: straight there, unless somebody's coming or going, and then whichever way round and whatever pace suits. */
+  wayTo(goal) {
+    const from = this.player.root.position, side = Math.sign(goal.x - from.x), far = Math.abs(goal.x - from.x), on = (z, k) => [[...(far > 0.9 && Math.abs(z - from.z) > 0.2 ? [V(from.x + side * Math.min(0.6, far * 0.4), 0, z)] : []), V(goal.x, 0, z), goal], clamp((Math.hypot(goal.x - from.x, from.z - z) + 1.1) / 1.15, 2.6, 7.2) * k, BACK];
+    return this.clearWay(this.player, [[[V(goal.x, 0, 1.5), goal], on(1.5, 1)[1], BACK], ...WAYS.map((w) => on(...w))]);
+  }
+
+  /**
+   * Keeps a close-up clear of anybody still walking. Whoever would cross it stops short and looks, and whoever is in it already gets a move on. `cam` is where the camera will
+   * be, `a` and `b` the ends of what it's there to see, `whom` the man he'll be standing next to, who's welcome in it, and `due` how many seconds until it starts. A man whose
+   * urinal he's taking (`i`) can't wait there.
+   */
+  clearShot(i, { cam: [cx, , cz], a, b, whom }, due) {
+    const inShot = ({ x, z }) => { const s = (cz - z) / (cz - 0.8); return z > 1.12 && z < cz && x > lerp(cx, Math.min(a, b), s) - 0.36 && x < lerp(cx, Math.max(a, b), s) + 0.36; };
+    for (const c of this.chars) {
+      if (!c.root.visible || !(c.path || c.due)) continue; let into = -1, out = -1; for (let t = 0; t < due + 3 && out < 0; t += 0.05) { const q = inShot(c.ahead(t)); if (q && into < 0) into = t; if (!q && into >= 0) out = t; }
+      if (into < 0 || (out > 0 && out < due - 0.15)) continue; const quick = clamp((out > 0 ? out : 3) / Math.max(0.3, due - 0.15), 1, 1.75);
+      if (c === whom) { if (c.path) c.path.rush = quick; } else if (!c.path) { if (c.slot === i) c.due.path.rush = quick; else c.waits = true; } else if (into < 0.35 || !c.path.halt(into - 0.05)) c.path.rush = quick; else c.lookTarget = V((a + b) / 2, 1.5, 0.8);
+    }
+  }
+  /**
+   * Him from over one shoulder, so that he can look round at you: [position, target, options]. `sg` is the side the next man is on and `off` how far away he is; he's beyond him from
+   * here, looking this way too, which gets both their faces in. From nearer the wall on an upright screen, which has less room to put them side by side.
+   */
+  shoulderShot(goal, sg, off, o = {}) {
+    const st = this.stage, port = this.cam.portrait(), a = port ? 0.84 : 0.66, fov = o.fov ?? (port ? 45 : 30), t = Math.tan((fov * Math.PI) / 360), far = Math.max(o.near ?? 3.5, (off * 0.55 * Math.cos(a) + 0.4) / (t * this.cam.aspect));
+    const x = clamp(goal.x - sg * Math.sin(a) * far, st.left + 0.35, st.right - 0.35), z = goal.z + Math.sqrt(far * far - (x - goal.x) ** 2); // no further than the end wall
+    return [[x, 1.5, z], [goal.x + sg * off * 0.45, o.at ?? (port ? 0.92 : 1.22), goal.z], { k: 6, focus: V(goal.x + sg * off * 0.25, 1.5, goal.z), blur: 0.6, ...o, fov }];
+  }
+
+  /** While `shame` darkens the room, it leaves alone these men (him, and whoever he went and stood by) and the floor for `reach` either side of `x` and a little way round. */
+  spotlight(men, x, reach, z) { const s = this.engine.fx.uSpot.value; s.x = x; s.y = reach; s.w = z; this.lit = men; OUTLINE[this.stage.venue.model].forEach((v, i) => this.engine.fx.uWare.value[i].set(...v)); }
+  /** Tells the shader where the two of them are just now, arms and all. */
+  keepLit() { const { uMen, uArms } = this.engine.fx; for (const n of [0, 1]) { const c = this.lit?.[n]; if (c) { uMen.value[n].set(c.root.position.x, c.root.position.z); c.forearms(uArms.value, n * 4); } else { uMen.value[n].set(99, 99); for (let i = 0; i < 4; i++) uArms.value[n * 4 + i].setScalar(99); } } }
+
+  /** Everybody who isn't on his way out, nearest to urinal `i` first. */
+  staying(i = 0) { return this.chars.filter((c) => c.root.visible && c.kind !== 'leaver').sort((a, b) => Math.abs(a.slot - i) - Math.abs(b.slot - i)); }
+  nextTo(i) { return this.staying(i).find((c) => Math.abs(c.slot - i) <= 3); }
+
+  /** The close-up's over: anybody who stopped for it goes on his way. */
+  carryOn() { for (const c of this.chars) { c.waits = false; if (c.path) { if (c.path.stopAt != null) { c.lookTarget = null; c.mood = 'calm'; } c.path.go(); } } }
+
+  async approach(i, shot) {
+    const P = this.player, st = this.stage, goal = st.standAt(i); P.urgent = true; this.audio.fx('pick'); this.clearShot(i, shot, P.way(...this.wayTo(goal)).length);
     this.cam.show(() => { const { d, fov } = this.cam.wideFrame(st), port = this.cam.portrait(); return [[lerp(goal.x, st.cx, 0.35), 1.95, Math.max(5.4, d * 0.66)], [goal.x * 0.8 + st.cx * 0.2, port ? 0.7 : 1.1, 0], { k: 2.2, fov: port ? 58 : fov, parallax: 0.3 }]; });
-    await P.walk([lane, goal], clamp(dist / 1.15, 2.6, 7.2), BACK); P.urgent = false; this.audio.fx('step', 1.4);
+    await P.walk(...this.wayTo(goal)); P.urgent = false; this.audio.fx('step', 1.4);
   }
 
   async goWell(i, res, spec) {
-    const r = this.run, P = this.player, st = this.stage, perfect = res.verdict === 'perfect'; this.phase = 'busy'; await this.approach(i);
+    const r = this.run, P = this.player, st = this.stage, perfect = res.verdict === 'perfect', goal = st.standAt(i), next = this.nextTo(i), sg = next ? Math.sign(next.slot - i) : Math.sign(st.cx - goal.x) || 1; this.phase = 'busy';
+    const shot = () => this.shoulderShot(goal, sg, 0.3, { k: 3.6, near: 3.7, at: this.cam.portrait() ? 0.92 : 1.12, blur: 0.8 });
+    await this.approach(i, { cam: shot()[0], a: goal.x - 0.25, b: goal.x + 0.25 });
     const left = clamp(1 - this.clock / spec.time), speed = Math.round(left * 20) * 5; let gain, parts = null;
     if (perfect) { r.streak++; r.perfect++; r.best = Math.max(r.best, r.streak); const mult = this.mult(); gain = Math.round((100 + speed) * mult); parts = [['Perfect', 100], ['Speed', speed], ...(mult > 1 ? [['Streak', `×${mult}`]] : [])]; } else { r.streak = 0; gain = 40; }
-    r.score += gain; r.results[r.round] = perfect ? 'perfect' : 'fine'; P.mood = 'bliss'; P.set('relief'); if (perfect) this.scope.after(1.0, () => { P.lookTarget = V(st.standAt(i).x + (Math.sign(st.cx - st.standAt(i).x) || 1) * 3, 1.45, 1.9); }); // a smug look over the shoulder
+    r.score += gain; r.results[r.round] = perfect ? 'perfect' : 'fine'; P.mood = 'bliss'; P.set('relief'); this.scope.after(0.25, () => { P.lookTarget = V(...shot()[0]); }); // round over his shoulder, to share it with you
     this.audio.fx('trickle'); this.audio.fx(perfect ? 'perfect' : 'fine', perfect ? Math.min(7, r.streak - 1) : 0);
-    const goal = st.standAt(i), sg = Math.sign(st.cx - goal.x) || 1;
-    this.cam.show(() => { const port = this.cam.portrait(); return [[goal.x + sg * 1.5, 1.6, port ? 5.4 : 4.0], [goal.x + sg * 0.15, port ? 0.95 : 0.86, 0.2], { k: 3.4, fov: port ? 40 : 32, focus: V(goal.x, 1.2, goal.z), blur: 0.8 }]; });
+    this.cam.show(shot);
     this.scope.after(0.85, () => { if (this.stage === st) { st.flush(i); this.audio.fx('flush'); } });
     if (perfect) {
-      this.engine.fx.uFlash.value = 0.14; this.cam.zoom(0.06); this.fx.burst(V(goal.x, 1.35, 1.0), st.venue.accent); this.fx.confetti(V(goal.x, 1.5, 1.15), [st.venue.sign.bg, '#ffc400', '#ffffff', '#18a957'], 120);
+      this.engine.fx.uFlash.value = 0.1; this.cam.zoom(0.06); const far = shot()[0], back = V(goal.x - ((far[0] - goal.x) / (far[2] - goal.z)) * (goal.z - 0.5), 1.42, 0.5); this.fx.glory(back); this.fx.burst(back, 0xffd45a, 12); // behind his head, as the camera has it
+      this.scope.after(0.42, () => { for (const s of [-1, 1]) this.fx.confetti(V(goal.x + s * 0.42, 0.5, 0.56), [st.venue.sign.bg, '#ffc400', '#ffffff', '#18a957'], 56, s * 0.9, 0.5); }); // from either side, and from behind, so that it frames his face and doesn't cover it
       this.chars.filter((c) => c.kind === 'normal').sort((p, q) => Math.abs(p.slot - i) - Math.abs(q.slot - i)).slice(0, 2).forEach((c, n) => this.scope.after(0.7 + n * 0.25, () => { this.glance(c, 1.3); c.nod(); }));
     }
-    this.scope.after(1.15, () => this.ui.setScore(r.score, false)); this.ui.streak(r.streak, this.mult()); this.showPlace();
+    this.showPlace(); await this.scope.wait(0.4); // him first, and then the sign
+    this.scope.after(1.15, () => this.ui.setScore(r.score, false)); this.ui.streak(r.streak, this.mult());
     const s = res.me; let text;
     if (perfect) text = s.buffer > 90 ? 'Nobody near you, and well away from the door.' : s.buffer >= 4 ? 'Loads of room, and nothing to complain about.' : s.buffer >= 2 ? 'The most breathing room on offer.' : 'A tight squeeze, but nothing better was open.'; else text = `Close. Number ${res.ev.best.i + 1} was slightly better.`;
     this.ui.verdict({ kind: res.verdict, head: pick(HEADS[res.verdict]), text, gain, parts }, () => this.skip?.()); this.phase = 'result';
-    await this.skippable(1.15); this.cam.wide(st, { k: 3, low: this.lowBy(st) }); this.readout(res, i); await this.skippable(perfect ? 1.75 : 2.7); this.phase = 'busy';
+    await this.skippable(1.3); this.carryOn(); this.cam.wide(st, { k: 3, low: this.lowBy(st) }); this.readout(res, i); await this.skippable(perfect ? 1.75 : 2.7); this.phase = 'busy';
   }
   /** How far to tip the camera down so the verdict sits below the row. */
-  lowBy(st) { return this.cam.portrait() ? 0 : (innerHeight < 520 ? 0.012 : 0.058) * this.cam.wideFrame(st).d; }
+  lowBy(st) { return this.cam.portrait() || innerHeight < 520 ? 0 : 0.022 * this.cam.wideFrame(st).d; }
   mult() { return Math.min(3, 1 + Math.max(0, this.run.streak - 1) * 0.25); }
 
   async goBadly(i, res, spec) {
     const r = this.run, P = this.player, st = this.stage, late = i < 0, alerts = []; this.phase = 'busy'; r.streak = 0; r.lives--; r.results[r.round] = 'bad'; let text, head, keys = [];
-    const here = this.chars.filter((c) => c.root.visible && c.kind !== 'leaver');
     if (late) {
-      P.set('shame'); this.audio.dip(2.6); this.audio.fx('scratch'); const at = P.root.position; this.cam.show(() => { const port = this.cam.portrait(), o = { k: 4, roll: 0.05, focus: V(at.x, 1, at.z), blur: 0.7 }; return port ? [[at.x - st.dir * 1.3, 1.45, at.z + 4.4], [at.x - st.dir * 0.1, 0.5, at.z], { ...o, fov: 44 }] : [[at.x - st.dir * 0.9, 1.35, at.z + 4.2], [at.x - st.dir * 0.35, 0.76, at.z], o]; }); this.slowmo(0.5, 0.35); this.impact(V(at.x, 1.3, at.z), 0.8);
-      const m = new THREE.Mesh(new THREE.CircleGeometry(0.5, 48), this.venues.current.s.puddle); m.rotation.x = -Math.PI / 2; m.position.set(at.x, 0.006, at.z + 0.08); m.scale.setScalar(0.01); this.engine.scene.add(m); this.engine.noReflect.add(m); this.accident = m; this.audio.fx('trickle');
+      const here = this.staying(); P.set('shame'); this.audio.dip(2.6); this.audio.fx('scratch'); const at = P.root.position, to = -st.dir; this.spotlight([P], at.x, 0.1, at.z); P.yawTarget = to * 0.55; // he turns his back on them, which is worse
+      const shot = () => { const port = this.cam.portrait(), o = { k: 4, roll: 0.04 * to, focus: V(at.x, 1.3, at.z), blur: 0.7 }; return port ? [[at.x + to * 0.5, 1.45, at.z + 4.2], [at.x + to * 0.25, 0.62, at.z], { ...o, fov: 44 }] : [[at.x - to * 0.5, 1.4, at.z + 3.9], [at.x + to * 0.72, 0.98, at.z], o]; }; this.cam.show(shot); P.lookTarget = V(...shot()[0]); this.slowmo(0.5, 0.35); this.impact(V(at.x, 1.3, at.z), 0.8);
+      const m = this.accident; m.visible = true; m.position.set(at.x, 0.006, at.z + 0.08); m.scale.setScalar(0.01); this.audio.fx('trickle');
       this.scope.tween(1.9, (k) => m.scale.set(0.01 + k * 1.05, 0.01 + k * 0.8, 1), ease.out); here.forEach((c, n) => this.scope.after(0.35 + n * 0.09, () => { c.lookTarget = P.headWorld(); c.mood = 'shock'; if (c.state === 'pee') c.set('stare'); }));
       head = 'Too late'; text = 'You ran out of time. Let us never speak of this.'; await this.scope.wait(0.7); this.audio.fx('trombone');
     } else {
-      await this.approach(i); const top = res.me.reasons[0].key, said = whyWorse(res.me, res.ev.best), why = [said, top].find((k) => k === 'cloud' || k === 'puddle'); keys = res.me.reasons.filter((x) => x.c > 20).map((x) => RULE_OF[x.key]); if (!keys.length) keys = [RULE_OF[top]];
+      const goal = st.standAt(i), near = this.staying(i), first = this.nextTo(i), sg = first ? Math.sign(first.slot - i) : Math.sign(st.cx - goal.x) || 1, off = first ? Math.abs(first.slot - i) * SLOT : 0.3;
+      const shot = () => this.shoulderShot(goal, sg, off, { roll: -sg * 0.045 });
+      await this.approach(i, { cam: shot()[0], a: goal.x, b: first ? st.slots[first.slot].x : goal.x, whom: first }); const top = res.me.reasons[0].key, said = whyWorse(res.me, res.ev.best), why = [said, top].find((k) => k === 'cloud' || k === 'puddle'); keys = [...new Set(res.me.reasons.filter((x) => x.c > 20).map((x) => RULE_OF[x.key]))]; if (!keys.length) keys = [RULE_OF[top]];
       head = pick(HEADS.bad); text = `${pick(WHY[said])} Number ${res.ev.best.i + 1} was the one.`; // said: what the best spot spared you, not merely your biggest penalty. why: the gag to play
-      const goal = st.standAt(i), near = [...here].sort((a, b) => Math.abs(a.slot - i) - Math.abs(b.slot - i)), first = near.find((c) => Math.abs(c.slot - i) <= 3), sg = first ? Math.sign(first.slot - i) : Math.sign(st.cx - goal.x) || 1, off = first ? Math.min(1.3, Math.abs(first.slot - i) * SLOT * 0.5) : 0.3;
       this.audio.dip(2.4); this.audio.fx('scratch'); this.cam.kick(0.05); this.engine.fx.uFlash.value = 0.1;
-      this.cam.show(() => { const port = this.cam.portrait(); return [[goal.x + sg * off + sg * 0.35, 1.55, port ? 5.4 : 3.6 + off * 0.6], [goal.x + sg * off, port ? 0.85 : 1.06, 0.5], { k: 6, roll: sg * 0.055, fov: port ? 42 : 30, focus: V(goal.x + sg * off * 0.5, 1.4, goal.z), blur: 0.85 }]; }); this.cam.zoom(0.1); this.slowmo(0.6, 0.22); this.impact(V(goal.x + sg * off * 0.5, 1.4, goal.z));
-      P.set(why === 'cloud' ? 'cough' : why === 'puddle' ? 'yikes' : 'shame'); P.mood = 'strain'; P.lookTarget = first ? first.headWorld() : null; if (why === 'cloud') { this.audio.fx('cough'); this.scope.after(0.8, () => this.audio.fx('cough')); } if (why === 'puddle') { this.audio.fx('splash'); this.fx.splash(V(goal.x, 0.05, goal.z), 34, 0xf0d860); }
-      near.forEach((c, n) => { if (Math.abs(c.slot - i) > 4) return; this.scope.after(0.22 + n * 0.16, () => { c.lookTarget = P.headWorld(); c.mood = n === 0 && why !== 'puddle' ? 'judge' : n % 2 ? 'shock' : 'judge'; if (c.state !== 'stance' && c.state !== 'walk') c.set('stare'); if (n < 2) { alerts.push(this.fx.bubble('alert', c, 0.6, 0.4)); this.audio.fx('alert'); } }); });
+      this.cam.show(shot); this.cam.zoom(0.1); this.spotlight([P, first], goal.x + sg * off * 0.5, off * 0.5, goal.z); this.slowmo(0.6, 0.22); this.impact(V(goal.x + sg * off * 0.4, 1.5, goal.z));
+      P.set(why === 'cloud' ? 'cough' : why === 'puddle' ? 'yikes' : 'shame'); P.mood = 'strain'; P.lookTarget = why === 'puddle' ? V(goal.x - sg * 0.9, 0.5, goal.z + 1.1) : V(...shot()[0]); // caught out, he looks round at you, or down at what he's standing in
+      if (why === 'cloud') for (const t of [0.3, 1.1]) this.scope.after(t, () => this.audio.fx('cough')); if (why === 'puddle') { this.audio.fx('splash'); this.fx.splash(V(goal.x, 0.05, goal.z), 34, 0xf0d860); }
+      near.forEach((c, n) => { if (Math.abs(c.slot - i) > 4) return; this.scope.after(0.22 + n * 0.16, () => { c.lookTarget = P.headWorld(); c.mood = n === 0 && why !== 'puddle' ? 'judge' : n % 2 ? 'shock' : 'judge'; if (c.state !== 'stance' && c.state !== 'walk') c.set('stare'); if (n < 2 && c.state !== 'stance') { alerts.push(this.fx.bubble('alert', c, 0.57, 0.4)); this.audio.fx('alert'); } }); });
       this.sweating = true; await this.scope.wait(0.75); this.audio.fx('trombone');
     }
-    this.shame = 0.75; this.ui.lives(r.lives); this.ui.streak(0); this.showPlace(); this.ui.broke(keys); this.audio.fx('stamp'); this.cam.kick(0.04);
-    this.ui.verdict({ kind: 'bad', head, text, button: 'Continue' }, () => { this.audio.fx('click'); this.skip?.(); }); this.phase = 'result'; this.minRead = 0.5;
-    const ev = res ?? judge(this.puzzle, this.puzzle.best); await this.skippable(1.9); this.shame = 0.25; for (const b of alerts) b.hide(); this.cam.wide(st, { k: 3, low: this.lowBy(st) }); this.readout(ev, i); st.setHover(this.puzzle.best, 1);
+    this.shame = 0.75; this.ui.lives(r.lives); this.ui.streak(0); this.showPlace(); this.audio.fx('stamp'); this.cam.kick(0.04);
+    this.ui.verdict({ kind: 'bad', head, text, broke: keys, button: 'Continue' }, () => { this.audio.fx('click'); this.skip?.(); }); this.phase = 'result'; this.minRead = 0.5;
+    const ev = res ?? judge(this.puzzle, this.puzzle.best); await this.skippable(1.9); this.shame = 0.25; for (const b of alerts) b.hide(); this.carryOn(); this.cam.wide(st, { k: 3, low: this.lowBy(st) }); this.readout(ev, i); st.setHover(this.puzzle.best, 1);
     await new Promise((f) => { this.skip = () => { this.skip = null; f(); }; }); this.sweating = false; this.shame = 0; this.phase = 'busy';
   }
 
   readout(res, you) {
-    const st = this.stage; this.audio.fx('coin'); const slots = res.ev.slots.map((s) => ({ ...s, pct: s.available ? awkwardness(s.cost) : 0 })), top = new THREE.Vector3(); st.setHeat(slots.map((s) => (s.available ? heatColor(s.pct, s.i === res.ev.best.i) : null)), Math.max(0, you));
-    this.ui.showAwkwardness(slots, res.ev.best.i, you, (i) => this.engine.project(top.set(st.slots[i].x, 2.2, 0.3)), this.cam.slotPx(st));
+    const st = this.stage; this.audio.fx('coin'); const slots = res.ev.slots.map((s) => ({ ...s, pct: s.available ? awkwardness(s.cost) : 0 })), top = new THREE.Vector3(), y = st.overPlates; st.setHeat(slots.map((s) => (s.available ? heatColor(s.pct, s.i === res.ev.best.i) : null)), Math.max(0, you));
+    this.ui.showAwkwardness(slots, res.ev.best.i, you, (i) => this.engine.project(top.set(st.slots[i].x, y, 0.012)), this.cam.slotPx(st)); // just over the number plates, where they cover nothing on the wall
   }
 
   /** Him on one side of the picture, and room for a sign on the other (or below him, on an upright screen). */
@@ -270,7 +340,7 @@ export class Game {
     if (healed) r.lives++; this.save.stars[r.level] = Math.max(this.save.stars[r.level] ?? 0, stars); this.save.unlocked = Math.max(this.save.unlocked, r.level + 1); this.save.best = Math.max(this.save.best, r.score); this.persist();
     this.engine.fx.uIris.value = 99; this.ui.lives(r.lives); const st = this.mount(L.venue, generate({ n: 5, occ: last ? 0 : 2, door: 'right' }, this.rng)), P = this.player; P.stop(); P.root.visible = true; P.lookTarget = null; P.mood = 'calm'; P.place(V(st.cx, 0, 2.6), 0.1); P.yawTarget = null; this.ui.showHud(false);
     if (last) await this.ovation(st); else {
-      P.set('cheer'); this.phase = 'menu'; this.besidePanel(st); this.fx.confetti(V(st.cx, 2, 2.6), [st.venue.sign.bg, '#ffc400', '#ffffff'], 140); this.audio.fx('fanfare'); this.irisOpen(V(st.cx, 1.2, 2.6));
+      P.set('cheer'); this.besidePanel(st); await this.dark(); this.phase = 'menu'; this.fx.confetti(V(st.cx, 2, 2.6), [st.venue.sign.bg, '#ffc400', '#ffffff'], 140); this.audio.fx('fanfare'); this.irisOpen(V(st.cx, 1.2, 2.6));
       this.fx.burst(V(st.cx, 1.5, 2.3), 0xffc400, 22); await this.scope.wait(1.1);
     }
     this.ui.menu(last ? 'All six beaten' : `${L.name} cleared`, this.ui.results(r.results) + this.ui.summary([...(healed ? [['Dignity', 'One back']] : []), ...(last ? [['Stars', `${this.save.stars.reduce((q, s) => q + (s ?? 0), 0)} of ${LEVELS.length * 3}`]] : []), ['Score', r.score, true]]) + (last ? `<p class="rank">${first ? '<b>Endless unlocked</b>' : ''}One night train, no stops. It only gets harder.</p>` : ''),
@@ -292,7 +362,7 @@ export class Game {
     const [first, ...rest] = cast, colors = [...LEVELS.map((L) => VENUES[L.venue].sign.bg), '#ffc400', '#ffffff']; let cut = false, clapping = false; const beat = async (d) => { if (!cut) cut = await this.skippable(d); }, applaud = () => { if (!clapping) this.audio.fx('applause'); clapping = true; };
     this.audio.clapping(); this.audio.dip(4.2); this.phase = 'finale'; P.set('idle'); P.urgent = true; P.urge = 0.62; this.rig.spare(V(st.cx, 1.62, 2.6));
     this.cam.show(() => { const o = { k: 1.5, cut: true, focus: V(st.cx, 1.2, 2.4), blur: 0.35 }; return this.cam.portrait() ? [[st.cx + 0.2, 1.4, 11.2], [st.cx, 1.0, 1.8], { ...o, fov: 46 }] : [[st.cx + 0.3, 1.35, 7.1], [st.cx, 1.12, 1.6], { ...o, fov: 36 }]; });
-    this.irisOpen(V(st.cx, 1.2, 2.6));
+    this.engine.warm(); await this.dark(); this.irisOpen(V(st.cx, 1.2, 2.6));
     const glance = (s) => V(st.cx + s * 1.6, 1.5, 3.7); // out of the corner of his eye: turned right round to them, he'd have no face
     await beat(1.2); P.lookTarget = glance(-1); await beat(0.75); P.lookTarget = glance(1); await beat(0.8); P.lookTarget = null;
     first.tempo = 1.55; first.set('clap'); await beat(0.7); P.lookTarget = glance(-1); await beat(1.25);
@@ -400,7 +470,8 @@ export class Game {
     // feet
     const lean = -this.cam.lean(t); for (const c of [...this.chars, this.player, g]) c.leanBy(lean);
     for (const c of [...this.chars, this.player]) { if (!c.root.visible) continue; c.update(dt); if (c.wild && dt > 0) this.mutter(c, dt); if (c.state === 'clap' && c.tempo < 2) { const n = Math.floor(c.claps); if (n > (c.clapN ?? 0)) { c.clapN = n; this.audio.fx('clap'); } } if (c.state === 'walk') { const n = Math.floor(c.phase / Math.PI); if (n !== c.stepN) { c.stepN = n; this.audio.fx('step', c === this.player ? 1 : 0.35); } } }
-    this.shadows.update([...this.chars, this.player]); this.fx.update(dt, t, this.power); this.cam.update(dt, t); this.ui.track(); this.ui.update(dtRaw, t);
-    f.uDanger.value = Math.max(0, this.danger ?? 0); f.uShame.value = damp(f.uShame.value, this.shame ?? 0, 5, dt); f.uFlash.value = damp(f.uFlash.value, 0, 7, dt); f.uDim.value = damp(f.uDim.value, 0, 6, dt);
+    this.shadows.update([...this.chars, this.player]); this.fx.update(dt, t, this.power, [...this.chars, this.player]); this.cam.update(dt, t); this.ui.track(); this.ui.update(dtRaw, t);
+    if (this.phase === 'title' && this.cam.portrait()) { const h = this.player.headWorld(), a = e.project(h), b = e.project(h.setY(h.y + PLAYER_HEAD)); this.ui.halo(a.x, a.y, Math.hypot(b.x - a.x, b.y - a.y)); }
+    f.uDanger.value = Math.max(0, this.danger ?? 0); f.uShame.value = damp(f.uShame.value, this.shame ?? 0, 5, dt); if (f.uShame.value > 0.002) this.keepLit(); f.uFlash.value = damp(f.uFlash.value, 0, 7, dt);
   }
 }

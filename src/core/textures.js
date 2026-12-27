@@ -7,7 +7,7 @@ const hash = (x, y, s = 0) => {
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 };
-const mod = (a, b) => (a >= 0 && a < b ? a : ((a % b) + b) % b);
+const mod = (a, b) => (a >= 0 && a < b ? a : ((a % b) + b) % b), wrap = (i, n) => { if (i >= 0 && i < n) return i; const r = (i | 0) % n; return r < 0 ? r + n : r; }; // the second is for whole numbers, and several times as quick
 const dist = (x, y) => Math.sqrt(x * x + y * y); // Math.hypot takes several times as long, and there are millions of these
 const sm = (t) => t * t * (3 - 2 * t);
 const step = (a, b, x) => sm(Math.min(1, Math.max(0, (x - a) / (b - a))));
@@ -15,21 +15,21 @@ const step = (a, b, x) => sm(Math.min(1, Math.max(0, (x - a) / (b - a))));
 /**
  * Value noise in octaves, repeating every `per` cells of its lattice. Baking is most of the wait for a new washroom, and this is
  * most of baking. A pixel mostly falls in the same cell as the one before it, so each octave keeps the corners of its last cell.
+ * That only helps if it's asked about one pattern: two of them, at different scales or with different seeds, want a field each.
  */
-const field = (per, oct = 1) => {
-  const cell = new Int32Array(oct * 3).fill(-1), corner = new Float64Array(oct * 4);
+export const field = (per, oct = 1) => {
+  const cell = new Int32Array(oct * 3).fill(-1), corner = new Float64Array(oct * 4), all = 1 - 0.5 ** oct;
   return (x, y, s = 0) => {
-    let v = 0, a = 0.5, n = 0;
+    let v = 0, a = 0.5;
     for (let o = 0, w = per; o < oct; o++, s++, w *= 2) {
       const ix = Math.floor(x), iy = Math.floor(y), k = o * 3, q = o * 4;
       if (cell[k] !== ix || cell[k + 1] !== iy || cell[k + 2] !== s) {
-        const i = mod(ix, w), j = mod(iy, w), i1 = i + 1 === w ? 0 : i + 1, j1 = j + 1 === w ? 0 : j + 1;
-        cell[k] = ix; cell[k + 1] = iy; cell[k + 2] = s; corner[q] = hash(i, j, s); corner[q + 1] = hash(i1, j, s); corner[q + 2] = hash(i, j1, s); corner[q + 3] = hash(i1, j1, s);
+        const i = wrap(ix, w), j = wrap(iy, w), i1 = i + 1 === w ? 0 : i + 1, j1 = j + 1 === w ? 0 : j + 1, A = hash(i, j, s), B = hash(i1, j, s), C = hash(i, j1, s), D = hash(i1, j1, s);
+        cell[k] = ix; cell[k + 1] = iy; cell[k + 2] = s; corner[q] = A; corner[q + 1] = B - A; corner[q + 2] = C - A; corner[q + 3] = A - B - C + D;
       }
-      const fx = sm(x - ix), fy = sm(y - iy), A = corner[q], B = corner[q + 1], C = corner[q + 2], D = corner[q + 3];
-      v += a * (A + (B - A) * fx + (C - A) * fy + (A - B - C + D) * fx * fy); n += a; x *= 2; y *= 2; a *= 0.5;
+      const fx = sm(x - ix), fy = sm(y - iy); v += a * (corner[q] + corner[q + 1] * fx + corner[q + 2] * fy + corner[q + 3] * fx * fy); x *= 2; y *= 2; a *= 0.5;
     }
-    return v / n;
+    return v / all;
   };
 };
 
@@ -40,6 +40,8 @@ const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[
 const waiting = [];
 /** Bakes some of what is waiting, for about so many milliseconds, or all of it. Says whether any is left. */
 export function bakeSome(ms = Infinity) { const end = performance.now() + ms; while (waiting.length && performance.now() < end) if (waiting[0]()) waiting.shift(); return waiting.length > 0; }
+/** Something else that takes a while: it's called again and again, for a few milliseconds at a time, until it says it has finished. */
+export const later = (job) => { waiting.push(job); };
 /** Forgets what is waiting: it turned out not to be wanted. */
 export const bakeNone = () => { waiting.length = 0; };
 
@@ -105,40 +107,59 @@ const hex = (size, meters) => {
   };
 };
 
+/** Broken stone: scattered pieces, `n` across, with straight sides. Says which piece is here, how far its edge is, and whereabouts on it this is, in units of how far apart they are. */
+const shards = (n, s) => {
+  const X = new Float64Array(9), Y = new Float64Array(9), id = new Int32Array(9), o = { e: 0, id: 0, x: 0, y: 0 }; let cx = -9, cy = -9;
+  return (x, y) => {
+    const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy; let d1 = 99, d2 = 99, a = 0, b = 0;
+    if (ix !== cx || iy !== cy) { cx = ix; cy = iy; for (let k = 0; k < 9; k++) { const i = (k % 3) - 1, j = ((k / 3) | 0) - 1, u = wrap(ix + i, n), v = wrap(iy + j, n); X[k] = i + 0.1 + 0.8 * hash(u, v, s); Y[k] = j + 0.1 + 0.8 * hash(u, v, s + 1); id[k] = v * n + u; } }
+    for (let k = 0; k < 9; k++) { const dx = X[k] - fx, dy = Y[k] - fy, d = dx * dx + dy * dy; if (d < d1) { d2 = d1; b = a; d1 = d; a = k; } else if (d < d2) { d2 = d; b = k; } }
+    o.e = (d2 - d1) / (2 * dist(X[b] - X[a], Y[b] - Y[a]) + 1e-6); o.id = id[a]; o.x = fx - X[a]; o.y = fy - Y[a]; return o;
+  };
+};
+
 /** Glazed ceramic, checker, hex and slab tiles. */
 export function tiles(o) {
   const M = o.meters ?? 2;
   const layout = o.hex ? hex(o.hex, M) : grid(o.w, o.h ?? o.w, o.offset ?? 0);
   const A = rgb(o.color), B = rgb(o.color2 ?? o.color), G = rgb(o.grout);
   const gw = o.gap ?? 0.003, bevel = o.bevel ?? 0.006, vary = o.vary ?? 0.06, grime = o.grime ?? 0;
-  const nxw = Math.round(M / (o.hex ?? o.w)), nyw = Math.round(M / (o.h ?? o.w ?? 1)), wobble = field(18, 2), swirl = field(4096, 5), stain = field(5, 5), V = o.marble && rgb(o.vein), fleckInk = o.speckle?.map(rgb);
-  const flecks = [46, 78, 130].map((n) => ({ n, cx: -1, cy: -1, hx: 0, hy: 0, on: 0, ink: null })); // each keeps its last cell, as a field does
+  const nxw = Math.round(M / (o.hex ?? o.w)), nyw = Math.round(M / (o.h ?? o.w ?? 1)), wobble = field(18, 2), swirl = field(4096, 5), stain = field(5, 5), haze = field(4096, 2), grain = o.marble && field(4096, 4), hairs = o.marble && field(4096, 4), V = o.marble && rgb(o.vein);
+  // Terrazzo: a few big pieces of stone, small ones in the gaps between them, and cement round it all. `stone` is [colour, how much of it there is], and the first are the commonest.
+  const stone = o.stone?.map(([ink, share]) => [rgb(ink), share]), sand = stone && field(420), speck = stone && field(420);
+  const pick = (r) => { for (const q of stone) if ((r -= q[1]) < 0) return q[0]; return stone[0][0]; };
+  // Each piece's own: whether it's there at all, how far its edge is worn back, where it's chipped square across one side and which way that faces, how light it is, and its colour.
+  const bed = stone && [[Math.round(M / 0.058), 81, 0.62, 0.05], [Math.round(M / 0.023), 85, 0.5, 0.09]].map(([n, s, much, gap]) => ({ n, gap, at: shards(n, s), own: Array.from({ length: n * n }, (_, id) => {
+    if (hash(id, 3, s) > much) return null; const cut = hash(id, 4, s) * 6.283; return { worn: 0.16 * hash(id, 5, s) ** 2, chip: 0.17 + 0.4 * hash(id, 6, s), dx: Math.cos(cut), dy: Math.sin(cut), light: 0.95 + 0.1 * hash(id, 7, s), ink: pick(hash(id, 8, s)) };
+  }) }));
+  let ti = -1, tj = -1, r = 0, r5 = 0, r9 = 0, alt = 0, own = A; // what's the same all over the tile we're on
   return bake((x, y) => {
     let [i, j, e] = layout(x, y);
-    if (!o.hex) { i = mod(i, nxw); j = mod(j, nyw); }
-    const r = hash(i, j, 7), k = step(gw * 0.6, gw * 1.2, e);
-    const alt = o.pattern === 'checker' ? (i + j) & 1 : o.pattern === 'dots' ? (i % 3 === 0 && j % 4 === 0 ? 1 : 0) : o.pattern === 'random' ? (r > (o.ratio ?? 0.85) ? 1 : 0) : 0;
-    let c = alt ? B : A;
-    const s = 1 + (hash(i, j, 3) - 0.5) * 2 * vary;
-    c = [c[0] * s, c[1] * s, c[2] * s];
+    if (!o.hex) { i = wrap(i, nxw); j = wrap(j, nyw); }
+    if (i !== ti || j !== tj) {
+      ti = i; tj = j; r = hash(i, j, 7); r5 = hash(i, j, 5); r9 = (hash(i, j, 9) - 0.5) * 0.06; const s = 1 + (hash(i, j, 3) - 0.5) * 2 * vary;
+      alt = o.pattern === 'checker' ? (i + j) & 1 : o.pattern === 'dots' ? (i % 3 === 0 && j % 4 === 0 ? 1 : 0) : o.pattern === 'random' ? (r > (o.ratio ?? 0.85) ? 1 : 0) : 0; own = (alt ? B : A).map((v) => v * s);
+    }
+    const k = step(gw * 0.6, gw * 1.2, e); let c = own;
     let rough = o.rough ?? 0.16;
     let h = step(gw * 0.4, gw + bevel, e) * (o.depth ?? 0.0035);
     if (o.wobble) h += k * (wobble(x * 9 / M * 2, y * 9 / M * 2, i * 13 + j) - 0.5) * o.wobble;
-    if (o.marble) {
-      const u = x / M * 4 + r * 40, w = y / M * 4 + hash(i, j, 5) * 40;
-      const wv = swirl(u, w, 11);
-      const vein = Math.pow(1 - Math.abs(Math.sin((u * 0.8 + w * 0.5 + wv * 5) * 2.2)), o.veinSharp ?? 14);
-      c = mix(c, V, Math.min(1, vein * (o.veinAmt ?? 0.9)) * (alt ? 0.45 : 1));
-      c = mix(c, [c[0] * 0.75, c[1] * 0.75, c[2] * 0.75], wv * 0.6);
+    if (o.marble) { // Every slab is cut from somewhere else in the block. A vein is where some slow noise, drawn out along the grain, passes through its middle value: so it wanders, swells, thins out and stops, and no two are alike.
+      const u = x / M * 4 + r * 40, w = y / M * 4 + r5 * 40, wv = swirl(u, w, 11), fade = haze(u * 1.1 + 3, w * 1.1 + 8, 61), bend = (wv - 0.5) * 1.3 + (fade - 0.5) * 0.5, q = u * 0.82 + w * 0.57, along = w * 0.82 - u * 0.57;
+      const S = 70 / (o.veinSharp ?? 14), a = Math.abs(grain(q * 1.45 + bend, along * 0.4 + bend * 0.5, 5) - 0.5), thick = 0.3 + 1.7 * step(0.42, 0.72, wv);
+      const vein = (off, wide) => (off > wide * 16 ? 0 : Math.exp(-((off / wide) ** 1.3))), few = step(0.68, 0.44, fade); // nothing to speak of is left of one so far from its middle
+      const bold = vein(a, 0.0085 * S * thick) * step(0.36, 0.6, fade), fine = few && vein(Math.abs(hairs(q * 2.7 + bend * 1.5 + 9, along * 1.05 + bend, 33) - 0.5), 0.0052 * S) * few * 0.5, cloud = Math.exp(-a / (0.05 + 0.02 * S)) * step(0.4, 0.7, fade) * 0.13;
+      c = mix(c, [c[0] * 0.78, c[1] * 0.78, c[2] * 0.78], wv * 0.6); c = mix(c, V, Math.min(1, Math.min(1, bold + fine) * (o.veinAmt ?? 0.9) + cloud) * (alt ? 0.45 : 1));
     }
-    if (fleckInk) {
-      for (let q = 0; q < 3; q++) {
-        const f = flecks[q], n = f.n, cx = Math.floor(x / M * n), cy = Math.floor(y / M * n);
-        if (f.cx !== cx || f.cy !== cy) { f.cx = cx; f.cy = cy; f.hx = hash(cx, cy, 20 + q); f.hy = hash(cx, cy, 30 + q); f.on = hash(cx, cy, 40 + q); f.ink = fleckInk[Math.floor(hash(cx, cy, 50 + q) * fleckInk.length)]; }
-        if (f.on > 0.45 && dist(x / M * n - cx - 0.2 - f.hx * 0.6, (y / M * n - cy - 0.2 - f.hy * 0.6) * (0.7 + f.on * 0.6)) < 0.14 + f.on * 0.16) c = f.ink;
+    if (stone) {
+      const g = 0.985 + 0.03 * sand(x / M * 420, y / M * 420, 19); c = [c[0] * g, c[1] * g, c[2] * g];
+      for (const { n, gap, at, own } of bed) {
+        const q = at(x / M * n, y / M * n), p = own[q.id]; if (!p) continue;
+        const a = step(0, 0.045, Math.min(q.e - gap - p.worn, p.chip - q.x * p.dx - q.y * p.dy)); if (!a) continue;
+        const t = p.light + 0.07 * (speck((x + q.id) / M * 60, y / M * 60, 23) - 0.5); c = mix(c, [p.ink[0] * t, p.ink[1] * t, p.ink[2] * t], a); rough -= 0.03 * a; break;
       }
     }
-    rough += (hash(i, j, 9) - 0.5) * 0.06;
+    rough += r9;
     let cc = mix(G, c, k);
     let rr = 0.85 + (rough - 0.85) * k;
     if (grime) {
@@ -151,31 +172,41 @@ export function tiles(o) {
   }, { meters: M, bump: o.bump ?? 1, px: o.px ?? 1024 });
 }
 
+/** A poured floor that has been sealed, mopped and walked on for forty years. */
 export function concrete(o) {
-  const M = o.meters ?? 3, A = rgb(o.color), B = rgb(o.color2), stain = field(4, 6), grit = field(260), vein = field(4, 6), where = field(3, 3), damp = field(3, 4);
-  return bake((x, y) => {
-    const n = stain(x / M * 4, y / M * 4, 3), f = grit(x / M * 260, y / M * 260, 9);
-    const hair = Math.pow(1 - Math.abs(vein(x / M * 4, y / M * 4, 31) - 0.5) * 2, 110) * step(0.56, 0.68, where(x / M * 3, y / M * 3, 57));
-    const J = M / 2, jx = Math.abs(mod(x + J / 2, J) - J / 2), jy = Math.abs(mod(y + J / 2, J) - J / 2), joint = 1 - step(0.002, 0.005, Math.min(jx, jy)), crack = Math.max(hair * 0.8, joint);
-    let c = mix(A, B, step(0.3, 0.72, n));
-    c = mix(c, [c[0] * 0.5, c[1] * 0.5, c[2] * 0.5], crack * 0.7);
-    const s = 0.96 + f * 0.08;
-    const wet = step(0.5, 0.62, damp(x / M * 3, y / M * 3, 91));
-    return { c: [c[0] * s * (1 - wet * 0.22), c[1] * s * (1 - wet * 0.22), c[2] * s * (1 - wet * 0.22)], h: n * 0.004 + f * 0.0005 - crack * 0.003, r: (o.rough ?? 0.6) * (1 - wet * 0.65) };
+  const M = o.meters ?? 3, A = rgb(o.color), B = rgb(o.color2), tone = field(3, 5), mottle = field(16, 4), grit = field(300), vein = field(5, 5), where = field(3, 2), trowel = field(6, 3), J = M / 2;
+  const gum = Array.from({ length: Math.round(M * M * 2.6) }, (_, i) => [hash(i, 1, 5) * M, hash(i, 2, 5) * M, 0.007 + 0.009 * hash(i, 3, 5), hash(i, 4, 5)]), chips = [150, 90].map((n) => ({ n, cx: -1, cy: -1, x: 0, y: 0, r: 0, l: 0 }));
+  let row = -1, close = gum; return bake((x, y) => {
+    if (y !== row) { row = y; close = gum.filter((g) => Math.abs(y - g[1]) < 0.02); }
+    const u = x / M, v = y / M, n = tone(u * 3, v * 3, 3), m = mottle(u * 16, v * 16, 7), f = grit(u * 300, v * 300, 9), sweep = trowel(u * 6 + n * 0.9, v * 6 + m * 0.5, 13);
+    const jx = Math.abs(mod(x + J / 2, J) - J / 2), jy = Math.abs(mod(y + J / 2, J) - J / 2), e = Math.min(jx, jy), joint = 1 - step(0.0026, 0.0042, e), cracked = step(0.6, 0.72, where(u * 3, v * 3, 57)), hair = cracked && Math.pow(1 - Math.abs(vein(u * 5, v * 5, 31) - 0.5) * 2, 160) * cracked;
+    let c = mix(A, B, step(0.2, 0.85, n * 0.5 + m * 0.5)), s = (0.95 + f * 0.07) * (0.965 + sweep * 0.07) * (1 - 0.16 * (1 - step(0, 0.07, e)));
+    for (const q of chips) { const cx = Math.floor(u * q.n), cy = Math.floor(v * q.n); if (q.cx !== cx || q.cy !== cy) { q.cx = cx; q.cy = cy; q.x = hash(cx, cy, 60); q.y = hash(cx, cy, 61); q.r = hash(cx, cy, 62); q.l = hash(cx, cy, 63); } if (q.r > 0.5 && dist(u * q.n - cx - 0.25 - q.x * 0.5, v * q.n - cy - 0.25 - q.y * 0.5) < 0.1 + q.r * 0.13) s *= 0.9 + q.l * 0.17; } // sand and stone, just showing
+    let spot = 0; for (const [gx, gy, gr, gd] of close) { const dx = x - gx, dy = y - gy; if (Math.abs(dx) < 0.02 && Math.abs(dy) < 0.02) spot = Math.max(spot, step(gr * (0.92 + 0.3 * m), gr * 0.8, dist(dx, dy * (0.8 + gd * 0.4))) * (0.4 + gd * 0.45)); } // chewing gum
+    const crack = Math.max(hair * 0.7, joint); s *= (1 - 0.6 * spot) * (1 - 0.62 * crack);
+    return { c: [c[0] * s, c[1] * s, c[2] * s], h: n * 0.002 + m * 0.0008 + f * 0.0002 - crack * 0.003 + spot * 0.0007, r: Math.min(1, (o.rough ?? 0.6) + (m - 0.5) * 0.3 + (sweep - 0.5) * 0.24 + spot * 0.2) };
   }, { meters: M });
+}
+
+/** Concrete that was poured into a box of planks, and has kept the print of them: the joints, the grain, a hole where each tie went through, and years of drips. The planks lie along x. */
+export function shuttered(o) {
+  const M = 2.4, P = 0.15, A = rgb(o.color), tone = field(4, 4), grain = field(12, 3), grit = field(240), wet = field(20, 3);
+  return bake((x, y) => {
+    const j = Math.floor(y / P), v = y - j * P, e = Math.min(v, P - v), shift = hash(j, 3) * M, u = mod(x + shift, M / 2), end = Math.min(u, M / 2 - u), k = step(0.001, 0.006, e) * step(0.001, 0.004, end), g = grain(x / M * 12, y / M * 180, 7 + j), n = tone(x / M * 4, y / M * 4, 3), tie = dist(mod(x, 0.8) - 0.4, mod(y, 0.6) - 0.375), hole = step(0.013, 0.01, tie), ring = step(0.03, 0.012, tie) * 0.25;
+    const run = step(0.56, 0.8, wet(x / M * 20, y / M * 2, 41)) * 0.22, s = (0.9 + 0.14 * hash(j, 5) + (n - 0.5) * 0.3 + (g - 0.5) * 0.12 + (grit(x / M * 240, y / M * 240, 9) - 0.5) * 0.06) * (0.7 + 0.3 * k) * (1 - run) * (1 - 0.7 * hole) * (1 - ring);
+    return { c: [A[0] * s, A[1] * s, A[2] * s * (1 - run * 0.1)], h: k * 0.0035 + (hash(j, 9) - 0.5) * 0.003 * k + (g - 0.5) * 0.0011 - hole * 0.006, r: 0.88 };
+  }, { meters: M, px: 512 });
 }
 
 /** Painted breeze-block wall with a horizontal stripe scheme. */
 export function block(o) {
-  const M = 3.2, g = grid(0.4, 0.2, 0.5), A = rgb(o.color), B = rgb(o.color2 ?? o.color), pores = field(90, 3), chips = field(40, 4), where = field(4, 3), tone = field(3, 4);
-  return bake((x, y) => {
-    const [, , e] = g(x, y);
-    const f = pores(x / M * 90, y / M * 90, 5), chip = step(0.6, 0.64, chips(x / M * 40, y / M * 40, 15)) * (1 - step(0.006, 0.03, e)) * step(0.45, 0.6, where(x / M * 4, y / M * 4, 21));
-    const k = step(0.002, 0.016, e);
-    let c = mix(A, B, step(0.35, 0.7, tone(x / M * 3, y / M * 3, 2)));
-    c = mix(c, [0.55, 0.54, 0.52], chip * 0.8);
-    c = [c[0] * (0.72 + 0.28 * k), c[1] * (0.72 + 0.28 * k), c[2] * (0.72 + 0.28 * k)];
-    return { c, h: k * 0.008 + f * 0.0035 - chip * 0.0015, r: (o.rough ?? 0.45) + f * 0.2 };
+  const M = 3.2, g = grid(0.4, 0.2, 0.5), A = rgb(o.color), B = rgb(o.color2 ?? o.color), pores = field(110, 3), chips = field(34, 4), tone = field(3, 4), brush = field(200), runs = field(26, 3);
+  let row = -1, v = 0, bi = -1, bj = -1, r = 0; return bake((x, y) => {
+    let [i, j, e] = g(x, y); if (y !== row) { row = y; v = mod(y, 0.2); } if (i !== bi || j !== bj) { bi = i; bj = j; r = hash(wrap(i, 8), wrap(j, 16), 4); }
+    const u = mod(x + (j & 1 ? 0.2 : 0), 0.4), f = pores(x / M * 110, y / M * 110, 5), k = step(0.003, 0.013, e), corner = dist(Math.min(u, 0.4 - u), Math.min(v, 0.2 - v) * 1.3);
+    const luck = hash(wrap(i, 8) * 2 + (u > 0.2 ? 1 : 0), wrap(j, 16) * 2 + (v > 0.1 ? 1 : 0), 6), chip = luck < 0.84 ? 0 : step(0.012 + (luck - 0.84) * 0.12, 0.007 + (luck - 0.84) * 0.1, corner + (chips(x / M * 34, y / M * 34, 15) - 0.5) * 0.05) * step(0.001, 0.004, e), drip = step(0.62, 0.8, runs(x / M * 26, y / M * 5.2 * 5 / 26 * 5, 41)) * 0.05, roll = brush(x / M * 200, y / M * 200, 8);
+    let c = mix(A, B, step(0.35, 0.7, tone(x / M * 3, y / M * 3, 2)) * 0.8 + (r - 0.5) * 0.3); const s = (0.78 + 0.22 * k) * (0.965 + 0.05 * f + 0.02 * roll) * (0.97 + r * 0.06) * (1 - drip); c = [c[0] * s, c[1] * s, c[2] * s]; c = mix(c, [0.5, 0.485, 0.46], chip * 0.85);
+    return { c, h: k * 0.007 + (r - 0.5) * 0.0012 * k + f * 0.0026 * (0.4 + 0.6 * k) + roll * 0.0003 - chip * 0.002, r: Math.min(1, (o.rough ?? 0.45) + (f - 0.4) * 0.16 + (1 - k) * 0.14 + chip * 0.35) };
   }, { meters: M });
 }
 
@@ -185,7 +216,7 @@ export function panels(o) {
   const A = rgb(o.color), B = rgb(o.color2 ?? o.color), S = rgb(o.seam ?? 0x111111), wear = field(6, 5);
   return bake((x, y) => {
     let [i, j, e] = g(x, y);
-    i = mod(i, Math.round(M / w)); j = mod(j, Math.round(M / h));
+    i = wrap(i, Math.round(M / w)); j = wrap(j, Math.round(M / h));
     const u = mod(x + (j & 1 ? (o.offset ?? 0) * w : 0), w), v = mod(y, h), r = hash(i, j, 4);
     const k = step(0.003, 0.007, e);
     let c = mix(A, B, r > 0.62 ? 1 : 0), hh = step(0.002, 0.014, e) * 0.006, rr = (o.rough ?? 0.35) + (r - 0.5) * 0.12, m = o.metal ?? 0;
@@ -227,7 +258,7 @@ export function planks(o) {
 export function brick(o) {
   const M = 2, g = grid(0.25, 0.08, 0.5), A = rgb(o.color), B = rgb(o.color2), G = rgb(o.grout), pits = field(60, 4);
   return bake((x, y) => {
-    let [i, j, e] = g(x, y); i = mod(i, 8); j = mod(j, 25);
+    let [i, j, e] = g(x, y); i = wrap(i, 8); j = wrap(j, 25);
     const f = pits(x / M * 60, y / M * 60, 5), r = hash(i, j, 2);
     const k = step(0.003, 0.009, e + (f - 0.5) * 0.006);
     const s = 0.78 + r * 0.4, c = mix(A, B, hash(i, j, 12));
@@ -235,20 +266,45 @@ export function brick(o) {
   }, { meters: M });
 }
 
-/** Wallpaper with a repeating ogee damask. */
+/**
+ * One repeat of a damask, white on black: a pomegranate among acanthus leaves, in an ogee of leafy stems. Everything is drawn once on
+ * the right and once, mirrored, on the left. `w` by `h` pixels, and it goes half a repeat up in every other column.
+ */
+function damaskMask(px, across, up) {
+  const c = document.createElement('canvas'); c.width = c.height = px; const g = c.getContext('2d', { willReadFrequently: true }), W = px / across, H = px / up, PI = Math.PI, one = document.createElement('canvas'); one.width = Math.ceil(W * 2); one.height = Math.ceil(H * 2); const o = one.getContext('2d');
+  // Everything is measured in widths of the repeat, from its middle, with y going up.
+  const X = (x) => one.width / 2 + x * W, Y = (y) => one.height / 2 - y * W, both = (fn) => { for (const m of [1, -1]) fn(m); };
+  const spine = (x, y, a, len, bend, n = 46) => { const p = []; for (let i = 0; i <= n; i++) { const t = i / n, q = a + bend * t ** 1.25; p.push([x, y, q, t]); x += (Math.cos(q) * len) / n; y += (Math.sin(q) * len) / n; } return p; };
+  const line = (m, p, wide) => { for (let i = 1; i < p.length; i++) { o.lineWidth = Math.max(0.4, wide(p[i][3]) * W); o.beginPath(); o.moveTo(X(m * p[i - 1][0]), Y(p[i - 1][1])); o.lineTo(X(m * p[i][0]), Y(p[i][1])); o.stroke(); } };
+  /** An acanthus leaf, lobed down both sides, with its veins cut back out of it. */
+  const leaf = (x, y, a, len, wide, bend, lobes = 5) => both((m) => {
+    const p = spine(x, y, a, len, bend, 90), edge = (s) => p.map(([px_, py_, q, t]) => { const f = (t * lobes) % 1, w = wide * Math.sin(PI * Math.min(1, t ** 0.72 * 0.97 + 0.03)) ** 0.85 * (0.6 + 0.4 * Math.sqrt(Math.sin(PI * Math.min(0.999, f * 0.94 + 0.03)))), l = w * 0.42 * Math.sin(PI * t); return [px_ - s * Math.sin(q) * w + Math.cos(q) * l, py_ + s * Math.cos(q) * w + Math.sin(q) * l]; });
+    o.globalCompositeOperation = 'source-over'; o.fillStyle = '#fff'; o.beginPath(); [...edge(1), ...edge(-1).reverse()].forEach(([u, v], i) => o[i ? 'lineTo' : 'moveTo'](X(m * u), Y(v))); o.closePath(); o.fill();
+    o.globalCompositeOperation = 'destination-out'; o.strokeStyle = '#000'; o.lineCap = 'round'; line(m, p.slice(4, 80), (t) => 0.0105 * (1 - t) + 0.002);
+    for (let i = 0; i < lobes - 1; i++) for (const s of [1, -1]) { const k = p[Math.round(((i + 0.16) / lobes) * 90)], w = wide * Math.sin(PI * Math.min(1, k[3] ** 0.72)) * 0.62, q = k[2] + s * 0.82; o.lineWidth = Math.max(0.5, 0.0052 * W); o.beginPath(); o.moveTo(X(m * k[0]), Y(k[1])); o.quadraticCurveTo(X(m * (k[0] + Math.cos(q) * w * 0.6)), Y(k[1] + Math.sin(q) * w * 0.6), X(m * (k[0] + Math.cos(q - s * 0.3) * w * 1.2)), Y(k[1] + Math.sin(q - s * 0.3) * w * 1.2)); o.stroke(); }
+    o.globalCompositeOperation = 'source-over';
+  });
+  const stem = (x, y, a, len, bend, w0, w1) => both((m) => { o.strokeStyle = '#fff'; o.lineCap = 'round'; line(m, spine(x, y, a, len, bend), (t) => w0 + (w1 - w0) * t); });
+  const dot = (x, y, r, hole = 0) => both((m) => { o.fillStyle = '#fff'; o.beginPath(); o.arc(X(m * x), Y(y), r * W, 0, 7); o.fill(); if (hole) { o.globalCompositeOperation = 'destination-out'; o.beginPath(); o.arc(X(m * x), Y(y), hole * W, 0, 7); o.fill(); o.globalCompositeOperation = 'source-over'; } });
+  const R = H / W / 2; // half a repeat, up
+  // the ogee: a stem from the foot of the repeat out to its side and in again at the top, leafing as it goes
+  both((m) => { o.strokeStyle = '#fff'; o.lineCap = 'round'; for (const s of [1, -1]) { o.lineWidth = 0.021 * W; o.beginPath(); o.moveTo(X(0), Y(-s * R)); o.bezierCurveTo(X(m * 0.05), Y(-s * R * 0.62), X(m * 0.5), Y(-s * R * 0.62), X(m * 0.5), Y(0)); o.stroke(); } });
+  for (const s of [1, -1]) { leaf(0.2, s * R * -0.68, s > 0 ? 0.2 : -0.1, 0.17, 0.034, s * 1.3, 3); leaf(0.375, s * R * -0.46, s > 0 ? 2.1 : -2.3, 0.17, 0.034, s * 1.2, 3); } for (const k of [1, -1]) { stem(0.5, 0.02 * k, Math.PI - 0.55 * k, 0.17, 1.9 * k, 0.012, 0.005); dot(0.367, 0.034 * k, 0.014); } leaf(0.49, 0, Math.PI, 0.2, 0.034, 0, 4); dot(0.5, 0, 0.042, 0.017); leaf(0.5, 0.045, 1.571, 0.12, 0.032, 0, 3); leaf(0.5, -0.045, -1.571, 0.12, 0.032, 0, 3);
+  // what stands in it
+  stem(0, -R + 0.02, 1.571, 0.28, 0, 0.014, 0.022); stem(0.012, -0.36, 0.5, 0.42, -3.9, 0.02, 0.006); dot(0.168, -0.335, 0.021);
+  leaf(0.02, -0.3, -0.12, 0.33, 0.066, 1.75, 6); leaf(0.035, -0.23, 0.32, 0.36, 0.074, 1.5, 6); leaf(0.06, -0.13, 0.86, 0.38, 0.064, 0.95, 6); leaf(0.075, 0.12, 0.95, 0.23, 0.046, -1.5, 4); leaf(0.03, 0.17, 1.2, 0.27, 0.046, -0.75, 4); leaf(0, 0.165, 1.571, 0.33, 0.05, 0, 5); leaf(0.0, -0.31, -1.571, 0.13, 0.04, 0, 3);
+  o.fillStyle = '#fff'; o.globalCompositeOperation = 'destination-out'; o.beginPath(); o.ellipse(X(0), Y(-0.02), 0.124 * W, 0.208 * W, 0, 0, 7); o.fill(); o.globalCompositeOperation = 'source-over'; o.beginPath(); o.ellipse(X(0), Y(-0.02), 0.103 * W, 0.186 * W, 0, 0, 7); o.fill();
+  o.save(); o.beginPath(); o.ellipse(X(0), Y(-0.02), 0.088 * W, 0.171 * W, 0, 0, 7); o.clip(); o.globalCompositeOperation = 'destination-out'; o.lineWidth = 0.0075 * W; for (let i = -9; i <= 9; i++) for (const s of [1, -1]) { o.beginPath(); o.moveTo(X(i * 0.047 - s * 0.2), Y(-0.32)); o.lineTo(X(i * 0.047 + s * 0.2), Y(0.28)); o.stroke(); } o.restore();
+  g.fillStyle = '#000'; g.fillRect(0, 0, px, px); for (let i = -1; i <= across; i++) for (let j = -1; j <= up; j++) for (const h of [0, 0.5]) g.drawImage(one, (i + 0.5 + h) * W - one.width / 2, (j + 0.5 + h) * H - one.height / 2);
+  const d = g.getImageData(0, 0, px, px).data, out = new Float32Array(px * px); for (let i = 0; i < out.length; i++) out[i] = d[i * 4] / 255; return out;
+}
+/** Flocked wallpaper: a damask in the same colour as its ground, or nearly, that shows by how it takes the light. */
 export function damask(o) {
-  const M = 1.2, A = rgb(o.color), B = rgb(o.color2), weave = field(300);
+  const M = 1.6, px = 1024, A = rgb(o.color), B = rgb(o.color2), weave = field(400), slub = field(9, 4), across = 3, up = 2; let mask;
   return bake((x, y) => {
-    const u = x / 0.3, v = y / 0.4, TAU = Math.PI * 2, n = weave(x / M * 300, y / M * 300, 3);
-    // ogee trellis, with a palmette in every other cell and a bud in the rest
-    const g = Math.cos(TAU * u) + Math.cos(TAU * v) + 0.16 * Math.cos(TAU * 2 * v) - 0.16, trellis = step(0.16, 0.1, Math.abs(g));
-    const leaf = (px, py, ox, oy, rot, rx, ry) => { const q = px - ox, w = py - oy, c = Math.cos(rot), s = Math.sin(rot); return dist((q * c + w * s) / rx, (w * c - q * s) / ry) - 1; };
-    const big = g > 0, X = Math.abs(mod(u + (big ? 0.5 : 0), 1) - 0.5) * 0.3, Y = (mod(v + (big ? 0.5 : 0), 1) - 0.5) * 0.4;
-    const k = big ? Math.min(leaf(X, Y, 0, 0.035, 0, 0.014, 0.055), leaf(X, Y, 0.033, 0.022, -0.5, 0.011, 0.045), leaf(X, Y, 0.046, -0.018, -1.0, 0.009, 0.036), leaf(X, Y, 0.022, -0.052, -2.2, 0.009, 0.03), leaf(X, Y, 0, -0.085, 0, 0.007, 0.02)) : Math.min(leaf(X, Y, 0, 0, 0, 0.012, 0.03), leaf(X, Y, 0.024, 0, -0.7, 0.006, 0.02), leaf(X, Y, 0, 0.055, 0, 0.006, 0.009), leaf(X, Y, 0, -0.055, 0, 0.006, 0.009));
-    const t = Math.max(trellis * 0.75, step(0.12, -0.12, k));
-    const c = mix(A, B, t);
-    return { c: [c[0] * (0.95 + n * 0.1), c[1] * (0.95 + n * 0.1), c[2] * (0.95 + n * 0.1)], h: t * 0.0012, r: 0.75 - t * 0.35, m: t * 0.5 };
-  }, { meters: M, px: 1024 });
+    mask ??= damaskMask(px, across, up); const i = Math.min(px - 1, Math.round((x / M) * px)), j = Math.min(px - 1, Math.round((y / M) * px)), t = mask[(px - 1 - j) * px + i], n = weave((x / M) * 400, (y / M) * 400, 3), w = slub((x / M) * 9, (y / M) * 9, 8);
+    const c = mix(A, B, t), s = (0.93 + n * 0.1) * (0.9 + w * 0.2); return { c: [c[0] * s, c[1] * s, c[2] * s], h: t * 0.0011 + n * 0.00012, r: 0.62 - t * 0.16 + n * 0.1, m: t * (o.metal ?? 0.35) };
+  }, { meters: M, px });
 }
 
 // ---------------------------------------------------------------- canvases

@@ -1,6 +1,6 @@
 import { clamp, lerp, smooth } from '../core/tween.js';
 
-const { abs, atan2, ceil, cos, floor, hypot, min, max, PI, round, sin } = Math;
+const { abs, atan2, ceil, cos, exp, floor, hypot, min, max, PI, round, sin } = Math;
 const angle = (a) => atan2(sin(a), cos(a));
 
 // Distances run along the original route. Round the inside of each corner
@@ -92,6 +92,9 @@ export class Walk {
     this.after = abs(this.endTurn) * 0.13;
     this.duration = distance / v + (distance ? 0.16 : 0);
     this.time = 0;
+    this.pace = 1; // how fast the clock runs for him: nought while he's stopped to look at something
+    this.rush = 1;
+    this.stopAt = null;
   }
 
   // t counts steps from the first heel strike. Consecutive contacts of
@@ -100,7 +103,7 @@ export class Walk {
     const n = 2 * floor((t - i) / 2) + i, age = t - n;
     const { step, count, run, contact, size } = this;
     const start = n < 0, last = n >= count - 1;
-    const toe = lerp(0.65, 1.02, run), heel = lerp(-0.29, -0.11, run);
+    const toe = lerp(0.8, 1.1, run), heel = lerp(-0.29, -0.11, run);
     const stance = n === -2 ? 1 : contact;
     const up = clamp((age - stance) / (2 - stance));
     const swing = smooth(0, 1, up), arc = sin(PI * swing);
@@ -127,8 +130,27 @@ export class Walk {
     return localFoot(root, point, size, i ? 1 : -1, width, lift, pitch, arc * 0.026, this.urgent);
   }
 
+  /** Has him stop within `t` seconds, at the last moment when both feet are down. False if there's no time to. */
+  halt(t) {
+    const beat = this.duration / (this.count + 1), n = floor((this.time + t - this.before) / beat - 1.06), at = this.before + (n + 1.06) * beat;
+    if (n < 0 || n > this.count - 1 || at < this.time + 0.25) return false;
+    this.stopAt = at; return true;
+  }
+  /** Carries on. */
+  go() { this.stopAt = null; this.rush = 1; }
+
   update(dt) {
-    this.time += dt;
+    // He slows as he nears where he's stopping, and takes a third of a second to get going again.
+    const want = this.stopAt == null ? this.rush : clamp((this.stopAt - this.time) * 6);
+    this.pace = min(want, this.pace + dt * 3);
+    this.time += dt * this.pace;
+    const gait = this.stride(), still = 1 - min(1, this.pace);
+    if (still > 0) for (const f of gait.feet) { f.p *= 1 - still; f.y *= 1 - still; }
+    gait.weight *= 1 - 0.72 * still;
+    return gait;
+  }
+
+  stride() {
     const elapsed = this.time - this.before;
     if (elapsed < 0) {
       const turn = pivot(this.first, this.first.yaw - this.startTurn, this.startTurn, this.time / this.before, this.size);
@@ -152,5 +174,14 @@ export class Walk {
     const ahead = this.route.at(min(this.route.length, d * this.size + 0.39));
     const lead = angle(ahead.yaw - root.yaw) + this.endTurn * smooth(this.count, this.count + 1, beat);
     return { root, feet, weight, lead, phase: (beat - 1) * PI };
+  }
+
+  /** How long the whole of it takes, turns included, and where he'll be `t` seconds from now. */
+  get length() { return this.before + this.duration + this.after; }
+  ahead(t) {
+    const now = this.time, { stopAt, rush, pace } = this;
+    if (stopAt != null) { const full = max(0, stopAt - now - 1 / 6); this.time = t < full ? now + t : max(now, stopAt - exp(6 * (full - t)) / 6); }
+    else { const gain = clamp((rush - pace) / 3, 0, t); this.time = now + pace * gain + 1.5 * gain * gain + rush * (t - gain); }
+    const { root } = this.stride(); this.time = now; return root;
   }
 }

@@ -66,6 +66,8 @@ export const ICON = {
   inf: svg('<path d="M32 32c-5-8-10-12-16-12a12 12 0 0 0 0 24c6 0 11-4 16-12s10-12 16-12a12 12 0 0 1 0 24c-6 0-11-4-16-12z"/>'),
 };
 
+/** The one rule nobody needs a card for: two men, and a word that ought not to have been said. */
+export const HUSH = `<svg class="diagram" viewBox="0 0 190 138" aria-hidden="true">${MAN(34, 100, 'currentColor')}${MAN(156, 100, 'currentColor')}<path d="M68 20h54q10 0 10 10v28q0 10-10 10H92L74 86V68h-6q-10 0-10-10V30q0-10 10-10z" fill="currentColor"/><path d="M74 29l42 32m0-32L74 61" stroke="#e5352b" stroke-width="9" stroke-linecap="round"/></svg>`;
 export const RULES = {
   gap: { title: 'Leave a gap', text: 'Never stand next to someone if you can avoid it. The further from the nearest man, the better.', row: ['m', '.?', '.', '.!'], where: 'Head Office' },
   door: { title: 'Keep away from the door', text: 'When two spots are equally spaced, take the one further from the door.', row: ['.?', '.', '.', '.!'], door: 'left', where: 'Head Office' },

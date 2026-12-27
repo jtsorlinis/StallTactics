@@ -1,19 +1,23 @@
 // Seamless bodies. Each garment is sculpted once in a relaxed A-pose, weighted
 // to the rig, then bent by it, so sleeves and trousers have no joints to see.
-import { BufferAttribute } from 'three';
+import { BufferGeometry, BufferAttribute } from 'three';
 import { meshSDF, cached, paint, ellipsoid, capsule, box as sBox, smin, smax } from '../core/sdf.js';
+import { surfaces, sheet, lace, upto } from '../core/cloth.js';
+import { sewn, band, girth, onto, out, tieParts, swatchAt, cutaway, quilt, TRUNK } from './tailor.js';
 
-const { sin, cos, max, min, abs, hypot } = Math;
+const { sin, cos, max, min, abs, sqrt, PI } = Math, hypot = (x, y, z = 0) => sqrt(x * x + y * y + z * z);
 const sm = (a, b, x) => { const t = min(1, max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const bump = (x, w) => Math.exp(-((x / w) ** 2));
 
 /** Joint layout, in metres. `arm` and `leg` are how far the limbs are swung out in the bind pose. */
 export const RIG = { hip: 0.82, spine: 0.06, head: 0.5, shY: 0.375, upper: 0.25, hipX: 0.093, hipY: -0.03, thigh: 0.37, shin: 0.345, ankle: 0.075, arm: 0.85, leg: 0.07 };
-const SP = RIG.hip + RIG.spine, SHY = SP + RIG.shY, HJ = RIG.hip + RIG.hipY, SA = sin(RIG.arm), CA = cos(RIG.arm), SL = sin(RIG.leg), CL = cos(RIG.leg);
-export const BONES = { hips: 0, spine: 1, lsh: 2, lel: 3, rsh: 4, rel: 5, lhp: 6, lkn: 7, lft: 8, rhp: 9, rkn: 10, rft: 11 };
+export const SP = RIG.hip + RIG.spine, SHY = SP + RIG.shY, HJ = RIG.hip + RIG.hipY;
+const SA = sin(RIG.arm), CA = cos(RIG.arm), SL = sin(RIG.leg), CL = cos(RIG.leg);
+export const BONES = { hips: 0, spine: 1, lsh: 2, lel: 3, rsh: 4, rel: 5, lhp: 6, lkn: 7, lft: 8, rhp: 9, rkn: 10, rft: 11, ltoe: 12, rtoe: 13 };
 const B = BONES;
 
 export const BUILD = { slim: [0.87, 0], mid: [1, 0], big: [1.21, 1] };
+/** How far out the arms hang, which puts more between them in a thick coat. */
 export const shoulderX = (torso, build) => 0.2 * BUILD[build][0] + (torso === 'puffer' ? 0.03 : torso === 'hoodie' || torso === 'jacket' ? 0.015 : 0);
 
 // ---------------------------------------------------------------- weights
@@ -22,45 +26,52 @@ const armAt = (x, y, z, w) => {
   return [t, hypot(ax - t * SA, y - SHY + t * CA, z)];
 };
 const armW = (t, q) => sm(0.16, 0.092 + 0.02 * sm(0.2, 0.4, t), q) * sm(-0.055, 0.1, t);
-const put = (out, list) => { // strongest four, normalised
-  list = list.filter(([, w]) => w > 0.004).sort((a, b) => b[1] - a[1]).slice(0, 4);
-  const s = list.reduce((a, [, w]) => a + w, 0) || 1;
-  for (let i = 0; i < 4; i++) { out.i.push(list[i]?.[0] ?? 0); out.w.push(list[i] ? list[i][1] / s : 0); }
+const BY = new Uint16Array(4), HOW = new Float64Array(4), put = (index, weight, at, list) => { // the strongest four, normalised
+  let n = 0, s = 0; for (const [b, w] of list) if (w > 0.004 && (n < 4 || w > HOW[3])) { let i = n < 4 ? n++ : 3; for (; i > 0 && HOW[i - 1] < w; i--) { HOW[i] = HOW[i - 1]; BY[i] = BY[i - 1]; } HOW[i] = w; BY[i] = b; }
+  for (let i = 0; i < n; i++) s += HOW[i]; for (let i = 0; i < n; i++) { index[at + i] = BY[i]; weight[at + i] = HOW[i] / s; }
 };
 const upperWeights = (w) => (x, y, z) => {
-  const [t, q] = armAt(x, y, z, w), a = armW(t, q), e = sm(-0.05, 0.05, t - RIG.upper), h = (1 - a) * sm(0.95, 0.8, y), R = x > 0;
-  return [[B.spine, 1 - a - h], [B.hips, h], [R ? B.rsh : B.lsh, a * (1 - e)], [R ? B.rel : B.lel, a * e]];
+  const [t, q] = armAt(x, y, z, w), a = armW(t, q), e = sm(-0.05, 0.05, t - RIG.upper), h = (1 - a) * sm(0.95, 0.8, y), R = x > 0, g = a > 0.01 ? 0 : 0.75 * sm(0.81, 0.69, y), r = sm(-0.1, 0.1, x); // the skirt of a long one is carried along by the legs
+  return g ? [[B.spine, 1 - h], [B.hips, h * (1 - g)], [B.lhp, h * g * (1 - r)], [B.rhp, h * g * r]] : [[B.spine, 1 - a - h], [B.hips, h], [R ? B.rsh : B.lsh, a * (1 - e)], [R ? B.rel : B.lel, a * e]];
 };
-const legWeights = (x, y, foot, seam = 0.9) => {
+export const legWeights = (x, y, foot, seam = 0.9) => {
   const t = (HJ - y) / CL, mid = (1 - sm(0.0, 0.065, abs(x))) * sm(0.24, 0.1, t), g = sm(-0.02, 0.11, t) * (1 - seam * mid), // the seam between the legs stays with the hips
     k = sm(-0.075, 0.075, t - RIG.thigh), f = foot ? sm(0.155, 0.084, y) : 0, r = sm(-0.028, 0.028, x), out = [[B.hips, 1 - g]];
   for (const [s, hp, kn, ft] of [[1 - r, B.lhp, B.lkn, B.lft], [r, B.rhp, B.rkn, B.rft]]) if (s > 0.01) out.push([hp, g * s * (1 - k)], [kn, g * s * k * (1 - f)], [ft, g * s * k * f]);
   return out;
 };
 
-/** Adds skinning, plus (for cloth) the position each point would have with arms hanging, which is where fabric is mapped from. */
-function weigh(geo, weights, shoulder = null) {
-  const p = geo.attributes.position, out = { i: [], w: [] }, fab = shoulder === null ? null : new Float32Array(p.count * 3);
+/**
+ * Adds skinning, plus (for cloth) the position each point would have with arms hanging, which is where fabric is mapped from. The fourth number is how much it
+ * belongs to the arm, which is where the armhole seam goes. What's cut from one of the other cloths is all mapped to its scrap.
+ */
+export function weigh(geo, weights, shoulder = null) {
+  const p = geo.attributes.position, index = new Uint16Array(p.count * 4), weight = new Float32Array(p.count * 4), fab = shoulder === null ? null : new Float32Array(p.count * 4), own = geo.userData.swatch;
   for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), y = p.getY(i), z = p.getZ(i); put(out, weights(x, y, z));
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i); put(index, weight, i * 4, weights(x, y, z));
     if (fab) { // measured round the body rather than straight through it, so stripes don't smear at the sides
       const [t, q] = armAt(x, y, z, shoulder), a = armW(t, q), s = Math.sign(x) || 1, lat = (abs(x) - shoulder - t * SA) * CA + (y - SHY + t * CA) * SA;
-      const round = 0.172 * Math.atan2(x / 0.19, abs(z) / 0.125 + 1e-4), sleeve = shoulder + 0.04 * Math.atan2(lat, abs(z) + 1e-4);
-      fab[i * 3] = round + (s * sleeve - round) * a; fab[i * 3 + 1] = y + (SHY - t - y) * a - SP; fab[i * 3 + 2] = z;
+      const round = 0.172 * Math.atan2(x / 0.19, abs(z) / 0.125 + 1e-4), sleeve = 0.2 + 0.0427 * Math.atan2(lat, abs(z) + 1e-4), k = own?.[i] ?? -1;
+      if (k === 99) fab.set([(y - SP - 0.4) * 1.05, x * 0.95 + 0.3 * z + 0.2, 1, 0], i * 4); else if (k >= 0) fab.set([swatchAt(k), -0.243, 1, 0], i * 4); else fab.set([round + (s * sleeve - round) * a, y + (SHY - t - y) * a - SP, z, a], i * 4);
     }
   }
-  geo.setAttribute('skinIndex', new BufferAttribute(new Uint16Array(out.i), 4)); geo.setAttribute('skinWeight', new BufferAttribute(new Float32Array(out.w), 4));
-  if (fab) geo.setAttribute('fab', new BufferAttribute(fab, 3));
+  geo.setAttribute('skinIndex', new BufferAttribute(index, 4)); geo.setAttribute('skinWeight', new BufferAttribute(weight, 4));
+  if (fab) geo.setAttribute('fab', new BufferAttribute(fab, 4));
   return geo;
 }
 
-// Bake folds and contact shadows into the cloth in bind space so they
-// stay attached to the garment as it bends, including on untextured tops.
-function shade(geo, value) {
-  return paint(geo, (x, y, z) => {
-    const v = value(x, y, z);
-    return [v, v, v];
-  });
+/** Bakes contact shadows into the cloth in bind space, so they stay with the garment as it bends, on top of whatever tone its sewn parts have. */
+const shade = (geo, value) => { const was = geo.attributes.color?.array, own = geo.userData.swatch; let i = 0; return paint(geo, (x, y, z) => { const v = own?.[i] >= 0 && own[i] < 99 ? 1 : value(x, y, z), o = i++ * 3; return was ? [v * was[o], v * was[o + 1], v * was[o + 2]] : [v, v, v]; }); };
+/** Sculpts the plain part of a garment. The last few are kept, as what's sewn on is often all that differs: a dinner jacket with a bow tie or without, trousers with loops for a belt or without. */
+const lately = new Map(), sculpt = (key, f, box) => { const g = lately.get(key) ?? meshSDF(f, box, 0.0155); lately.delete(key); lately.set(key, g); if (lately.size > 20) lately.delete(lately.keys().next().value); return g; };
+/** Sews parts onto a sculpted body, `up` being how far above the floor their heights are measured from. */
+function join(up, base, ...rest) {
+  const all = [base, ...rest], N = all.reduce((n, g) => n + g.attributes.position.count, 0), pos = new Float32Array(N * 3), nor = new Float32Array(N * 3), uv = new Float32Array(N * 2), col = new Float32Array(N * 3).fill(1), own = new Int16Array(N).fill(-1), idx = new (N > 65535 ? Uint32Array : Uint16Array)(all.reduce((n, g) => n + g.index.count, 0)); let first = 0, o = 0;
+  for (const g of all) {
+    const { position: p, normal, uv: map, color } = g.attributes, I = g.index.array; pos.set(p.array, first * 3); nor.set(normal.array, first * 3); uv.set(map.array, first * 2); if (color) col.set(color.array, first * 3); if (g.userData.swatch) own.set(g.userData.swatch, first);
+    if (g !== base) for (let i = first; i < first + p.count; i++) pos[i * 3 + 1] = p.getY(i - first) + up; for (let i = 0; i < I.length; i++) idx[o++] = I[i] + first; first += p.count;
+  }
+  const g = new BufferGeometry(); for (const [k, a, n] of [['position', pos, 3], ['normal', nor, 3], ['uv', uv, 2], ['color', col, 3]]) g.setAttribute(k, new BufferAttribute(a, n)); g.setIndex(new BufferAttribute(idx, 1)); g.computeBoundingSphere(); g.userData.swatch = own; return g;
 }
 
 // ------------------------------------------------------------------ torso
@@ -76,100 +87,98 @@ const seatD = (x, y, z, [w, b]) => {
   if (b) d = smin(d, ellipsoid(x, y, z, 0, 0.05, 0.02, 0.19, 0.1, 0.16), 0.06);
   return d;
 };
-const covered = (d, x, y, z, b, k) => smin(d, seatD(x, y + RIG.spine, z, b) - k, 0.05);
-// soft creases running around the waist
-const creases = (x, y, z, k = 0.003) => k * sin(y * 78 + sin(x * 14) * 1.6 + z * 12) * bump(y - 0.05, 0.1);
-
-const TORSO = {
-  tee: (b) => (x, y, z) => smax(covered(torsoD(x, y, z, b, 0.009), x, y, z, b, 0.023) - creases(x, y, z), -(y + 0.115 + sin(x * 22) * 0.004), 0.02),
-  shirt: (b) => (x, y, z) => smax(torsoD(x, y, z, b, 0.007 + 0.018 * max(0, 1 - abs(y - 0.012) / 0.085)) - creases(x, y, z, 0.0035), -(y + 0.04), 0.016),
-  jacket: (b) => (x, y, z) => {
-    let d = torsoD(x, y, z, b, 0.02);
-    d = smin(d, sBox(x, y, z, 0, -0.13, 0, 0.165 * b[0] + 0.018 - y * 0.06, 0.23, 0.12 * b[0] + 0.018 - y * 0.04, 0.09), 0.08); // the skirt hangs straight to its hem, which is cut below
-    d = covered(d, x, y, z, b, 0.02) - creases(x, y, z, 0.002);
-    d = smax(d, -(y + 0.2), 0.022);
-    return smax(d, -sBox(x, y, z, 0, -0.18, -0.2, 0.005, 0.11, 0.12, 0.004), 0.008);
-  },
-  hoodie: (b) => (x, y, z) => {
-    let d = covered(torsoD(x, y, z, b, 0.024), x, y, z, b, 0.014) - creases(x, y, z, 0.004);
-    d = smin(d, smax(ellipsoid(x, y, z, 0, 0.42, -0.1, 0.135, 0.125, 0.09), -ellipsoid(x, y, z, 0, 0.505, -0.045, 0.092, 0.1, 0.078), 0.02), 0.03);
-    const rib = 0.0016 * sin(Math.atan2(x, z) * 60) * sm(-0.06, -0.08, y);
-    d = smin(d, sBox(x, y, z, 0, -0.085, 0, 0.172 * b[0] + 0.012, 0.034, 0.135 * b[0] + 0.012, 0.03), 0.02) + rib;
-    return smax(d, -(y + 0.12), 0.015);
-  },
-  puffer: (b) => (x, y, z) => smax(covered(torsoD(x, y, z, b, 0.034), x, y, z, b, 0.012) - 0.016 * abs(sin((y + 0.02) * 34)), -(y + 0.115), 0.026),
+const TOP = 0.858, HEM = { true: 0.3, false: 0.689 }; // how high trousers come, and how far down the leg
+const legD = (b, shorts) => { // one leg, with no end to it
+  const K = [RIG.hipX + RIG.thigh * SL, HJ - RIG.thigh * CL], A = [RIG.hipX + 0.75 * SL, HJ - 0.75 * CL];
+  return (x, y, z) => { const t = (HJ - y) / CL; return shorts ? capsule(x, y, z, RIG.hipX, HJ - 0.02, 0, K[0], K[1], 0, 0.094 * b[0], 0.096) : smin(capsule(x, y, z, RIG.hipX, HJ - 0.02, 0, K[0], K[1], 0, 0.098 * b[0], 0.076), capsule(x, y, z, K[0], K[1], 0, A[0], A[1], -0.009, 0.076, 0.0635), 0.02) - 0.0085 * sm(0.55, 0.67, t); };
 };
-// How softly cuffs and hems are cut. The mesh can't follow an edge much sharper than its own cells, and leaves it ragged.
-const HEM = 0.02;
-const SLEEVE = { tee: [0.073, 0.059, 0.05], shirt: [0.071, 0.062, 0.051], jacket: [0.079, 0.069, 0.058], hoodie: [0.088, 0.078, 0.061], puffer: [0.092, 0.078, 0.064] };
+const trousersD = (b, shorts) => { const leg = legD(b, shorts); return (x, y, z) => smin(seatD(x, y - RIG.hip, z, b), leg(abs(x), y, z), 0.07); };
+/** What a loose top falls over: the hips, `k` clear of them, and straight down from there. */
+const covered = (b) => { const f = trousersD(b, false); return (d, x, ly, z, k) => (ly + SP > RIG.hip + 0.3 ? d : smin(d, f(x, max(ly + SP, 0.778), z) - k, 0.05)); }; // up at the chest they're nowhere near
+const loose = (k, hips, full = () => 0) => (b) => { const over = covered(b); return (x, y, z) => over(torsoD(x, y, z, b, k + full(y)), x, y, z, hips); };
 
+// What each top is cut from: the body of it with no ends, how round the sleeves are at the shoulder, elbow and wrist, how big the hole for the neck is, and
+// where its hem comes to, going round from the front. The rest is sewn on in tailor.js.
+const EVEN = (y) => () => y;
+const CUTS = {
+  tee: { body: loose(0.009, 0.008), sleeve: [0.073, 0.062, 0.05], short: true, neck: 0.086, edge: (a) => -0.118 + 0.003 * sin(a * 3 + 1) },
+  jumper: { body: loose(0.015, 0.009, (y) => 0.009 * bump(y + 0.04, 0.05)), sleeve: [0.077, 0.068, 0.054], blouse: 0.009, neck: 0.086, edge: EVEN(-0.112) },
+  shirt: { body: (b) => (x, y, z) => smax(torsoD(x, y, z, b, 0.008 + 0.02 * bump(y - 0.012, 0.046)), seatD(x, y + RIG.spine, z, b) + 0.004 - 0.1 * sm(-0.036, 0.03, y) - 3 * max(0, y - 0.02), 0.02), sleeve: [0.072, 0.064, 0.05], blouse: 0.008, neck: 0.085, edge: EVEN(-0.05) }, // tucked in, with a little spare above the belt
+  overshirt: { body: loose(0.013, 0.01), sleeve: [0.075, 0.066, 0.052], blouse: 0.007, neck: 0.086, edge: (a) => -0.132 + 0.036 * sin(a) ** 2 },
+  hawaii: { body: loose(0.014, 0.012), sleeve: [0.078, 0.068, 0.056], short: true, neck: 0.088, vee: 0.362, edge: EVEN(-0.118) },
+  suit: { body: (b) => { const over = covered(b); return (x, y, z) => over(smin(torsoD(x, y, z, b, 0.02), sBox(x, y, z, 0, -0.13, 0, 0.165 * b[0] + 0.02 - y * 0.06, 0.23, 0.12 * b[0] + 0.02 - y * 0.04, 0.09), 0.08), x, y, z, 0.013); }, sleeve: [0.079, 0.069, 0.058], neck: 0.088, edge: (a) => cutaway(0.172 * Math.atan2(sin(a) / 0.19, cos(a) / 0.125)), torso: 'jacket' }, // the skirt hangs straight to its hem
+  bomber: { body: loose(0.02, 0.011, (y) => 0.012 * bump(y + 0.035, 0.05)), sleeve: [0.084, 0.074, 0.06], blouse: 0.012, neck: 0.092, edge: EVEN(-0.106), torso: 'jacket' },
+  hoodie: { body: loose(0.022, 0.012, (y) => 0.012 * bump(y + 0.045, 0.05)), sleeve: [0.086, 0.076, 0.06], blouse: 0.013, neck: 0.094, edge: EVEN(-0.118), torso: 'hoodie' },
+  puffer: { body: loose(0.046, 0.02), sleeve: [0.099, 0.087, 0.072], padded: 0.021, blouse: 0.002, neck: 0.094, edge: EVEN(-0.118), torso: 'puffer' },
+  crew: { body: loose(0.017, 0.011), sleeve: [0.08, 0.071, 0.058], blouse: 0.006, neck: 0.09, edge: EVEN(-0.112) },
+};
 const armPoint = (w, t) => [w + t * SA, SHY - t * CA];
-export const topGeo = (kind, build, short) => cached(`top-${kind}-${build}-${short ? 1 : 0}`, () => {
-  const body = TORSO[kind](BUILD[build]), w = shoulderX(kind, build), [r0, r1, r2] = SLEEVE[kind], E = armPoint(w, RIG.upper), W = armPoint(w, 0.455);
-  const f = (x, y, z) => {
-    const ax = abs(x), ly = y - SP; let d = body(x, ly, z);
-    const t = (ax - w) * SA + (SHY - y) * CA;
-    let a = smin(capsule(ax, y, z, w, SHY, 0, E[0], E[1], 0, r0, r1), capsule(ax, y, z, E[0], E[1], 0, W[0], W[1], 0, r1, r2), 0.02);
-    if (short) a = smax(a - sm(0.05, 0.17, t) * 0.014 - 0.006 * sm(0.134, 0.146, t), t - 0.17, HEM);
-    else {
-      a -= kind === 'puffer' ? 0.011 * abs(sin(t * 34)) : 0.0032 * sin(t * 120 + z * 22) * (bump(t - RIG.upper, 0.055) + 0.45 * bump(t - 0.42, 0.04));
-      const ribbed = kind === 'hoodie' || kind === 'puffer';
-      a -= (ribbed ? 0.014 : 0.006) * bump(t - 0.388, 0.027);
-      a = smax(a + (ribbed ? 0.007 : -0.006) * sm(0.4, 0.42, t), t - 0.462, HEM);
-    }
-    return smin(d, a, kind === 'puffer' ? 0.03 : 0.055);
-  };
-  const geo = weigh(meshSDF(f, [-0.68, 0.65, -0.31, 0.68, 1.45, 0.31], 0.0155), upperWeights(w), w);
-  return shade(geo, (x, y, z) => {
-    const [t, q] = armAt(x, y, z, w), sleeve = armW(t, q);
-    const cuff = sm(short ? 0.135 : 0.405, short ? 0.146 : 0.416, t);
-    const pit = bump(q - 0.086, 0.056) * bump(t - 0.11, 0.125) * sm(SHY, SHY - 0.14, y);
-    const neck = bump(x, 0.145) * sm(1.2, 1.38, y);
-    const hem = sm(0.9, 0.73, y) * (kind === 'jacket' ? 0.13 : 0.26);
-    return (1 - 0.31 * pit - 0.34 * neck - 0.24 * cuff * sleeve) * (1 - hem);
-  });
-});
-/** Folded collar; worn by shirts and jackets. */
-export const collarGeo = () => cached('collar', () => meshSDF((x, y, z) => {
-  const r = hypot(x, (z + 0.008) * 1.02), yy = y - 0.492 + z * 0.16, d = smax(abs(r - 0.088 + yy * 0.42) - 0.0075, abs(yy) - 0.03, 0.005);
-  const point = smax(abs(r - 0.098 + yy * 0.3) - 0.0075, max(abs(abs(x) - 0.036) - 0.024 + (0.47 - y) * 0.45, abs(y - 0.462) - 0.026, -z), 0.005); // the two points at the front
-  return smin(smax(d, -capsule(x, y, z, 0, 0.45, 0.07, 0, 0.55, 0.13, 0.004, 0.034), 0.006), point, 0.006);
-}, [-0.14, 0.42, -0.14, 0.14, 0.55, 0.15], 0.0062));
-export const tieGeo = (build) => cached(`tie-${build}`, () => meshSDF((x, y, z) => {
-  const w = 0.016 + 0.018 * sm(0.42, 0.12, y) - 0.034 * sm(0.07, 0.03, y), d = smax(smax(abs(torsoD(x, y, z, BUILD[build], 0.0135)) - 0.0075, abs(x) - w, 0.006), max(y - 0.445, 0.03 - y, -z), 0.004);
-  return smin(d, smax(ellipsoid(x, y, z, 0, 0.452, 0.092, 0.021, 0.02, 0.016), -z, 0.004), 0.004);
-}, [-0.06, 0.01, 0.0, 0.06, 0.49, 0.3], 0.0058));
-
-const trousersD = (b, shorts) => {
-  const K = [RIG.hipX + RIG.thigh * SL, HJ - RIG.thigh * CL], A = [RIG.hipX + 0.7 * SL, HJ - 0.7 * CL];
-  return (x, y, z) => {
-    const ax = abs(x), t = (HJ - y) / CL, d = seatD(x, y - RIG.hip, z, b);
-    let l = shorts ? capsule(ax, y, z, RIG.hipX, HJ - 0.02, 0, K[0], K[1], 0, 0.094 * b[0], 0.096) : smin(capsule(ax, y, z, RIG.hipX, HJ - 0.02, 0, K[0], K[1], 0, 0.098 * b[0], 0.076), capsule(ax, y, z, K[0], K[1], 0, A[0], A[1], 0.002, 0.076, 0.06), 0.02);
-    if (!shorts) l -= 0.0022 * sin(t * 88 + ax * 46 + z * 30) * bump(t - 0.37, 0.06) + 0.0042 * sin(t * 92 + z * 34 + ax * 20) * bump(t - 0.655, 0.045) + 0.008 * sm(0.61, 0.65, t);
-    l = smax(l, t - (shorts ? 0.3 : 0.689), HEM);
-    return smax(smin(d, l, 0.07), y - 0.9, 0.02);
+/** A sleeve with no end to it, from the bottom of the spine up. */
+const sleeveD = (w, { sleeve: [r0, r1, r2], short, blouse = 0 }) => {
+  const E = armPoint(w, RIG.upper), W = armPoint(w, 0.5); return (x, ly, z) => {
+    const ax = abs(x), y = ly + SP, t = (ax - w) * SA + (SHY - y) * CA, a = smin(capsule(ax, y, z, w, SHY, 0, E[0], E[1], 0, r0, r1), capsule(ax, y, z, E[0], E[1], 0, W[0], W[1], 0, r1, r2 - 0.002), 0.02);
+    return short ? a - sm(0.05, 0.17, t) * 0.013 : a - blouse * bump(t - 0.385, 0.03) - 0.0035 * bump(t - RIG.upper, 0.05);
   };
 };
-export const trousersGeo = (build, shorts) => cached(`legs-${build}-${shorts ? 1 : 0}`, () => {
-  const b = BUILD[build], f = trousersD(b, shorts), geo = weigh(meshSDF(f, [-0.28, 0.05, -0.22, 0.28, 0.95, 0.22], 0.0155), (x, y) => legWeights(x, y, false));
-  const fab = geo.attributes.position.clone();
-  for (let i = 0; i < fab.count; i++) fab.setXYZ(i, fab.getX(i) / b[0], fab.getY(i) - 0.415, fab.getZ(i));
-  geo.setAttribute('fab', fab);
-  return shade(geo, (x, y) => {
-    const fold = shorts ? 0.52 : 0.126;
-    return 1 - 0.3 * sm(0.7, 0.87, y) - 0.22 * sm(fold + 0.01, fold, y) - 0.26 * bump(x, 0.064);
+/** Where the edge of a hood lies when it's down, `a` round from the front, on a top whose cloth is `f`: the middle of the roll, and how thick it is there. */
+const hoodLine = (f) => { const L = Array.from({ length: 25 }, (_, i) => { const a = (i / 24) * PI; return 0.2 + out(f, [0.102 * sin(a), 0.2, 0.102 * cos(a) - 0.004], [0, 1, 0], 0.4); }); return (a) => { const b = abs(a), i = min(23, Math.floor((b / PI) * 24)), k = (b / PI) * 24 - i, r = 0.0165 + 0.0155 * sm(0.3, 2.6, b), R = 0.101 + 0.008 * sm(1, 2.8, b); return [[R * sin(a), L[i] + (L[i + 1] - L[i]) * k + r * 0.5, R * cos(a) - 0.004], r]; }; };
+/** The hood of a hoodie, down: a thick roll round the neck whose ends cross at the throat, and the rest of it hanging behind like a sack. */
+const hoodGeo = (build, line) => cached(`hood-${build}`, () => { const table = upto(48, -PI, PI).map((a) => line(a)); return meshSDF((x, y, z) => {
+  const roll = (s) => { const a = Math.atan2(s * x, z + 0.004), past = max(0, -a - 0.24), q = a + past, i = min(47, max(0, ((q + PI) / (2 * PI)) * 48)), j = Math.floor(i), k = i - j, A = table[j], B2 = table[min(48, j + 1)], r = (A[1] + (B2[1] - A[1]) * k) * (1 - 0.3 * sm(0.5, -0.24, a)), R = hypot(x, z + 0.004), Y = A[0][1] + (B2[0][1] - A[0][1]) * k - 0.02 * sm(0.42, -0.24, a), O = 0.101 + 0.008 * sm(1, 2.8, abs(q)) + (s > 0 ? 0.004 : -0.002) * sm(0.5, 0, a); return a < -1.6 ? 1 : hypot(R - O, y - Y, past * 0.1) - r; };
+  const w = 0.137 - 0.03 * sm(0.4, 0.29, y), u = y + 2.2 * x * x, sack = smax(ellipsoid(x, y, z, 0, 0.386 + 0.5 * x * x, -0.138, w, 0.112, 0.062), -ellipsoid(x, y, z, 0, 0.496, -0.104, 0.088, 0.08, 0.042), 0.016) - 0.0062 * (0.5 - abs(sin(u * 41 + 0.4))) * bump(u - 0.395, 0.055) * sm(0.13, 0.05, abs(x)) + 0.0032 * bump(x, 0.0075) * sm(0.44, 0.4, y);
+  return smin(smin(roll(1), roll(-1), 0.004), sack, 0.022);
+}, [-0.17, 0.22, -0.24, 0.17, 0.56, 0.16], 0.0092); });
+
+const pattern = (C, build) => {
+  const body = C.body(BUILD[build]), w = shoulderX(C.torso, build), sleeve = sleeveD(w, C); return { body, sleeve, w, // and both of them quilted, if it's a padded one, `k` being how much
+    chest: C.padded ? (x, ly, z, k = 1) => body(x, ly, z) + k * C.padded * quilt(ly) * (z > 0 ? 1 - 0.8 * bump(x, 0.013) : 1) : body, arm: C.padded ? (x, ly, z, k = 1) => sleeve(x, ly, z) + k * C.padded * 0.82 * quilt(RIG.shY - (abs(x) - w) * SA - (SHY - ly - SP) * CA) : sleeve };
+};
+/** The outside of a top with no ends to it, for something to be worn over. A strap squashes the quilting, most of it. */
+export const clothD = (cut, build, { sleeves = true, quilted = 1 } = {}) => { const C = CUTS[cut.split('+')[0]], { chest, arm } = pattern(C, build), k = C.padded ? 0.035 : 0.055; return (x, ly, z) => { const d = chest(x, ly, z, quilted); return sleeves ? smin(d, arm(x, ly, z, quilted), k) : d; }; };
+export const topGeo = (cut, build) => cached(`top-${cut}-${build}`, () => {
+  const [name, ...has] = cut.split('+'), C = CUTS[name], { body, sleeve, chest, arm, w } = pattern(C, build), end = C.short ? 0.172 : 0.462, IN = C.padded ? 0.021 : 0.008, K = C.padded ? 0.035 : 0.055;
+  const trunk = (x, y, z) => { // the ends stop short of where they'll be, behind what's sewn over them
+    const ly = y - SP; let d = chest(x, ly, z);
+    if (ly < 0.12) { const a = Math.atan2(x, z), e = C.edge(a), slope = ly < e + 0.1 ? (C.edge(a + 0.01) - e) / 0.0018 : 0; d = smax(d, (e - ly) / hypot(1, slope) + IN, 0.005); }
+    if (ly > 0.2) { const hole = max(hypot(x, z - 0.003) - C.neck, 0.385 - ly); d = smax(d, -(C.vee && z > 0 ? min(hole, abs(x) - (ly - C.vee) * 0.62) : hole), 0.008); } return d;
+  };
+  const limb = (x, y, z) => smax(arm(x, y - SP, z), (abs(x) - w) * SA + (SHY - y) * CA - end + IN, 0.005), f = (x, y, z) => smin(trunk(x, y, z), limb(x, y, z), K);
+  f.near = (x, y, z, r) => { const d = trunk(x, y, z), a = limb(x, y, z), clear = K + 2.6 * r; return [smin(d, a, K), a - d > clear ? trunk : d - a > clear ? limb : f]; }; // a sleeve is nowhere near most of a chest
+  const hood = name === 'hoodie' ? hoodLine(body) : null, G = { f: body, hood, rim: 0.198 + out(body, [0, 0.2, C.neck + 0.002], [0, 1, 0], 0.4), on: onto(body), behind: onto(body, true), cuff: end, edge: C.edge, foot: min(...[0, 0.8, 1.6, 2.4, PI].map(C.edge)), trim: has.includes('trim'), bow: has.includes('bow'), square: has.includes('square'), braces: has.includes('braces'),
+    arm: (s) => ({ f: sleeve, mid: (t) => [s * (w + t * SA), RIG.shY - t * CA, 0], way: (a) => [s * CA * sin(a), SA * sin(a), cos(a)], core: (p) => { const t = (abs(p[0]) - w) * SA + (RIG.shY - p[1]) * CA; return [s * (w + t * SA), RIG.shY - t * CA, 0]; } }) };
+  const geo = join(SP, sculpt(`${name}-${build}`, f, [-0.68, 0.65, -0.31, 0.68, 1.45, 0.31]), surfaces(sewn(name, G)), ...(hood ? [hoodGeo(build, hood)] : []));
+  return shade(weigh(geo, upperWeights(w), w), (x, y, z) => {
+    const [t, q] = armAt(x, y, z, w), pit = bump(q - 0.086, 0.056) * bump(t - 0.11, 0.125) * sm(SHY, SHY - 0.14, y), neck = bump(x, 0.13) * bump(z, 0.13) * sm(1.24, 1.36, y);
+    return (1 - 0.3 * pit - 0.22 * neck) * (1 - 0.1 * sm(0.86, 0.74, y));
   });
 });
-/** A belt around the trousers just below the waist, with a buckle. */
-export const beltGeo = (build) => cached(`belt-${build}`, () => {
-  const f = trousersD(BUILD[build], false);
-  return meshSDF((x, y, z) => {
-    const d = f(x, y + SP, z), h = abs(y + 0.056), strap = smax(abs(d - 0.004) - 0.009, h - 0.021, 0.008); if (z < 0) return strap;
-    const ax = abs(x), plate = smax(smax(abs(d - 0.01) - 0.01, max(ax - 0.035, h - 0.028), 0.006), -max(ax - 0.02, h - 0.014), 0.005);
-    return smin(strap, plate, 0.003);
-  }, [-0.3, -0.105, -0.28, 0.3, -0.005, 0.3], 0.0085);
+/** A tie on a shirt of its own colour. */
+export const tieGeo = (build) => cached(`tie-${build}`, () => surfaces(tieParts(CUTS.shirt.body(BUILD[build]))));
+
+export const legAxis = (s) => ({ mid: (t) => [s * (RIG.hipX + t * SL), HJ - t * CL, 0], way: (a) => [s * CL * sin(a), SL * sin(a), cos(a)], core: (p) => [s * (RIG.hipX + ((HJ - p[1]) / CL) * SL), p[1], 0] });
+/** With `belt` they have loops for one. Those `under` a loose top are taken in at the waist, where nobody sees them, or they come through it when he turns. */
+export const trousersGeo = (build, shorts, belt = false, under = false) => cached(`legs-${build}-${shorts ? 1 : 0}${belt ? 1 : 0}${under ? 1 : 0}`, () => {
+  const b = BUILD[build], cut = trousersD(b, shorts), taken = (y) => (under ? 0.018 * sm(0.784, 0.84, y) : 0), whole = (x, y, z) => cut(x, y, z) + taken(y), leg = legD(b, shorts), end = HEM[!!shorts], fall = shorts ? () => end : (a) => end - 0.007 + 0.024 * ((1 - cos(a)) / 2); // long ones are cut lower behind, to cover the heel
+  const seat = (x, y, z) => seatD(x, y - RIG.hip, z, b), limb = (x, y, z) => leg(abs(x), y, z), both = (x, y, z) => smin(seat(x, y, z), limb(x, y, z), 0.07), ways = [both, seat, limb].map((d) => [(x, y, z) => d(x, y, z) + taken(y), (x, y, z) => { const t = (HJ - y) / CL; return smax(smax(d(x, y, z) + taken(y), t - fall(Math.atan2(abs(x) - RIG.hipX - t * SL, z)) + 0.008, 0.005), y - TOP + 0.012, 0.012); }]), f = ways[0][1];
+  f.near = (x, y, z, r) => { const s = seat(x, y, z), l = limb(x, y, z), clear = 0.07 + 2.6 * r, w = ways[l - s > clear ? 1 : s - l > clear ? 2 : 0]; return y + r > TOP - 0.075 || (HJ - y) / CL + r > end - 0.07 ? [f(x, y, z), w[1]] : [smin(s, l, 0.07) + taken(y), w[0]]; }; // the ends only matter near the ends
+  const front = onto(whole), back = onto(whole, true), size = girth(whole, TRUNK, [TOP - 0.06, TOP - 0.03, TOP]), fold = [[-0.05, -0.002, 0.8], [-0.0475, 0.0014, 0.78], [-0.044, 0.0026, 1], [-0.004, 0.003, 1], [-0.001, 0.002, 1], [0, -0.001, 0.9], [-0.004, -0.005, 0.6], [-0.03, -0.008, 0.45]], turn = [[-0.0268, -0.005, 0.7], [-0.026, 0.001, 0.74], [-0.022, 0.002, 1], [-0.006, 0.0028, 1], [-0.0012, 0.002, 1], [0, -0.0004, 0.88], [-0.002, -0.0035, 0.6], [-0.024, -0.007, 0.4]];
+  const loop = (on, x) => sheet([-1, -0.8, 0, 0.8, 1], upto(7), (u, v) => on(x + u * 0.0068, TOP + 0.002 - 0.053 * v, 0.0035 + 0.0085 * sin(PI * min(1, max(0, v * 1.12 - 0.06))) ** 0.35), { lies: true, thick: 0.003, core: (p) => [0, p[1], 0] });
+  const parts = [band(TRUNK, size, () => TOP, fold, { around: 72 }), [-1, 1].map((s) => { const A = legAxis(s), one = (x, y, z) => leg(s * x, y, z); return band(A, girth(one, A, shorts ? [end - 0.05, end] : [end - 0.05, end - 0.01, end + 0.02], 0.14, 36), fall, turn, { around: 36 }); }), belt ? [loop(front, 0.082), loop(front, -0.082), loop(front, 0.215), loop(front, -0.215), loop(back, 0), loop(back, 0.125), loop(back, -0.125)] : [],
+    { us: [0, 1, 2, 3, 4], vs: upto(8), core: (p) => [0, p[1], 0], tone: (u) => (u < 0.5 ? 0.66 : 1), at: (u, v) => { const q = [[0, -0.002], [0.001, 0.002], [0.006, 0.0026], [0.02, 0.0014], [0.034, -0.0008]], i = max(0, min(3, Math.floor(u))), k = u - i; return front(-0.006 + q[i][0] * (1 - k) + q[i + 1][0] * k, TOP - 0.05 - 0.085 * v, (q[i][1] * (1 - k) + q[i + 1][1] * k) * (1 - sm(0.6, 1, v)) - 0.003 * sm(0.75, 1, v)); } }]; // the fly
+  const geo = weigh(join(0, sculpt(`legs-${build}-${shorts ? 1 : 0}${under ? 1 : 0}`, f, [-0.28, 0.05, -0.22, 0.28, 0.95, 0.24]), surfaces(parts)), (x, y) => legWeights(x, y, false)), p = geo.attributes.position, fab = new Float32Array(p.count * 4);
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i); fab.set([x / b[0], y - 0.415, z, 2 + 0.08 * Math.atan2(z, abs(x) - RIG.hipX - ((HJ - y) / CL) * SL)], i * 4); } geo.setAttribute('fab', new BufferAttribute(fab, 4));
+  return shade(geo, (x, y) => (1 - 0.24 * sm(0.74, 0.8, y) * sm(0.858, 0.8, y)) * (1 - 0.26 * bump(x, 0.05) * sm(0.86, 0.78, y)));
 });
-export const neckGeo = () => cached('neck', () => meshSDF((x, y, z) => capsule(x, y, z, 0, 0.36, -0.008, 0, 0.56, -0.008, 0.066, 0.06), [-0.1, 0.3, -0.1, 0.1, 0.6, 0.1], 0.0135));
+/** A belt round the top of the trousers, stitched along both edges. */
+const STRAP = [[-0.0405, 0.0022, 0.6], [-0.0402, 0.0078, 0.9], [-0.037, 0.0092, 1], [-0.0335, 0.0094, 0.74], [-0.031, 0.0094, 1], [-0.0095, 0.0094, 1], [-0.007, 0.0094, 0.74], [-0.0035, 0.0092, 1], [-0.0003, 0.0078, 0.9], [0, 0.0022, 0.6]];
+const waist = (build) => { const f = trousersD(BUILD[build], false); return (x, y, z) => f(x, y + SP, z); };
+export const beltGeo = (build) => cached(`belt-${build}`, () => { const f = waist(build), top = TOP - SP - 0.0055, on = onto(f), tip = 0.074; return surfaces([band(TRUNK, girth(f, TRUNK, [top - 0.04, top - 0.02, top]), () => top, STRAP, { around: 80 }), sheet(upto(5, -1, 1), [0, 0.05, 0.3, 0.6, 0.8, 0.92, 1], (u, v) => on(0.012 + tip * v, top - 0.0202 + u * 0.0172 * Math.sqrt(max(0.02, 1 - sm(0.78, 1, v) * 0.96)), 0.0125), { lies: true, thick: 0.0036, core: (p) => [0, p[1], 0], tone: (u) => (abs(abs(u) - 0.8) < 0.1 ? 0.74 : 1) })]); });
+export const buckleGeo = (build) => cached(`buckle-${build}`, () => {
+  const on = onto(waist(build)), y = TOP - SP - 0.0257, W = 0.0235, H = 0.0265, c = 0.007, P = [[-W + c, -H], [W - c, -H], [W, -H + c], [W, H - c], [W - c, H], [-W + c, H], [-W, H - c], [-W, -H + c]], ring = P.flatMap(([x, z], i) => { const [u, v] = P[(i + 1) % 8]; return [0, 0.5].map((k) => on(x + (u - x) * k, y + z + (v - z) * k, 0.0155)); });
+  return surfaces([lace([...ring, ring[0], ring[1]], () => 0.0046, { sides: 8 }), lace([on(-W, y, 0.0165), on(-W * 0.3, y, 0.019), on(W * 0.55, y, 0.0185), on(W + 0.002, y, 0.0195)], () => 0.0032, { sides: 6 })]);
+});
+/** The neck, and as much of the shoulders and chest as an open collar shows. */
+export const neckGeo = (build) => cached(`neck-${build}`, () => { const b = BUILD[build]; return meshSDF((x, y, z) => smin(capsule(x, y, z, 0, 0.36, -0.008, 0, 0.56, -0.008, 0.066, 0.06), smax(torsoD(x, y, z, b, -0.001), max(hypot(x, z) - (z > 0 ? 0.137 : 0.1), 0.335 - y), 0.01), z > 0 ? 0.04 : 0.022), [-0.15, 0.32, -0.15, 0.15, 0.6, 0.19], 0.0135); });
 
 // ------------------------------------------------------------------- skin
 export const bareArmsGeo = (w) => cached(`arms-${w.toFixed(3)}`, () => {
@@ -182,43 +191,15 @@ export const bareLegsGeo = () => cached('legs-bare', () => {
   const f = (x, y, z) => { const ax = abs(x), d = smin(capsule(ax, y, z, RIG.hipX, HJ, 0, K[0], K[1], 0, 0.074, 0.057), capsule(ax, y, z, K[0], K[1], 0, A[0], A[1], 0, 0.055, 0.04), 0.03); return smax(smin(d, ellipsoid(ax, y, z, C[0], C[1], -0.016, 0.056, 0.11, 0.056), 0.04), y - 0.62, 0.01); };
   return weigh(meshSDF(f, [-0.24, 0.05, -0.11, 0.24, 0.66, 0.11], 0.0135), (x, y) => legWeights(x, y, false));
 });
-export const handGeo = () => cached('hand', () => meshSDF((x, y, z) => {
-  let d = smin(ellipsoid(x, y, z, 0, -0.04, 0.003, 0.029, 0.048, 0.043), capsule(x, y, z, 0, 0.02, 0, 0, -0.02, 0, 0.022, 0.026), 0.02);
-  for (let i = 0; i < 4; i++) { const fz = -0.026 + i * 0.0185, l = i === 0 ? 0.008 : i === 3 ? 0.005 : 0; d = smin(d, capsule(x, y, z, 0, -0.07, fz, 0.004, -0.098 + l, fz * 0.96, 0.013, 0.012), 0.007); d = smin(d, capsule(x, y, z, 0.004, -0.098 + l, fz * 0.96, 0.028, -0.109 + l, fz * 0.91, 0.012, 0.0105), 0.005); }
-  return smin(d, capsule(x, y, z, 0.002, -0.022, 0.032, 0.018, -0.061, 0.057, 0.0175, 0.0145), 0.012);
-}, [-0.05, -0.14, -0.06, 0.05, 0.05, 0.08], 0.0075));
-
-// ------------------------------------------------------------ our yellow man
-export const PLAYER_W = 0.215;
-export const playerGeo = () => cached('player', () => {
-  const w = PLAYER_W, W = armPoint(w, 0.44), at = (t) => [RIG.hipX + t * SL, HJ - t * CL], A = at(0.71);
-  // Few shapes, each joined to the next with one wide blend, so that the gloss has nothing to catch on.
-  const f = (x, y, z) => {
-    const ax = abs(x), t = (ax - w) * SA + (SHY - y) * CA, lat = (ax - w - t * SA) * CA + (y - SHY + t * CA) * SA; // along his arm, and across it
-    let d = smin(ellipsoid(x, y, z, 0, 1.13, 0, 0.192, 0.198, 0.135), ellipsoid(x, y, z, 0, 0.94, 0.017, 0.178, 0.186, 0.146), 0.096); // chest into belly, which stops short of his legs so that no fold of it shows when they cross
-    d = smin(d, capsule(ax, y, z, 0, SHY - 0.004, 0, 0.128, SHY - 0.002, 0, 0.083, 0.081), 0.08); // one easy line across the shoulders
-    let a = capsule(ax, y, z, w - 0.004, SHY - 0.024, 0, W[0], W[1], 0, 0.062, 0.05);
-    a = smin(a, ellipsoid(lat, t, z, 0, 0.505, 0.003, 0.058, 0.081, 0.071), 0.022); // a mitt, flat to his side
-    a = smin(a, capsule(lat, t, z, -0.01, 0.464, 0.054, -0.02, 0.493, 0.077, 0.03, 0.024), 0.013); // and its thumb
-    d = smin(d, a, 0.075);
-    let l = capsule(ax, y, z, RIG.hipX, HJ, 0, A[0], A[1], 0, 0.098, 0.06);
-    l = smin(l, capsule(-ax, y, z, RIG.hipX, HJ, 0, A[0], A[1], 0, 0.098, 0.06), 0.012); // the other one: where they all but touch they are one piece, as a gap that thin can't be meshed
-    l -= 0.007 * bump(y - 0.31, 0.093);
-    // A broad toe and a short, flat contact patch, rolled up at each end.
-    const boot = ellipsoid(ax, y, z, A[0], 0.058, 0.067, 0.087, 0.073, 0.153);
-    l = smin(l, smax(boot, 0.002 - y, 0.023), 0.039);
-    return smin(d, l, 0.045);
-  };
-  const up = upperWeights(w), weights = (x, y, z) => {
-    if (y < HJ + 0.02 && abs(x) < 0.3) return legWeights(x, y, true, 0.25); // his thighs carry the seam along, or it would hang there in full view when they part
-    const [t, q] = armAt(x, y, z, w), a = armW(t, q), h = (1 - a) * sm(1.0, 0.84, y);
-    return up(x, y, z).filter(([b]) => b !== B.spine && b !== B.hips).concat([[B.spine, 1 - a - h], [B.hips, h]]);
-  };
-  const geo = weigh(meshSDF(f, [-0.7, -0.025, -0.19, 0.7, 1.38, 0.24], 0.0145), weights);
-  // Warmer vinyl on the mitts, soles and underside of the body.
-  return paint(geo, (x, h, z) => {
-    const amber = sm(0.91, 0.01, h) * 0.07 + sm(0.13, 0.026, h) * 0.17
-      + 0.17 * sm(0.486, 0.58, abs(x)) + 0.05 * sm(0.04, -0.15, z);
-    return [1, 1 - amber, 1];
-  });
+// A sock from the top of its cuff down to inside the shoe: [how far down, how far off the leg, how light, whether it's a stripe]. The wrinkles are where it has slipped.
+const SOCK = [[-0.014, -0.004, 0.5], [-0.002, 0.0008, 0.8], [0, 0.0032, 0.95], [-0.0016, 0.0056, 1], [-0.0098, 0.0062, 1], [-0.01, 0.0062, 1, 1], [-0.0172, 0.0063, 1, 1], [-0.0174, 0.0063, 1], [-0.0216, 0.0063, 1], [-0.0218, 0.0063, 1, 1], [-0.029, 0.0062, 1, 1], [-0.0292, 0.0062, 1], [-0.036, 0.006, 1], [-0.0382, 0.0046, 0.84], [-0.043, 0.004, 0.97], [-0.07, 0.0038, 1], [-0.1, 0.0036, 1], [-0.111, 0.0052, 1], [-0.119, 0.0032, 0.88], [-0.128, 0.0066, 1], [-0.137, 0.0036, 0.86], [-0.146, 0.0078, 1], [-0.155, 0.004, 0.82], [-0.169, 0.003, 0.7]];
+/** It's measured from the knee, and follows the leg all the way round, since a calf sticks out behind. */
+export const sockGeo = () => cached('sock', () => {
+  const shin = (x, y, z) => smin(capsule(x, y, z, 0, 0, 0, 0, RIG.thigh - 0.7, 0, 0.055, 0.04), ellipsoid(x, y, z, 0, RIG.thigh - 0.48, -0.016, 0.056, 0.11, 0.056), 0.04), tube = band(TRUNK, girth(shin, TRUNK, upto(9, -0.16, -0.36), 0.14, 24), (a) => -0.177 + 0.0025 * cos(a), SOCK, { around: 28 });
+  return surfaces([{ ...tube, row: 6, tone: (a, v) => (SOCK[v][3] ? [0.08, 0.14, 0.27] : SOCK[v][2]) }]);
 });
+export const handGeo = () => cached('hand', () => meshSDF((x, y, z) => {
+  let d = smin(smax(ellipsoid(x, y, z, 0, -0.04, 0.003, 0.029, 0.048, 0.043), (hypot(x, z) - 0.0262 - 24 * min(0, y) ** 2) * 0.8, 0.012), capsule(x, y, z, 0, 0.02, 0, 0, -0.02, 0, 0.0262, 0.0262), 0.008); // it leaves the wrist as wide as the arm is there and only then spreads, so on a bare arm there's no line between them, even when it's bent
+  for (let i = 0; i < 4; i++) { const fz = -0.026 + i * 0.0185, l = i === 0 ? 0.008 : i === 3 ? 0.005 : 0; d = smin(d, capsule(x, y, z, 0, -0.07, fz, 0.004, -0.098 + l, fz * 0.96, 0.013, 0.012), 0.007); d = smin(d, capsule(x, y, z, 0.004, -0.098 + l, fz * 0.96, 0.028, -0.109 + l, fz * 0.91, 0.012, 0.0105), 0.005); }
+  return smin(d, capsule(x, y, z, 0.002, -0.025, 0.03, 0.018, -0.061, 0.057, 0.0175, 0.0145), 0.018);
+}, [-0.05, -0.14, -0.06, 0.05, 0.05, 0.08], 0.0075));

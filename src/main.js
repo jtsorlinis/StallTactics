@@ -30,7 +30,7 @@ const canvas = document.getElementById('view'), root = document.getElementById('
 // thirty regulars and the loose cannon, the game, the title screen and its first frame. Most of a crowd is quick, being made of parts
 // someone before them needed too. The loading screen fills at this pace until it has seen how this machine does, and a machine that
 // has loaded the game before goes by its own times. The game says what they were in the console when run with `npm run dev`.
-const COSTS = [30, 184, 69, 10, 11, 69, 108, 65, 1, 60, 1, 18, 24, 16, 59, 18, 42, 58, 5, 14, 7, 43, 55, 1, 1, 1, 4, 39, 33, 3, 1, 81, 63, 215, 257];
+const COSTS = [53, 219, 99, 93, 19, 54, 91, 54, 5, 22, 51, 65, 52, 61, 63, 87, 45, 26, 21, 29, 3, 21, 1, 1, 8, 1, 30, 10, 12, 1, 1, 57, 56, 249, 753];
 // The last two are the graphics: the title screen's washroom and its reflections, and the first frame, where every shader is built. A
 // phone is slower at those than its pace through the rest says, and the fill would reach the top with them still to do and wait there.
 // So a touch screen is told to expect three times as long of them: if that is too long, the fill only finishes in a hurry. It is a
@@ -44,7 +44,7 @@ async function main() {
   await Promise.race([document.fonts.load('900 40px "Overpass Variable"'), new Promise((r) => setTimeout(r, 2500))]);
   let engine;
   try { engine = new Engine(canvas); } catch (e) { console.error(e); boot.fail('This game needs WebGL 2, which this browser has turned off or doesn’t support.'); return; }
-  const rig = new LightRig(engine.scene, 2048), venues = new VenueCache(engine), fx = new Effects(engine.scene), cam = new CameraRig(engine);
+  const rig = new LightRig(engine.scene, 2048), venues = new VenueCache(engine), fx = new Effects(engine.scene, engine.camera), cam = new CameraRig(engine);
   // Everyone is made now, so that no washroom waits for its crowd later. It is the slow part of loading, so each of them is a step of it.
   const rng = makeRng(7);
   for (const v of ['office', 'bar', 'airport', 'stadium', 'casino', 'orbital']) for (let i = 0; i < 5; i++) { await boot.step(); new Character(randomLook(v, rng)); }
@@ -58,7 +58,7 @@ async function main() {
   await game.toTitle();
   await boot.step();
   engine.updaters.push((dt, t, real) => game.update(dt, t, real));
-  engine.step(0.016);
+  do await new Promise((r) => setTimeout(r, 8)); while (!engine.warmed()); engine.step(0.016);
   // Full speed in play, while anything is being touched and just after a change of scene. Otherwise save power.
   let phase = null, busyTill = 0; const busy = (ms) => { busyTill = Math.max(busyTill, performance.now() + ms); };
   for (const e of ['pointermove', 'pointerdown', 'keydown']) addEventListener(e, () => busy(1200), { passive: true });

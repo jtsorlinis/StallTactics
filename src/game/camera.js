@@ -4,7 +4,7 @@ import { clamp, damp } from '../core/tween.js';
 import { SLOT } from '../world/stage.js';
 
 // An upright screen: how wide its lens is, how high it is held, and how far down the picture the foot of the wall comes.
-const TALL = { fov: 76, y: 2.7, foot: 0.485, near: 8.8 };
+const TALL = { fov: 76, y: 2.95, foot: 0.5, near: 8.8 };
 
 export class CameraRig {
   constructor(engine) {
@@ -39,11 +39,11 @@ export class CameraRig {
   wide(st, { low = 0, ...o } = {}) { this.show(() => { const { cx, d, fov, y, at } = this.wideFrame(st); return [[cx, y - low * 0.3, d], [cx, at - low, 0], { k: 3.6, fov, parallax: 1, ...o }]; }); }
   /**
    * Where he waits while he makes up his mind: by the door, a little further back when a short row has brought the camera close, or on an
-   * upright screen out in front of the row, big, with his head no higher than its floor.
+   * upright screen out in front of the row, big, on the door's side, with his head no higher than its floor.
    */
   waitSpot(st) {
     const { cx, d, fov } = this.wideFrame(st), half = (z) => (d - z) * Math.tan((fov * Math.PI) / 360) * this.aspect;
-    if (this.portrait()) { const z = d * 0.64; return new THREE.Vector3(cx + st.dir * half(z) * 0.36, 0, z); }
+    if (this.portrait()) { const z = d * 0.6; return new THREE.Vector3(cx + st.dir * half(z) * 0.62, 0, z); }
     const z = clamp(d * 0.3 - 0.4, 1.8, 2.35), out = Math.abs(st.doorX - st.dir * 0.25 - cx); return new THREE.Vector3(cx + st.dir * Math.min(out, half(z) - 0.62), 0, z);
   }
   /** Width of one urinal slot on screen once the wide shot has settled, in CSS pixels. */

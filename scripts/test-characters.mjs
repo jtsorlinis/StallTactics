@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { Vector3 } from 'three';
 import { topGeo, trousersGeo } from '../src/world/body.js';
 import { Character } from '../src/world/character.js';
+import { pairGeo } from '../src/world/shoes.js';
 
 // The clothing shader needs both the fabric coordinates and the baked tint.
 for (const geo of [topGeo('shirt', 'mid', false), topGeo('tee', 'big', true), trousersGeo('mid', false)]) {
@@ -15,12 +16,12 @@ for (const geo of [topGeo('shirt', 'mid', false), topGeo('tee', 'big', true), tr
 
 const at = (x, z) => new Vector3(x, 0, z);
 const hero = new Character(null, { player: true });
-const body = hero.root.children.find(c => c.isSkinnedMesh);
-const positions = body.geometry.attributes.position;
-const soles = [[], []];
-for (let i = 0; i < positions.count; i++) {
-  if (positions.getY(i) < 0.11) soles[positions.getX(i) < 0 ? 0 : 1].push(i);
-}
+let soles;
+hero.root.traverse(m => { if (m.geometry === pairGeo('hero', 'sole')) soles = m; });
+assert.ok(soles, 'the shoes have no soles');
+// Both are one skinned mesh: the points of the left one, then the right.
+const { position, skinIndex } = soles.geometry.attributes, left = skinIndex.getX(0);
+const rubber = [0, 1].map(i => [...Array(position.count).keys()].filter(n => (skinIndex.getX(n) !== left) === !!i && position.getY(n) < 0.05));
 
 async function walk(points, speed, yaw, endYaw, fps) {
   hero.place(at(0, 0), yaw);
@@ -37,9 +38,9 @@ async function walk(points, speed, yaw, endYaw, fps) {
     for (const [i, leg] of [hero.L, hero.R].entries()) {
       const f = hero.f[i];
       if (f.y > 0 || hero.stateT < 0.1) { planted[i] = null; continue; }
-      // Measure the skinned surface, including heel strike and toe-off.
+      // Measure the shoe itself, including heel strike and toe-off.
       let height = Infinity;
-      for (const index of soles[i]) height = Math.min(height, body.getVertexPosition(index, v).y);
+      for (const index of rubber[i]) height = Math.min(height, soles.getVertexPosition(index, v).applyMatrix4(soles.matrixWorld).y);
       assert.ok(Math.abs(height) < 0.005, `sole missed the floor by ${height} m`);
       if (f.p !== 0) { planted[i] = null; continue; }
       const ankle = leg.ft.getWorldPosition(new Vector3());

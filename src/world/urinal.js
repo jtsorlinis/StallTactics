@@ -1,37 +1,115 @@
 // The porcelain. Four sculpted models plus everything that can be wrong with one.
 import * as THREE from 'three';
-import { meshSDF, cached, box as sBox, ellipsoid, smin, smax, capsule } from '../core/sdf.js';
-import { box, cyl, ball, plane, plateMaterial, signTexture, std, glow, drawMan, FONT } from './kit.js';
+import { meshSDF, finer, cached, box as sBox, ellipsoid, smin, smax } from '../core/sdf.js';
+import { turned, swept, bar, welded } from '../core/forge.js';
+import { box, ball, plane, plateMaterial, signTexture, drawMan, FONT } from './kit.js';
+import { fit, plate } from './fittings.js';
 
-const MODELS = {
-  classic: (x, y, z) => {
-    let d = smin(sBox(x, y, z, 0, 0.98, 0.05, 0.215, 0.43, 0.06, 0.055), ellipsoid(x, y, z, 0, 0.7, 0.17, 0.235, 0.24, 0.235), 0.14);
-    d = smin(d, sBox(x, y, z, 0, 0.98, 0.1, 0.19, 0.36, 0.1, 0.09), 0.08);
-    d = smax(d, -ellipsoid(x, y, z, 0, 0.965, 0.26, 0.158, 0.335, 0.19), 0.04);
-    return Math.max(d, -z);
-  },
-  modern: (x, y, z) => {
-    const taper = 0.05 * Math.max(0, 0.95 - y);
-    let d = sBox(x, y, z, 0, 0.95, 0.16, 0.2 - taper * 0.6, 0.43, 0.185 - taper, 0.085);
-    d = smax(d, -sBox(x, y, z, 0, 1.005, 0.3, 0.148, 0.33, 0.215, 0.11), 0.028);
-    return Math.max(d, -z);
-  },
-  pod: (x, y, z) => {
-    let d = ellipsoid(x, y, z, 0, 0.95, 0.14, 0.235, 0.5, 0.255);
-    d = smax(d, -ellipsoid(x, y, z, 0, 1.02, 0.29, 0.165, 0.365, 0.2), 0.035);
-    return Math.max(d, -z);
-  },
+// Each is a solid and the hollow taken out of it, with how softly the one meets the other.
+const SOLID = {
+  classic: (x, y, z) => smin(smin(sBox(x, y, z, 0, 0.98, 0.05, 0.215, 0.43, 0.06, 0.055), ellipsoid(x, y, z, 0, 0.7, 0.17, 0.235, 0.24, 0.235), 0.14), sBox(x, y, z, 0, 0.98, 0.1, 0.19, 0.36, 0.1, 0.09), 0.08),
+  // It narrows downwards, and gradually starts to: glaze shows up the slightest crease.
+  modern: (x, y, z) => { const d = 0.95 - y, taper = 0.05 * (d < -0.25 ? 0 : d > 0.25 ? d : (d + 0.25) ** 2); return sBox(x, y, z, 0, 0.95, 0.16, 0.2 - taper * 0.6, 0.43, 0.185 - taper, 0.085); },
+  pod: (x, y, z) => ellipsoid(x, y, z, 0, 0.95, 0.14, 0.235, 0.5, 0.255),
 };
-const geometry = (name) => cached(`urinal-${name}`, () => meshSDF(MODELS[name], [-0.27, 0.4, -0.02, 0.27, 1.5, 0.45], 0.0125));
+const MODELS = {
+  classic: (x, y, z) => Math.max(smax(SOLID.classic(x, y, z), -ellipsoid(x, y, z, 0, 0.965, 0.26, 0.158, 0.335, 0.19), 0.04), -z),
+  modern: (x, y, z) => Math.max(smax(SOLID.modern(x, y, z), -sBox(x, y, z, 0, 1.005, 0.3, 0.148, 0.33, 0.215, 0.11), 0.028), -z),
+  pod: (x, y, z) => Math.max(smax(SOLID.pod(x, y, z), -ellipsoid(x, y, z, 0, 1.02, 0.29, 0.165, 0.365, 0.2), 0.035), -z),
+};
+/** Near enough the same shapes for a shader to go by: a box and an egg, the middle of each and how far it goes either way. One that isn't wanted is under the floor. */
+export const OUTLINE = {
+  classic: [[0, 0.98, 0.095], [0.215, 0.43, 0.115], [0, 0.7, 0.17], [0.25, 0.255, 0.25]], modern: [[0, 0.95, 0.16], [0.2, 0.43, 0.19], [0, -9, 0], [1, 1, 1]], pod: [[0, -9, 0], [1, 1, 1], [0, 0.95, 0.14], [0.24, 0.51, 0.262]],
+};
+// The flush valve, welded into one: a tube up from the bowl, a nut, the body under its cap, and the supply out of the wall.
+const valve = () => cached('flush-valve', () => welded([
+  [turned([[0, 1.398], [0.036, 1.398, 0.003], [0.036, 1.408, 0.004], [0.017, 1.42, 0.006], [0.0165, 1.522], [0.026, 1.522, 0.002], [0.026, 1.546, 0.002], [0.022, 1.546], [0.0225, 1.552, 0.003], [0.036, 1.56, 0.006], [0.036, 1.616, 0.003], [0.039, 1.618, 0.002], [0.039, 1.634, 0.003], [0.033, 1.638, 0.003], [0.031, 1.656, 0.012], [0, 1.664, 0.004]], { around: 28 }), 0, 0, 0.085],
+  [turned([[0, 0], [0.037, 0], [0.037, 0.005, 0.003], [0.02, 0.011, 0.004], [0.0155, 0.014, 0.003], [0.0155, 0.06]], { around: 24 }), 0, 1.588, 0.001, Math.PI / 2],
+  [turned([[0, 0], [0.017, 0], [0.017, 0.012, 0.003], [0.013, 0.02, 0.003], [0, 0.02]], { around: 18 }), 0.03, 1.578, 0.085, 0, 0, -Math.PI / 2],
+]));
+const lever = () => cached('flush-lever', () => turned([[0, 0], [0.0075, 0.002, 0.003], [0.0062, 0.035, 0.02], [0.0085, 0.088, 0.02], [0.0095, 0.104, 0.008], [0, 0.112, 0.004]], { around: 14 }));
+/** What the classic bowl empties into: a bend of pipe back to the wall. */
+const trap = () => cached('waste-trap', () => welded([[swept([[0.17, 0.5], [0.17, 0.352, 0.055], [0.004, 0.352]], bar(0.036, 0.036, 0.0175), { seg: 10 })], [turned([[0, 0], [0.027, 0, 0.003], [0.027, 0.022, 0.003], [0, 0.022]], { around: 24 }), 0, 0.448, 0.17], [turned([[0, 0], [0.042, 0], [0.038, 0.008, 0.004], [0.018, 0.013]], { around: 24 }), 0, 0.352, 0.001, Math.PI / 2]]));
+const around = (x, y, z) => [Math.atan2(x, z + 0.05) * 0.3, y]; // its uv goes round it and up it, for steel to be brushed by
+const geometry = (name) => cached(`urinal-${name}`, () => finer(meshSDF(MODELS[name], [-0.27, 0.4, -0.02, 0.27, 1.5, 0.45], 0.0125, around), MODELS[name], around, { only: (x, y, z) => z > 0.02 }));
+/** Gilding for the lip of a bowl: a bead that lies on the china all the way round, just outside the edge. The edge is wherever the hollow, going outwards, stops being any deeper than the solid it was taken from. */
+const gilding = (name) => cached(`gilding-${name}`, () => {
+  const [cy, rx, ry] = { classic: [0.965, 0.158, 0.335], modern: [1.005, 0.148, 0.33], pod: [1.02, 0.165, 0.365] }[name], N = 80, front = (f, x, y) => { let z = 0.5; for (let i = 0; i < 80 && z > 0; i++) { const d = f(x, y, z); if (d < 2e-4) break; z -= d * 0.8; } return z; };
+  const far = Array.from({ length: N }, (_, i) => { const a = (i / N) * Math.PI * 2, c = Math.cos(a) * rx, s = Math.sin(a) * ry; let lo = 0.3, hi = 1.5; for (let k = 0; k < 13; k++) { const m = (lo + hi) / 2; if (front(SOLID[name], c * m, cy + s * m) - front(MODELS[name], c * m, cy + s * m) > 0.0035) lo = m; else hi = m; } return hi; });
+  const P = far.map((_, i) => { const m = [-2, -1, 0, 1, 2].reduce((t, k) => t + far[(i + k + N) % N], 0) / 5 + 0.055, a = (i / N) * Math.PI * 2, x = Math.cos(a) * rx * m, y = cy + Math.sin(a) * ry * m; return new THREE.Vector3(x, y, front(MODELS[name], x, y) + 0.001); });
+  return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(P, true), 170, 0.0068, 8, true);
+});
 
-const bag = () => cached('binbag', () => {
-  const n = (x, y, z) => Math.sin(x * 31 + Math.sin(y * 17) * 2) * Math.sin(y * 23 + z * 19) * Math.sin(z * 37 + x * 9);
-  return meshSDF((x, y, z) => {
-    let d = smin(sBox(x, y, z, 0, 0.95, 0.14, 0.235, 0.46, 0.2, 0.1), ellipsoid(x, y, z, 0, 0.66, 0.19, 0.27, 0.24, 0.25), 0.12);
-    d = smin(d, ellipsoid(x, y, z, 0, 1.42, 0.12, 0.1, 0.09, 0.09), 0.1);
-    d += n(x, y, z) * 0.016 + Math.sin(x * 55 + y * 12 + Math.sin(y * 30) * 1.4) * 0.006;
-    return Math.max(d, -z + 0.005);
-  }, [-0.33, 0.36, -0.02, 0.33, 1.56, 0.5], 0.015);
+// ---- out of order: a bin bag pulled over the lot, tied off at the neck and taped to the wall
+const chance = (i, j, k) => { const v = Math.sin(i * 127.1 + j * 311.7 + k * 74.7) * 43758.5453; return v - Math.floor(v); };
+/** Crumpled plastic: broad facets that roll over into one another, `sharp` saying how tightly. It's the highest of a field of tipped-over pyramids, of which only the nine around it can be. The field repeats every `w` of them, if it has to. */
+const fields = {};
+const crumple = (x, y, seed, w = 0, sharp = 16) => {
+  const i = Math.floor(x), j = Math.floor(y), F = (fields[seed] ??= { near: [] }), low = 5 / sharp; let m = 0, top = -9;
+  if (F.i !== i || F.j !== j) { // the same nine as last time, more often than not
+    F.i = i; F.j = j; for (let k = 0; k < 9; k++) { const p = i - 1 + (k % 3), q = j - 1 + Math.floor(k / 3), P = w ? (p + w) % w : p, Q = w ? (q + w) % w : q, a = chance(P, Q, seed + 2) * 1.571; F.near[k] = [p + chance(P, Q, seed), q + chance(P, Q, seed + 1), Math.cos(a), Math.sin(a), chance(P, Q, seed + 3) * 0.45, 0.75 + chance(P, Q, seed + 4), 0.75 + chance(P, Q, seed + 5)]; }
+  }
+  for (let k = 0; k < 9; k++) { const N = F.near[k], dx = x - N[0], dy = y - N[1], p = dx * N[2] + dy * N[3], q = dy * N[2] - dx * N[3], h = N[4] - Math.sqrt(p * p + 0.0025) * N[5] - Math.sqrt(q * q + 0.0025) * N[6]; if (h > top - low) { m += Math.exp(sharp * h); if (h > top) top = h; } }
+  return Math.log(m) / sharp;
+};
+// How it hangs: at each step up it, [height, half its width, how far it stands off the wall, how round it is].
+const HANG = [[0.402, 0.15, 0.03, 0.9], [0.415, 0.214, 0.17, 0.8], [0.5, 0.25, 0.3, 0.74], [0.63, 0.268, 0.385, 0.72], [0.84, 0.258, 0.36, 0.72], [1.06, 0.248, 0.325, 0.72], [1.26, 0.232, 0.28, 0.74], [1.39, 0.168, 0.21, 0.84], [1.455, 0.034, 0.119, 1], [1.5, 0.062, 0.15, 1], [1.585, 0.112, 0.178, 1]];
+const NECK = 8 / 10;
+const hang = (t) => { const n = HANG.length - 1, f = Math.min(n - 1e-6, Math.max(0, t * n)), i = Math.floor(f), u = f - i, P = (k) => HANG[Math.min(n, Math.max(0, k))]; return [0, 1, 2, 3].map((k) => { const a = P(i - 1)[k], b = P(i)[k], c = P(i + 1)[k], d = P(i + 2)[k]; return b + 0.5 * u * (c - a + u * (2 * a - 5 * b + 4 * c - d + u * (3 * (b - c) + d - a))); }); };
+const pow = (x, e) => Math.sign(x) * Math.abs(x) ** e;
+const grid = (nu, nv, at, uvAt) => {
+  const pos = [], uv = [], idx = []; for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) { pos.push(...at(i / nu, j / nv)); uv.push(...uvAt(i / nu, j / nv)); if (i < nu && j < nv) { const a = j * (nu + 1) + i, b = a + 1, c = a + nu + 1; idx.push(a, b, c, b, c + 1, c); } }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals(); return g;
+};
+const bag = (name) => cached(`binbag-${name}`, () => {
+  const fold = (q) => 1 - 2 * Math.abs(q - Math.floor(q) - 0.5), ease = (x) => { const k = Math.min(1, Math.max(0, x)); return k * k * (3 - 2 * k); }, china = SOLID[name];
+  // creases pulled tight from the lip of the bowl up to the knot: from [angle, step], to [angle, step], how deep
+  const pulls = [[0.86, 0.33, 1.32, 0.76, 1], [1.12, 0.3, 1.44, 0.74, 0.7], [2.3, 0.32, 1.78, 0.77, 1], [2.05, 0.29, 1.66, 0.7, 0.6], [0.5, 0.42, 1.05, 0.75, 0.8], [2.72, 0.44, 2.1, 0.76, 0.8]];
+  return grid(150, 128, (u, v) => {
+    const A = -0.12 * Math.PI + u * 1.24 * Math.PI, t = v, [y0, a, b, e] = hang(t), over = t > NECK, up = Math.max(0, t - 0.2) / (NECK - 0.2);
+    // pleats: many at the knot, fewer the further they get from it, and fanning out again above
+    let pleat = 0; for (const [n, reach, k, ph] of [[7, 0.78, 0.5, 0.2], [12, 0.46, 0.36, 0.7], [21, 0.24, 0.26, 0.1]]) pleat += (fold((A / Math.PI) * n + ph + 0.35 * Math.sin(t * 9 + n) + 0.2 * Math.sin(A * 3 + n)) - 0.5) * k * (over ? 1 : ease((up - (1 - reach)) / reach));
+    let d = pleat * (over ? 0.028 + 0.06 * ease((t - NECK) / 0.2) : Math.min(0.05, a * 0.28));
+    for (const [a0, t0, a1, t1, k] of pulls) { const h = Math.min(1, Math.max(0, (t - t0) / (t1 - t0))), off = (A - (a0 + (a1 - a0) * h)) * 0.25, w = 0.013 + 0.012 * (1 - h); d += 0.019 * k * Math.sin(Math.PI * Math.min(1, h * 0.86 + 0.1)) * (Math.max(0, 1 - Math.abs(off) / w) - 0.55 * Math.max(0, 1 - Math.abs(off - 1.7 * w) / w)); }
+    const loose = over ? 0.25 : 1 - 0.72 * ease((up - 0.72) / 0.28), s = A * 0.27; d += (crumple(s / 0.15 + 3, y0 / 0.2, 3) + 0.25) * 0.034 * loose + (crumple(s / 0.07, y0 / 0.1 + 9, 11) + 0.25) * 0.009 * loose;
+    const c = Math.cos(A), n = Math.sin(A), neck = ease((t - 0.72) / (NECK - 0.72)), mid = 0.5 * b + (0.085 - 0.5 * b) * neck, deep = 0.5 * b + (a - 0.5 * b) * neck, corner = Math.abs(c) ** 7 * ease(1 - t / 0.17);
+    let x = (a + d + corner * 0.03) * pow(c, e) + 0.012 * Math.sin(y0 * 7), z = mid + (deep + d) * pow(n, e); const y = y0 - corner * 0.034 + (over ? (t - NECK) / 0.2 * 0.03 * Math.sin(A * 4 + 1) : 0); // two corners of the seam hang down at the bottom, and the top is ragged
+    const past = Math.max(-A, A - Math.PI) / (0.12 * Math.PI); if (past > 0) z += (mid * (1 - past) + 0.004 - z) * (1 - neck); // the sides go back to the wall
+    // where it's stretched over the bowl it takes the bowl's shape
+    if (!over) { const l = Math.hypot(x, z - 0.06) || 1, dx = x / l, dz = Math.max(0, (z - 0.06) / l), gap = 0.011 + Math.max(0, d) * 0.45; for (let k = 0; k < 14; k++) { const q = gap - china(x, y, Math.max(z, 0.03)); if (q < 5e-4) break; x += dx * q; if (past <= 0) z += dz * q; } }
+    return [x, y, Math.max(z, 0.005)];
+  }, (u, v) => [u * 3.4, v * 3]);
+});
+/** How far the bag stands out from the wall over a patch of it, so that things can be stuck on. */
+const X0 = -0.4, Y0 = 0.36, CELL = 0.01, NX = 81, NY = 128;
+const once = {}, keep = (key, make) => (once[key] ??= make());
+const relief = (name) => keep(`relief-${name}`, () => {
+  const z = new Float32Array(NX * NY), p = bag(name).attributes.position; for (let i = 0; i < p.count; i++) { const a = Math.round((p.getX(i) - X0) / CELL), b = Math.round((p.getY(i) - Y0) / CELL); if (a >= 0 && a < NX && b >= 0 && b < NY) z[b * NX + a] = Math.max(z[b * NX + a], p.getZ(i)); }
+  return (x, y, r = 1) => { const a = Math.round((x - X0) / CELL), b = Math.round((y - Y0) / CELL); let m = 0; for (let j = b - r; j <= b + r; j++) for (let i = a - r; i <= a + r; i++) if (i >= 0 && i < NX && j >= 0 && j < NY) m = Math.max(m, z[j * NX + i]); return m; };
+});
+/** Pulled taut over a profile: it touches the high points and goes straight across everything between them. */
+const taut = (h) => { const hull = []; h.forEach((z, i) => { while (hull.length > 1) { const [a, za] = hull[hull.length - 2], [b, zb] = hull[hull.length - 1]; if ((zb - za) * (i - a) <= (z - za) * (b - a)) hull.pop(); else break; } hull.push([i, z]); }); let k = 0; return h.map((_, i) => { while (k < hull.length - 2 && hull[k + 1][0] < i) k++; const [a, za] = hull[k], [b, zb] = hull[k + 1]; return za + ((zb - za) * (i - a)) / (b - a); }); };
+/** Creases too fine to model, for the light to break up on. */
+let film; const filmNormals = () => {
+  if (film) return film; const n = 192, h = new Float32Array(n * n), px = new Uint8Array(n * n * 4);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) h[j * n + i] = crumple((i / n) * 5, (j / n) * 5, 31, 5, 18) + 0.4 * crumple((i / n) * 13, (j / n) * 13, 47, 13, 12);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const dx = (h[j * n + ((i + 1) % n)] - h[j * n + ((i + n - 1) % n)]) * 3.3, dy = (h[((j + 1) % n) * n + i] - h[((j + n - 1) % n) * n + i]) * 3.3, l = 127 / Math.hypot(dx, dy, 1), q = (j * n + i) * 4; px[q] = 128 - dx * l; px[q + 1] = 128 - dy * l; px[q + 2] = 128 + l; px[q + 3] = 255; }
+  film = new THREE.DataTexture(px, n, n); film.wrapS = film.wrapT = THREE.RepeatWrapping; film.magFilter = THREE.LinearFilter; film.minFilter = THREE.LinearMipmapLinearFilter; film.generateMipmaps = true; film.anisotropy = 4; film.userData.shared = true; film.needsUpdate = true; return film;
+};
+/** A band of tape from the wall, round the front and back to the wall, where a hand's breadth of each end is pressed down flat. */
+const band = (name, key, y0, slope, l = -0.42, r = 0.42) => cached(`${key}-${name}`, () => {
+  const N = 96, w = 0.048, at = relief(name), P = 9, line = [...Array(P).fill(0.0035), ...taut(Array.from({ length: N + 1 - 2 * P }, (_, k) => { const x = l + ((r - l) * (k + P)) / N; return k === 0 || k === N - 2 * P ? 0.0035 : at(x, y0 + slope * x, 2) + 0.005; })), ...Array(P).fill(0.0035)];
+  return grid(N, 2, (u, v) => { const x = l + (r - l) * u, i = Math.round(u * N), end = Math.min(u, 1 - u) * N; return [x + (end < 0.5 ? 0.012 * (v * 2 - 1) * (u < 0.5 ? 1 : -0.6) : 0), y0 + slope * x + (v - 0.5) * w, line[i] + (end > P ? 0.0012 * Math.sin(u * 47 + v * 3) : 0)]; }, (u, v) => [(u * (r - l)) / 0.51, v]);
+});
+const PAPER = { w: 0.335, h: 0.25, y: 1.045, r: -0.055 };
+/** A sheet of paper lying across the front, bent only the one way, as paper does. */
+const sheetAt = (name) => keep(`sheet-${name}`, () => {
+  const N = 24, { w, h, y } = PAPER, at = relief(name), row = (dy) => taut(Array.from({ length: N + 1 }, (_, i) => { let m = 0; for (let k = -2; k <= 2; k++) m = Math.max(m, at((i / N - 0.5) * w * 1.04, y + dy + k * h * 0.12, 1)); return m; })), top = row(h * 0.25), low = row(-h * 0.25);
+  return (x, yy) => { const u = Math.min(1, Math.max(0, x / (w * 1.04) + 0.5)) * N, i = Math.min(N - 1, Math.floor(u)), f = u - i, v = (yy - y) / h + 0.5; return (low[i] + (low[i + 1] - low[i]) * f) * (1 - v) + (top[i] + (top[i + 1] - top[i]) * f) * v + 0.006; };
+});
+const paper = (name) => cached(`bag-paper-${name}`, () => { const { w, h, y: y0, r } = PAPER, c = Math.cos(r), s = Math.sin(r), on = sheetAt(name); return grid(16, 10, (u, v) => { const p = (u - 0.5) * w, q = (v - 0.5) * h, x = p * c - q * s, y = y0 + p * s + q * c; return [x, y, on(x, y) + Math.max(0, 0.34 - v) ** 2 * (0.08 + 0.3 * Math.max(0, u - 0.5))]; }, (u, v) => [u, v]); });
+const patches = (name) => cached(`bag-patches-${name}`, () => {
+  const on = sheetAt(name), at = relief(name); return welded([[-0.155, 1.168, 0.62], [0.17, 1.15, -0.55]].map(([x0, y0, r]) => { const N = 10, L = 0.09, c = Math.cos(r), s = Math.sin(r), line = taut(Array.from({ length: N + 1 }, (_, i) => { const p = (i / N - 0.5) * L, x = x0 + p * c, y = y0 + p * s; return Math.max(at(x, y, 1) + 0.002, Math.abs(x) < 0.17 && y < 1.172 - x * 0.055 ? on(x, y) + 0.0016 : 0); })); return [grid(N, 1, (u, v) => { const p = (u - 0.5) * L, q = (v - 0.5) * 0.026; return [x0 + p * c - q * s, y0 + p * s + q * c, line[Math.round(u * N)] + 0.001]; }, (u, v) => [u, v])]; }));
 });
 
 const paperSign = () => signTexture('ooo', 384, 288, (c, w, h) => {
@@ -51,21 +129,33 @@ const tape = () => signTexture('tape', 512, 48, (c, w, h) => {
   c.fillStyle = '#ffc400'; c.fillRect(0, 0, w, h); c.fillStyle = '#16181c';
   for (let x = -60; x < w; x += 64) { c.beginPath(); c.moveTo(x, h); c.lineTo(x + 32, h); c.lineTo(x + 64, 0); c.lineTo(x + 32, 0); c.fill(); }
 });
-let bagMat, paperMat, juniorMat, tapeMat;
+let bagMat, paperMat, juniorMat, tapeMat, patchMat;
 
 // Water running down the back of the bowl, hugging an ellipsoid inside each model's hollow.
 const HOLLOW = { classic: [0.965, 0.26, 0.152, 0.325, 0.183], modern: [1.0, 0.3, 0.14, 0.325, 0.206], pod: [1.02, 0.29, 0.158, 0.355, 0.193] };
-export function buildWash(model) {
+/** The sheet itself. The hollow of the modern bowl is more of a box, so there it's pushed outwards until it lies on the walls. */
+const washShape = (model) => cached(model === 'modern' ? 'wash-modern' : 'wash', () => {
+  const g = new THREE.SphereGeometry(1, 30, 26, Math.PI * 1.04, Math.PI * 0.92, 0.12, Math.PI - 0.5); if (model !== 'modern') return g;
+  const [y0, z0, rx, ry, rz] = HOLLOW.modern, p = g.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), l = Math.hypot(x * rx, y * ry, z * rz); let t = 0.3; for (let k = 0; k < 60; k++) { const d = MODELS.modern(x * rx * t, y0 + y * ry * t, z0 + z * rz * t) - 0.003; if (d < 3e-4) break; t += d / l; } p.setXYZ(i, x * t, y * t, z * t); }
+  return g;
+});
+export function buildWash(model, steel = false) {
   const [y, z, rx, ry, rz] = HOLLOW[model];
   const mat = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { k: { value: 1 }, t: { value: 0 }, lit: { value: 1 } },
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { k: { value: 1 }, t: { value: 0 }, lit: { value: 1 }, steel: { value: +steel } },
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `varying vec2 vUv; uniform float k, t, lit; float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5); } float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
-      void main(){ float d = 1. - vUv.y, x = vUv.x + (n(vec2(vUv.x * 9., d * 4. - t * 3.)) - .5) * .05, s = n(vec2(x * 34., d * 3.2 - t * 7.)) * .65 + n(vec2(x * 80., d * 7. - t * 12.)) * .35;
-        float front = smoothstep(0., .12, k * 2.6 - d + n(vec2(vUv.x * 14., 3.)) * .25), tail = 1. - smoothstep(0., .5, k * 2.6 - 1.45 - d), edge = smoothstep(0., .1, vUv.x) * smoothstep(1., .9, vUv.x) * smoothstep(.0, .08, d);
-        float foam = smoothstep(.42, .75, s); gl_FragColor = vec4(mix(vec3(.45, .72, .86), vec3(1.15), foam) * lit, (.22 + .68 * foam) * front * tail * edge); }`,
+    fragmentShader: `varying vec2 vUv; uniform float k, t, lit, steel; float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5); } float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
+      // How thick the water is: a sheet that fans out from the top and draws in again at the drain, three heavier runs of it, and waves rolling down them.
+      float deep(float s, float d){ float runs = 0.; for (int i = 0; i < 3; i++) { float c = float(i), at = (c - 1.) * .56 + .09 * sin(d * 7. - t * 5. + c * 2.4) + .05 * sin(d * 15. - t * 11. + c * 4.); float u = (s - at) / (.13 + .04 * sin(c * 5. + d * 4.)); runs += exp(-u * u); } return .3 * (1. - smoothstep(.7, 1.05, abs(s))) + .6 * runs + .16 * sin(d * 23. - t * 19. + 3. * n(vec2(s * 2.2, d * 3. - t * 3.))) * (.35 + runs) + .22 * n(vec2(s * 5., d * 6. - t * 9.)); }
+      void main(){ float d = 1. - vUv.y, u = vUv.x * 2. - 1., s = u / (mix(.6, 1.04, smoothstep(0., .2, d)) * mix(1., .5, smoothstep(.6, .98, d))), run = k * 2.6, ahead = run - d + .1 * n(vec2(s * 4., 3.)), H = deep(s, d);
+        float on = smoothstep(0., .05, ahead) * (1. - smoothstep(0., .45, run - 1.45 - d)) * (1. - smoothstep(.9, 1.12, abs(s))) * smoothstep(0., .06, d), lip = on * (1. - smoothstep(.02, .16, ahead)); vec2 g = vec2(deep(s + .05, d) - H, deep(s, d + .02) - H) * vec2(3.4, 2.2); vec3 N = normalize(vec3(-g.x, g.y, 1.));
+        float glint = pow(max(0., dot(N, normalize(vec3(-.35, .5, .8)))), 26.), dark = pow(max(0., dot(N, normalize(vec3(.6, -.45, .66)))), 5.);
+        vec2 q = vec2(u * 9., d * 11. - t * 1.6), c = floor(q); float cell = 9.; for (int i = 0; i < 9; i++) { vec2 o = c + vec2(mod(float(i), 3.) - 1., floor(float(i) / 3.) - 1.); cell = min(cell, length(q - o - .5 - .36 * sin(vec2(h(o), h(o + 7.)) * 6.28 + t * 2.))); } // froth, where it gathers
+        float froth = clamp(smoothstep(.72, .9, d + .06 * n(vec2(u * 6., t * 3.))) * smoothstep(.2, .6, run - .7) * (1. - smoothstep(1.5, 2.45, run)) + lip * .8, 0., 1.) * (1. - smoothstep(.75, 1., abs(u))) * (.5 + .5 * (1. - smoothstep(.3, .62, cell)));
+        // Over white china it looks blue. Over steel there's nothing to see but what it does to the light
+        vec3 col = mix(mix(vec3(.3, .62, .78), vec3(.4, .52, .54), steel), mix(vec3(.12, .36, .52), vec3(.06, .1, .11), steel), dark * .7); col = mix(col, vec3(1.35), clamp(glint * 1.1 + froth, 0., 1.)); float a = on * clamp(mix(.14 + .4 * H, .05 + .22 * H + .2 * dark, steel) + .85 * glint, 0., .92); gl_FragColor = vec4(col * lit, max(a, froth * .88)); }`,
   });
-  const m = new THREE.Mesh(cached('wash', () => new THREE.SphereGeometry(1, 30, 26, Math.PI * 1.04, Math.PI * 0.92, 0.12, Math.PI - 0.5)), mat); m.position.set(0, y, z); m.scale.set(rx, ry, rz); m.visible = false; return m;
+  const m = new THREE.Mesh(washShape(model), mat); m.position.set(0, y, z); m.scale.set(rx, ry, rz); m.visible = false; return m;
 }
 
 /** Builds one fitted urinal. `m` is the venue's material set. */
@@ -78,39 +168,26 @@ export function buildUrinal(m, slot) {
   body.add(shell);
 
   // drain and the little blue cake
-  cyl(body, m.chrome, 0.042, 0.042, 0.012, 0, 0.664, 0.24, { cast: false });
-  const cake = cyl(body, m.cake, 0.034, 0.036, 0.022, 0.012, 0.678, 0.25, { cast: false, seg: 20 });
-  cake.rotation.z = 0.16;
+  fit(body, cached('waste', () => turned([[0, 0], [0.043, 0], [0.043, 0.006, 0.003], [0.024, 0.011, 0.01], [0, 0.011]], { around: 24 })), m.chrome, 0, 0.659, 0.24, { cast: false });
+  fit(body, cached('cake', () => turned([[0, 0], [0.036, 0, 0.004], [0.034, 0.024, 0.009], [0, 0.024]], { around: 24 })), m.cake, 0.014, 0.668, 0.252, { cast: false }).rotation.z = 0.16;
 
   if (m.flush === 'valve') {
-    cyl(body, m.chrome, 0.02, 0.02, 0.2, 0, 1.47, 0.085);
-    cyl(body, m.chrome, 0.034, 0.034, 0.03, 0, 1.395, 0.085);
-    const valve = cyl(body, m.chrome, 0.037, 0.037, 0.11, 0, 1.585, 0.085);
-    ball(body, m.chrome, 0.037, 0, 1.642, 0.085);
-    const lever = cyl(body, m.chrome, 0.009, 0.013, 0.12, 0.07, 1.6, 0.1);
-    lever.rotation.z = -1.35;
-    g.userData.lever = lever;
-    const back = cyl(body, m.chrome, 0.018, 0.018, 0.1, 0, 1.585, 0.04);
-    back.rotation.x = Math.PI / 2;
-    valve.castShadow = true;
+    fit(body, valve(), m.chrome); g.userData.lever = fit(body, lever(), m.chrome, 0.044, 1.578, 0.085); g.userData.lever.rotation.z = -1.35;
   } else if (m.flush === 'sensor') {
-    box(body, m.chrome, 0.15, 0.11, 0.014, 0, 1.53, 0.009, { r: 0.006 });
-    box(body, m.black, 0.07, 0.034, 0.006, 0, 1.53, 0.018, { r: 0.003, cast: false });
-    ball(body, m.led, 0.006, 0.018, 1.53, 0.022, { cast: false });
+    const y = m.halo ? 1.605 : 1.53; fit(body, plate(0.15, 0.11, 0.012, 0.005), m.doorMetal ?? m.chrome, 0, y, 0.006); // clear of the ring of light, if it has one
+    box(body, m.black, 0.07, 0.034, 0.005, 0, y + 0.006, 0.0125, { r: 0.0024, cast: false });
+    ball(body, m.led, 0.005, 0.02, y + 0.006, 0.0155, { cast: false });
   }
+  if (m.model === 'classic') fit(body, trap(), m.chrome);
   if (m.halo) {
     const ring = new THREE.Mesh(cached('halo', () => new THREE.TorusGeometry(0.3, 0.011, 8, 56)), m.halo);
     ring.scale.y = 1.92; ring.position.set(0, 0.95, 0.02);
     body.add(ring);
+    if (m.haloSpill) { const wash = plane(body, m.haloSpill, 1, 1.92, 0, 0.95, 0.007); wash.castShadow = wash.receiveShadow = false; }
   }
-  if (m.rim) {
-    const rim = new THREE.Mesh(cached('goldrim', () => new THREE.TorusGeometry(0.168, 0.0085, 10, 56)), m.rim);
-    rim.scale.y = 2.0; rim.position.set(0, 0.995, 0.197); rim.rotation.x = 0.07;
-    rim.castShadow = true;
-    body.add(rim);
-  }
+  if (m.rim) fit(body, gilding(m.model), m.rim);
 
-  if (!slot.broken) { g.userData.wash = buildWash(m.model); body.add(g.userData.wash); }
+  if (!slot.broken) { g.userData.wash = buildWash(m.model, m.porcelain.metalness > 0.5); body.add(g.userData.wash); }
   if (slot.junior) {
     body.scale.setScalar(0.66);
     body.position.y = -0.12;
@@ -119,36 +196,14 @@ export function buildUrinal(m, slot) {
     plane(g, juniorMat, 0.3, 0.3, 0, 1.36, 0.014);
   }
   if (slot.broken) {
-    bagMat ??= new THREE.MeshPhysicalMaterial({ color: 0x15171a, roughness: 0.32, clearcoat: 0.6, clearcoatRoughness: 0.35 });
-    paperMat ??= plateMaterial(paperSign(), { rough: 0.9 });
-    tapeMat ??= new THREE.MeshStandardMaterial({ map: tape(), roughness: 0.5 });
-    for (const x of [bagMat, paperMat, tapeMat]) x.userData.shared = true;
-    const b = new THREE.Mesh(bag(), bagMat);
-    b.castShadow = b.receiveShadow = true;
-    g.add(b);
-    const sign = plane(g, paperMat, 0.36, 0.27, 0.005, 1.04, 0.385);
-    sign.rotation.set(-0.06, 0, -0.06);
-    sign.castShadow = true;
-    for (const [y, r] of [[1.28, 0.2], [0.76, -0.14]]) {
-      const t = box(g, tapeMat, 0.6, 0.055, 0.004, 0, y, y > 1 ? 0.362 : 0.425, { r: 0.001 });
-      t.rotation.z = r;
-    }
+    bagMat ??= new THREE.MeshPhysicalMaterial({ color: 0x0b0c0e, roughness: 0.36, clearcoat: 1, clearcoatRoughness: 0.2, normalMap: filmNormals(), normalScale: new THREE.Vector2(0.34, 0.34), clearcoatNormalMap: filmNormals(), clearcoatNormalScale: new THREE.Vector2(0.24, 0.24), side: THREE.DoubleSide, envMapIntensity: 1.5 });
+    paperMat ??= new THREE.MeshStandardMaterial({ map: paperSign(), roughness: 0.92, side: THREE.DoubleSide });
+    tapeMat ??= new THREE.MeshPhysicalMaterial({ map: tape(), roughness: 0.4, clearcoat: 0.5, clearcoatRoughness: 0.3, side: THREE.DoubleSide }); tapeMat.map.wrapS = THREE.RepeatWrapping;
+    patchMat ??= new THREE.MeshStandardMaterial({ color: 0x3f7fc4, roughness: 0.6, side: THREE.DoubleSide });
+    for (const x of [bagMat, paperMat, tapeMat, patchMat]) x.userData.shared = true; const gloss = m.bagShine ?? 1; bagMat.envMapIntensity = 1.5 * gloss; bagMat.clearcoat = gloss; bagMat.specularIntensity = 0.4 + 0.6 * gloss; // neon on it at full strength makes it foil
+    fit(g, bag(m.model), bagMat); fit(g, cached('bag-knot', () => turned([[0.03, 1.436], [0.047, 1.438, 0.006], [0.047, 1.466, 0.006], [0.03, 1.468]], { around: 24 })), tapeMat, 0, 0, 0.085, { cast: false });
+    fit(g, band(m.model, 'bag-tape-a', 1.262, 0.26), tapeMat, 0, 0, 0, { cast: false }); fit(g, band(m.model, 'bag-tape-b', 0.755, -0.17), tapeMat, 0, 0, 0, { cast: false });
+    fit(g, paper(m.model), paperMat); fit(g, patches(m.model), patchMat, 0, 0, 0, { cast: false });
   }
   return g;
-}
-
-const DIV = { out: 0.64, top: 1.66, low: 0.26, bend: 0.17, rail: 0.04 };
-const panelGeometry = () => cached('divider-panel', () => {
-  const { out, top, low, bend } = DIV, q = new THREE.Shape(); q.moveTo(0, low); q.lineTo(out, low); q.lineTo(out, top - bend); q.absarc(out - bend, top - bend, bend, 0, Math.PI / 2); q.lineTo(0, top); q.closePath();
-  const g = new THREE.ExtrudeGeometry(q, { depth: 0.036, bevelEnabled: false, curveSegments: 16 }); g.translate(0, 0, -0.018); g.rotateY(-Math.PI / 2); return g;
-});
-const railGeometry = () => cached('divider-rail', () => {
-  const { out, top, bend, rail } = DIV, P = new THREE.CurvePath(), v = (y, z) => new THREE.Vector3(0, y, z), k = bend * 0.5523;
-  P.add(new THREE.LineCurve3(v(top, 0), v(top, out - bend))); P.add(new THREE.CubicBezierCurve3(v(top, out - bend), v(top, out - bend + k), v(top - bend + k, out), v(top - bend, out))); P.add(new THREE.LineCurve3(v(top - bend, out), v(0, out)));
-  return new THREE.TubeGeometry(P, 72, rail, 14);
-});
-/** A partition from floor to head height. The camera sees these edge-on, so the framed edge is what has to read. */
-export function buildDivider(panel, rail, { solid = true } = {}) {
-  const g = new THREE.Group(); for (const [geo, mat] of [[panelGeometry(), panel], [railGeometry(), rail]]) { const m = new THREE.Mesh(geo, mat); m.castShadow = solid; m.receiveShadow = solid; g.add(m); }
-  cyl(g, rail, 0.07, 0.078, 0.022, 0, 0.011, DIV.out, { cast: false }); const f = cyl(g, rail, 0.066, 0.066, 0.02, 0, DIV.top, 0.01, { cast: false }); f.rotation.x = Math.PI / 2; return g;
 }

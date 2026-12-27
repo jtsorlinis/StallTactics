@@ -22,7 +22,7 @@ export class Scope {
     for (let i = 0; i < jobs.length; i++) jobs[i].t += dt;
     const done = [];
     this.jobs = jobs.filter((j) => {
-      const k = j.dur <= 0 ? 1 : Math.min(1, j.t / j.dur);
+      const k = j.until ? +(dt > 0 && j.until()) : j.dur <= 0 ? 1 : Math.min(1, j.t / j.dur);
       if (j.t < 0) return true;
       j.fn?.(j.ease(k), k);
       if (k < 1) return true;
@@ -36,5 +36,7 @@ export class Scope {
   }
   wait(dur) { return this.tween(dur, null, ease.linear); }
   after(dur, fn) { this.wait(dur).then(fn); }
+  /** Asks `done` at every frame, and waits until it says so. */
+  until(done) { return new Promise((resolve) => this.jobs.push({ t: 0, until: done, ease: ease.linear, resolve })); }
   cancel() { this.jobs = []; }
 }

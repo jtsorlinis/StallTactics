@@ -1,5 +1,5 @@
 // All 2D interface: HUD, signs, menus and the awkwardness read-out.
-import { ICON, RULES, diagram } from './icons.js';
+import { HUSH, ICON, RULES, diagram } from './icons.js';
 import { LEVELS } from '../game/levels.js';
 import { VENUES } from '../world/venues.js';
 import { clamp, ease, lerp } from '../core/tween.js';
@@ -26,8 +26,8 @@ export const full = {
 };
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 const stars = (n) => `<span class="s" role="img" aria-label="${n} of 3 stars">${[0, 1, 2].map((i) => ICON.star.replace('<svg', `<svg class="${i < n ? 'got' : ''}"`)).join('')}</span>`;
-const starOn = (name) => (name === 'airport' ? VENUES[name].sign.fg : '#ffc400'); // yellow stars vanish on a yellow sign
-const vars = (name) => { const s = VENUES[name].sign; return `--sign-bg:${s.bg};--sign-fg:${s.fg};--star:${starOn(name)}`; };
+const starOn = (name) => (name === 'airport' ? ['#fff', VENUES[name].sign.fg] : ['#ffc400', 'transparent']); // yellow stars vanish on a yellow sign: there they're white, with an edge
+const vars = (name) => { const s = VENUES[name].sign, [star, edge] = starOn(name); return `--sign-bg:${s.bg};--sign-fg:${s.fg};--star:${star};--star-edge:${edge}`; };
 
 export class UI {
   constructor(root, audio) {
@@ -46,7 +46,7 @@ export class UI {
     root.addEventListener('pointerover', (e) => { const b = e.target.closest?.('button:not(:disabled)'); if (b && b !== this.over) audio.fx('hover'); this.over = b; });
   }
 
-  theme(name) { const s = VENUES[name].sign, r = document.documentElement.style; r.setProperty('--sign-bg', s.bg); r.setProperty('--sign-fg', s.fg); r.setProperty('--accent', VENUES[name].accent); r.setProperty('--star', starOn(name)); }
+  theme(name) { const s = VENUES[name].sign, r = document.documentElement.style; r.setProperty('--sign-bg', s.bg); r.setProperty('--sign-fg', s.fg); r.setProperty('--accent', VENUES[name].accent); const [star, edge] = starOn(name); r.setProperty('--star', star); r.setProperty('--star-edge', edge); }
   /** `long` is a row that an upright phone can only show small. */
   choosing(on, long = false) { this.hud.classList.toggle('choosing', on); this.hud.classList.toggle('long', long); }
   showHud(on) { this.hud.classList.toggle('on', on); if (!on) this.choosing(false); this.reach(); }
@@ -70,8 +70,7 @@ export class UI {
   setScore(v, bump = true) { this.score = v; if (bump) this.bump(); else this.shown = v - 1e-6; }
   bump() { const b = this.q('.score b'); b.classList.remove('bump'); void b.offsetWidth; b.classList.add('bump'); }
   streak(n, mult) { const s = this.q('.score em'), on = n >= 2; s.classList.toggle('off', !on); if (on) { s.innerHTML = `×${mult}<small>${n} in a row</small>`; s.classList.remove('bump'); void s.offsetWidth; s.classList.add('bump'); } }
-  inPlay(keys) { this.q('.inplay').innerHTML = keys.map((k, i) => `<i data-k="${k}" data-tip="${RULES[k].title}" style="--i:${i}">${ICON[k]}</i>`).join(''); }
-  broke(keys) { for (const k of keys) this.q(`.inplay [data-k="${k}"]`)?.classList.add('broke'); }
+  inPlay(keys) { this.q('.inplay').style.setProperty('--n', keys.length); this.q('.inplay').innerHTML = keys.map((k, i) => `<i data-k="${k}" data-tip="${RULES[k].title}" style="--i:${i}">${ICON[k]}</i>`).join(''); }
   muted(m) { const b = this.q('[data-a=mute]'); b.innerHTML = m ? ICON.mute : ICON.sound; b.setAttribute('aria-label', m ? 'Unmute sound' : 'Mute sound'); }
   bladder(k, secs) { this.fill = k; this.secs = secs; this.q('.gauge').classList.toggle('hot', k > 0.78 && k < 1); }
 
@@ -82,21 +81,25 @@ export class UI {
 
   /** The bladder: a tank filling behind a drop who feels exactly how you do. */
   drawGauge(time) {
-    const c = this.cx, cv = this.cv, d = Math.min(2, devicePixelRatio), w = cv.clientWidth, h = cv.clientHeight; if (!w || !this.hud.classList.contains('choosing') && !this.gaugeDirty) return;
+    const c = this.cx, cv = this.cv, s = cv.clientHeight / 80, d = Math.min(2, devicePixelRatio) * s, w = cv.clientWidth / s, h = 80; if (!w || !this.hud.classList.contains('choosing') && !this.gaugeDirty) return;
     this.gaugeDirty = this.hud.classList.contains('choosing');
     if (cv.width !== Math.round(w * d)) { cv.width = Math.round(w * d); cv.height = Math.round(h * d); }
     c.setTransform(d, 0, 0, d, 0, 0); c.clearRect(0, 0, w, h);
     const k = this.fill, mix = (a, b, t) => a.map((x, i) => Math.round(lerp(x, b[i], clamp(t)))), Y = [255, 208, 46], O = [255, 150, 28], R = [255, 72, 48], rgb = (k < 0.6 ? mix(Y, O, (k - 0.35) / 0.25) : mix(O, R, (k - 0.6) / 0.22)), hue = `rgb(${rgb})`;
     const rr = (x, y, ww, hh, r) => { c.beginPath(); c.roundRect(x, y, ww, hh, r); }, m = h / 2 + 3;
-    const x0 = 34, y0 = m - 19, gw = w - x0 - 3, gh = 38;
+    const x0 = 38, y0 = m - 19, gw = w - x0 - 3, gh = 38;
     rr(x0 - 6, y0 - 6, gw + 9, gh + 12, 25); c.fillStyle = '#0d1420'; c.fill(); rr(x0 - 2.5, y0 - 2.5, gw + 2, gh + 5, 21); c.strokeStyle = '#fff'; c.lineWidth = 2.5; c.stroke();
     const tx = x0 + 3, tw = gw - 9, ty = y0 + 3, th = gh - 6; rr(tx, ty, tw, th, 16); c.fillStyle = '#26314a'; c.fill(); c.save(); c.clip();
     const start = tx + 22, edge = start + (tw - 22) * k, amp = 1.5 + k * 3.5; c.fillStyle = hue; c.beginPath(); c.moveTo(tx - 4, ty - 2); for (let y = -2; y <= th + 2; y += 2) c.lineTo(edge + Math.sin(y * 0.22 + time * 6) * amp + Math.sin(y * 0.11 - time * 4) * amp * 0.6, ty + y); c.lineTo(tx - 4, ty + th + 2); c.fill();
     c.fillStyle = 'rgba(255,255,255,.4)'; for (let i = 0; i < 12; i++) { const span = Math.max(1, edge - tx), bx = tx + ((i * 53 + time * (9 + i * 2 + k * 30)) % span), by = ty + th * (0.2 + ((i * 37) % 60) / 100) + Math.sin(time * 3 + i) * 2; if (bx < edge - 6) { c.beginPath(); c.arc(bx, by, 1.4 + (i % 3) * 0.9, 0, 7); c.fill(); } }
     c.fillStyle = 'rgba(255,255,255,.25)'; rr(tx + 10, ty + 4, Math.max(0, edge - tx - 18), 5, 2.5); c.fill(); c.strokeStyle = 'rgba(255,255,255,.16)'; c.lineWidth = 2; for (let i = 1; i < 10; i++) { const x = start + ((tw - 22) * i) / 10; c.beginPath(); c.moveTo(x, ty + th); c.lineTo(x, ty + th - (i === 5 ? 11 : 7)); c.stroke(); } c.restore();
-    c.font = '900 21px "Overpass Variable", sans-serif'; c.textAlign = 'right'; c.textBaseline = 'middle'; c.lineJoin = 'round'; c.lineWidth = 5; c.strokeStyle = 'rgba(13,20,32,.8)'; const txt = this.secs == null ? '' : Math.max(0, this.secs).toFixed(1); c.strokeText(txt, w - 20, m + 2.5); c.fillStyle = '#fff'; c.fillText(txt, w - 20, m + 2.5);
+    // Each figure has a place of its own, so that none of them jumps about as they count down, and the point is big enough to see at a glance.
+    if (this.secs != null) {
+      const txt = Math.max(0, this.secs).toFixed(1), at = (i) => w - 28 - (i ? 11 : 0) - i * 14; c.font = '900 23px "Overpass Variable", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round'; c.lineWidth = 6; c.strokeStyle = 'rgba(13,20,32,.85)'; c.fillStyle = '#fff';
+      const point = () => { c.beginPath(); c.arc(w - 40.5, m + 7.4, 2.9, 0, 7); }, figures = (how) => [...txt.replace('.', '')].reverse().forEach((n, i) => c[how](n, at(i), m + 2.5)); figures('strokeText'); point(); c.stroke(); figures('fillText'); point(); c.fill();
+    }
     // the drop
-    const p = k > 0.5 ? Math.sin(time * (7 + k * 12)) : Math.sin(time * 2.2), sq = p * (0.025 + k * 0.05), jx = k > 0.78 ? Math.sin(time * 47) * 1.6 : 0; c.save(); c.translate(31 + jx, h - 5); c.scale(0.98 * (1 + sq), 0.98 * (1 - sq)); c.rotate(Math.sin(time * (2 + k * 8)) * (0.03 + k * 0.07));
+    const p = k > 0.5 ? Math.sin(time * (7 + k * 12)) : Math.sin(time * 2.2), sq = p * (0.025 + k * 0.05), jx = k > 0.78 ? Math.sin(time * 47) * 1.6 : 0; c.save(); c.translate(35 + jx, h - 8.5); c.scale(0.93 * (1 + sq), 0.93 * (1 - sq)); c.rotate(Math.sin(time * (2 + k * 8)) * (0.03 + k * 0.07));
     const drop = (g) => { c.beginPath(); c.moveTo(1, -63 - g); c.bezierCurveTo(13, -46, 27 + g, -36, 27 + g, -21); c.bezierCurveTo(27 + g, -5 + g, 14, 2 + g, 0, 2 + g); c.bezierCurveTo(-14, 2 + g, -27 - g, -5 + g, -27 - g, -21); c.bezierCurveTo(-27 - g, -36, -12, -46, 1, -63 - g); c.closePath(); };
     drop(5.5); c.fillStyle = '#0d1420'; c.fill(); drop(2.5); c.fillStyle = '#fff'; c.fill(); drop(0); c.fillStyle = hue; c.fill(); c.save(); c.clip(); c.fillStyle = 'rgba(255,255,255,.4)'; c.beginPath(); c.ellipse(-13, -32, 4, 10, 0.5, 0, 7); c.fill(); c.fillStyle = 'rgba(160,40,0,.16)'; c.beginPath(); c.ellipse(3, 6, 34, 14, 0, 0, 7); c.fill(); c.restore();
     const worry = clamp((k - 0.3) / 0.5), blink = time % 3.1 < 0.11 ? 0.1 : 1, ink = '#14100a'; c.fillStyle = c.strokeStyle = ink; c.lineCap = 'round'; c.lineWidth = 2.6;
@@ -114,21 +117,22 @@ export class UI {
       const pct = s.pct, c = heatColor(pct, s.i === best), i = Math.abs(s.i - (you < 0 ? best : you));
       const n = el(`<div class="awk ${s.i === best ? 'best' : ''} ${s.i === you ? 'you' : ''} ${tight ? 'tight' : ''}" style="--c:${c};--t:${s.i !== best && pct < 55 ? '#14171c' : '#fff'};--i:${i}"><div>${s.i === best ? ICON.tick : ''}<b aria-label="${pct}%">0%</b></div></div>`);
       this.labels.append(n); const b = n.querySelector('b'), t0 = performance.now() + i * 45; let shown = -1;
-      return { n, you: s.i === you, at: () => project(s.i), count: (now) => { const v = Math.round(pct * (still.matches ? 1 : ease.out(clamp((now - t0) / 520)))); if (v !== shown) { shown = v; b.textContent = `${v}%`; } } };
+      return { n, at: () => project(s.i), count: (now) => { const v = Math.round(pct * (still.matches ? 1 : ease.out(clamp((now - t0) / 520)))); if (v !== shown) { shown = v; b.textContent = `${v}%`; } } };
     });
     this.labels.prepend(el('<div class="legend">Awkwardness<i></i></div>')); // first, so a pin is never hidden behind it
-    const l = this.labels.firstElementChild, low = l.offsetTop < innerHeight / 2; this.key = { x: low ? innerWidth / 2 : -1e4, w: l.offsetWidth / 2 + 6, y: l.offsetTop + l.offsetHeight + 6 };
+    const l = this.labels.firstElementChild; this.above = [{ x: innerWidth / 2, w: l.offsetWidth / 2 + 6, y: l.offsetTop + l.offsetHeight + 6 }, ...[...this.hud.querySelectorAll('.place, .lives, .score, .tools')].filter((n) => getComputedStyle(n).opacity > 0.1).map((n) => { const r = n.getBoundingClientRect(); return { x: r.x + r.width / 2, w: r.width / 2 + 4, y: r.bottom + 6 }; })].filter((k) => k.y < innerHeight / 2); // whatever is along the top
     this.track();
   }
-  track() { const now = performance.now(); const k = this.key; this.marks?.forEach((m) => { const p = m.at(); if (Math.abs(p.x - k.x) < k.w + m.n.offsetWidth / 2) p.y = Math.max(p.y, k.y + m.n.offsetHeight + (m.you ? 30 : 0)); // clear of the key
+  track() { const now = performance.now(); this.marks?.forEach((m) => { const p = m.at(), w = m.n.offsetWidth / 2, h = m.n.offsetHeight; for (const k of this.above) if (Math.abs(p.x - k.x) < k.w + w) p.y = Math.max(p.y, k.y + h); // clear of the key, the score and the buttons
       m.n.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) translateY(-100%)`; m.count(now); }); }
-  clearLabels() { this.labels.textContent = ''; this.marks = null; this.hud.classList.remove('pins'); }
+  clearLabels(fade = false) { this.marks = null; this.hud.classList.remove('pins'); if (!fade) { this.labels.textContent = ''; return; } const old = this.labels; this.labels = el('<div class="labels"></div>'); old.after(this.labels); this.drop(old, 160); }
 
-  verdict({ kind, head, text, gain, parts, button }, onNext) {
+  /** What came of it: a stamp, and beside it what was wrong or how it scored. `broke` lists the rules he broke. */
+  verdict({ kind, head, text, gain, parts, broke = [], button }, onNext) {
     this.hideVerdict(); this.hud.classList.add('reading');
     const c = { perfect: ['#18a957', '#fff'], fine: ['#ffc400', '#14171c'], bad: ['#e5352b', '#fff'] }[kind];
     const sum = gain ? `<div class="tally">${(parts ?? []).map(([k, v], i) => `<span style="--i:${i}">${k}<b>${v}</b></span>`).join('')}<strong style="--i:${parts?.length ?? 0}">+${fmt(gain)}</strong></div>` : '';
-    this.v = el(`<div class="verdict ${kind}" role="status" style="--c:${c[0]};--t:${c[1]}"><div class="head"><svg class="rays" viewBox="-100 -100 200 200" aria-hidden="true">${Array.from({ length: 14 }, (_, i) => `<path d="M0 0L${(Math.cos((i / 14) * 6.283 - 0.11) * 100).toFixed(1)} ${(Math.sin((i / 14) * 6.283 - 0.11) * 100).toFixed(1)}L${(Math.cos((i / 14) * 6.283 + 0.11) * 100).toFixed(1)} ${(Math.sin((i / 14) * 6.283 + 0.11) * 100).toFixed(1)}z"/>`).join('')}</svg><h2>${head}</h2></div><p>${text}</p>${sum}${button ? `<button class="btn alt">${button}<kbd>Space</kbd></button>` : ''}</div>`);
+    this.v = el(`<div class="verdict ${kind}" role="status" style="--c:${c[0]};--t:${c[1]}"><div class="head"><h2>${head}</h2></div><div class="say">${broke.length ? `<div class="why">${broke.map((k, i) => `<i style="--i:${i}" role="img" aria-label="${RULES[k].title}">${ICON[k]}</i>`).join('')}</div>` : ''}<div><p>${text}</p>${sum}</div></div>${button ? `<button class="btn alt">${button}<kbd>Space</kbd></button>` : ''}</div>`);
     this.v.querySelector('button')?.addEventListener('click', onNext); this.root.append(this.v);
     if (gain) this.fly(gain);
   }
@@ -174,7 +178,7 @@ export class UI {
   }
 
   handbook(known, onClose) {
-    const n = this.sign('The handbook', `<ul>${Object.entries(RULES).map(([k, r]) => known.has(k) ? `<li>${diagram(r.row, { door: r.door })}<b>${r.title}</b><p>${r.text}</p></li>` : `<li class="locked">${ICON.lock}<span>You’ll learn this one at ${r.where}</span></li>`).join('')}</ul>`, 'book', '<button class="btn alt small">Close</button>');
+    const n = this.sign('The handbook', `<ul>${Object.entries(RULES).map(([k, r]) => known.has(k) ? `<li>${diagram(r.row, { door: r.door })}<b>${r.title}</b><p>${r.text}</p></li>` : `<li class="locked">${ICON.lock}<span>You’ll learn this one at ${r.where}</span></li>`).join('')}<li class="hush">${HUSH}<b>And no talking</b><p>Nobody keeps score of it. Everybody knows.</p></li></ul>`, 'book', '<button class="btn alt small">Close</button>');
     const c = () => { this.audio.fx('click'); this.close(); onClose(); }; this.open(n, { onKey: c }); n.querySelector('button').onclick = c;
   }
 
@@ -258,6 +262,8 @@ export class UI {
     this.t.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; this.audio.unlock(); this.audio.fx('click'); on[b.dataset.a]?.(b); });
     this.root.append(this.t);
   }
+  /** Where his head is on the title, and how big. Only written when it has moved enough to matter, since the whole shade is painted again. */
+  halo(x, y, r) { const t = this.t, h = this.haloAt; if (!t || (h?.t === t && Math.max(Math.abs(h.x - x), Math.abs(h.y - y), Math.abs(h.r - r)) < r * 0.12)) return; this.haloAt = { t, x, y, r }; for (const [k, v] of [['--hx', x], ['--hy', y], ['--hr', r]]) t.style.setProperty(k, `${v.toFixed(1)}px`); }
   /** Presses the title's big button. */
   play() { this.t?.querySelector('[data-a=play]').click(); }
   hideTitle(now) { const t = this.t; this.t = null; if (t) { if (now) t.remove(); else this.drop(t, 350); } }

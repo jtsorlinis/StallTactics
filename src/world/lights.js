@@ -13,8 +13,39 @@ THREE.ShaderChunk.normal_fragment_begin = THREE.ShaderChunk.normal_fragment_begi
   { vec3 toEye = normalize( vViewPosition ); float facing = dot( normal, toEye ); if ( facing < 0.06 ) normal = normalize( normal + toEye * ( 0.06 - facing ) ); }
 #endif
 vec3 nonPerturbedNormal = normal;`);
+// A pixel is shaded once, from its middle, even where a shape only touches its corner. On an edge thinner than a pixel the way it faces is then read off somewhere past the end of it, and the
+// bead along a gilt moulding breaks up into bright dots. This has it read inside the part that's covered.
+for (const chunk of ['normal_pars_vertex', 'normal_pars_fragment']) THREE.ShaderChunk[chunk] = THREE.ShaderChunk[chunk].replace('varying vec3 vNormal;', 'centroid varying vec3 vNormal;');
+// Brushed metal draws its highlights out along two directions read off the texture coordinates. Where those are squashed, as on the thin edge of a plate, one direction comes out next to nothing
+// long and the highlight blows up into a lone green pixel. So for a material defined as SQUARED they're made square to each other and of full length, whatever the coordinates are like.
+THREE.ShaderChunk.lights_physical_fragment = THREE.ShaderChunk.lights_physical_fragment.replace('material.anisotropyB = tbn[ 1 ] * anisotropyV.x - tbn[ 0 ] * anisotropyV.y;', `$&
+  #ifdef SQUARED
+  {
+    vec3 t = material.anisotropyT - normal * dot( material.anisotropyT, normal ); float l = dot( t, t );
+    material.anisotropyT = l > 1e-8 ? t * inversesqrt( l ) : normalize( cross( normal, abs( normal.y ) < 0.9 ? vec3( 0.0, 1.0, 0.0 ) : vec3( 1.0, 0.0, 0.0 ) ) ); material.anisotropyB = cross( normal, material.anisotropyT );
+  }
+  #endif`);
+// A pixel on the rim of a thin triangle is shaded from a point just past its edge, where a painted colour can come out below nought. That made black specks that came and went.
+THREE.ShaderChunk.color_fragment = THREE.ShaderChunk.color_fragment.replace(/\bvColor\b/g, 'clamp( vColor, 0.0, 2.0 )');
+// Whatever is matt only ever gets as bright as a sheet of paper under a lamp: from some point on it gains less and less, and stays below where the glare begins. A white cap's peak used to glow.
+THREE.ShaderChunk.transmission_fragment = `
+  { float peak = max( totalDiffuse.r, max( totalDiffuse.g, totalDiffuse.b ) ); if ( peak > 1.4 ) totalDiffuse *= ( 1.95 - 0.55 * exp( ( 1.4 - peak ) / 0.55 ) ) / peak; }
+` + THREE.ShaderChunk.transmission_fragment;
+// And no glint is brighter than it needs to be to look white, or one the size of a pixel flares and dies as things move. A material with a GLINT of its own stops there, still in its own colour:
+// along an edge thinner than a pixel, white-hot metal is a row of dots, as even a quarter of a pixel of it is blinding.
+THREE.ShaderChunk.opaque_fragment = `
+#ifdef GLINT
+  outgoingLight *= min( 1.0, GLINT / max( 0.001, max( outgoingLight.r, max( outgoingLight.g, outgoingLight.b ) ) ) );
+#endif
+  outgoingLight = clamp( outgoingLight, 0.0, 7.0 );
+` + THREE.ShaderChunk.opaque_fragment;
+// What shines by itself takes no contact shading, which goes by the picture's alpha. Nothing solid is drawn unlit but lamps, lit signs and the view through the door.
+THREE.ShaderLib.basic.fragmentShader = THREE.ShaderLib.basic.fragmentShader.replace('#include <opaque_fragment>', '#include <opaque_fragment>\n#ifdef OPAQUE\n\tgl_FragColor.a = 0.0;\n#endif');
+// Seen edge on, glaze is a mirror and hides the china under it. What it mirrors there is mostly the rest of the same bowl, but this one only knows the room, and in a dark room the lip was drawn round in
+// black dashes. So it never hides more than a sixth.
+const coat = THREE.ShaderLib.physical; { const was = coat.fragmentShader; coat.fragmentShader = was.replace('saturate( dot( geometryClearcoatNormal, geometryViewDir ) )', 'max( 0.35, dot( geometryClearcoatNormal, geometryViewDir ) )'); if (coat.fragmentShader === was) console.warn('The glaze was not replaced'); }
 THREE.ShaderChunk.lights_pars_begin += `
-  uniform vec4 uDown, uDownN; // first x, spacing, height, depth / count, focus, range
+  uniform vec4 uDown, uDownN; // first x, spacing, height, depth / count, focus, range, how hard an edge the beam has
   uniform vec3 uDownC;`;
 THREE.ShaderChunk.lights_fragment_begin += `
 #if defined( STANDARD ) && defined( RE_Direct )
@@ -23,7 +54,7 @@ THREE.ShaderChunk.lights_fragment_begin += `
     for ( int i = -1; i <= 1; i ++ ) {
       float n = near + float( i ); if ( n < -0.5 || n > uDownN.x - 0.5 ) continue;
       vec3 toL = vec3( uDown.x + n * uDown.y, uDown.z, uDown.w ) - wP; float d2 = dot( toL, toL ); vec3 L = toL / sqrt( d2 );
-      float cone = pow( max( L.y, 0.0 ), uDownN.y ) / max(d2, 3.2) * ( 1.0 - smoothstep( uDownN.z * 0.5, uDownN.z, d2 ) );
+      float cone = pow( max( L.y, 0.0 ), uDownN.y ) / max(d2, 3.2) * ( 1.0 - smoothstep( uDownN.z * 0.5, uDownN.z, d2 ) ) * mix( 1.0, smoothstep( 0.62, 0.78, L.y ), uDownN.w );
       if ( cone < 0.004 ) continue;
       IncidentLight down; down.visible = true; down.color = uDownC * cone; down.direction = normalize( ( viewMatrix * vec4( L, 0.0 ) ).xyz );
       RE_Direct( down, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
@@ -31,6 +62,22 @@ THREE.ShaderChunk.lights_fragment_begin += `
   }
 #endif
 `;
+
+// The stock shadow filter takes five samples spun round by a random angle, which leaves a weave of dots on anything smooth. Here eight samples that never move say
+// whether a point is wholly in the light or wholly out of it: five round the outside, and three nearer the middle for a shadow thin enough to pass between them, like that
+// of a cuff on the arm below it. Only where they disagree, along the edge of a shadow, is it looked at properly: all of the ten by ten squares of the map around it, four
+// to a sample, and each weighed by how near it is. Any fewer show as streaks wherever a shadow falls along a surface rather than on it, as in the hollow of a bowl.
+const TAPS = Array.from({ length: 8 }, (_, i) => { const r = i < 5 ? 1.1 : 0.42, a = i < 5 ? 0.2 + i * 1.2566371 : 0.85 + i * 2.0943951; return [Math.cos(a) * r, Math.sin(a) * r]; }), K = [0, 1, 2, 3, 4], stock = THREE.ShaderChunk.shadowmap_pars_fragment;
+THREE.ShaderChunk.shadowmap_pars_fragment = stock.replace(/float phi = interleavedGradientNoise[\s\S]*?\* 0\.2;/, `
+  shadow = ( ${TAPS.map(([x, y]) => `textureLod( shadowMap, vec3( shadowCoord.xy + vec2( ${x.toFixed(4)}, ${y.toFixed(4)} ) * radius, shadowCoord.z ), 0.0 )`).join(' + ')} ) / 8.0;
+  if ( shadow > 0.001 && shadow < 0.999 ) {
+    vec2 atSquare = shadowCoord.xy * shadowMapSize - 0.5, onSquare = floor( atSquare ), pastIt = atSquare - onSquare;
+    ${K.map((k) => `vec2 a${k} = max( vec2( 0.0 ), 1.0 - 0.04 * ( ${(2 * k - 4).toFixed(1)} - pastIt ) * ( ${(2 * k - 4).toFixed(1)} - pastIt ) ), b${k} = max( vec2( 0.0 ), 1.0 - 0.04 * ( ${(2 * k - 3).toFixed(1)} - pastIt ) * ( ${(2 * k - 3).toFixed(1)} - pastIt ) ), w${k} = a${k} + b${k}, p${k} = ( onSquare + ${(2 * k - 3.5).toFixed(1)} + b${k} / w${k} ) / shadowMapSize;`).join('\n    ')}
+    vec2 allOfIt = ${K.map((k) => `w${k}`).join(' + ')};
+    float closer = ( ${K.map((j) => `w${j}.y * ( ${K.map((i) => `w${i}.x * textureLod( shadowMap, vec3( p${i}.x, p${j}.y, shadowCoord.z ), 0.0 )`).join(' + ')} )`).join('\n      + ')} ) / ( allOfIt.x * allOfIt.y );
+    shadow = mix( step( 0.5, shadow ), closer, min( 1.0, 12.0 * min( shadow, 1.0 - shadow ) ) );
+  }`);
+if (THREE.ShaderChunk.shadowmap_pars_fragment === stock) console.warn('The shadow filter was not replaced');
 
 export class LightRig {
   constructor(scene, shadowSize) {
@@ -63,18 +110,19 @@ export class LightRig {
       p.userData.base = c ? c.i : 0;
       if (!c) { p.intensity = 0; p.position.set(0, -50, 0); return; }
       p.color.set(c.color); p.distance = c.dist ?? 8;
-      p.position.set(c.x < 0.5 ? left + (right - left) * c.x : right - (right - left) * (1 - c.x), c.y, c.z);
+      p.position.set(c.mid !== undefined ? c.mid * bounds.row : c.x < 0.5 ? left + (right - left) * c.x : right - (right - left) * (1 - c.x), c.y, c.z); // `mid` is for one that goes with something hung over the row
     });
     const d = cfg.down, at = bounds.down;
-    if (d && at?.length) { const step = at.length > 1 ? at[1] - at[0] : 99; DOWN.uDown.value.set(at[0], step, d.y ?? 3.1, d.z ?? 0.62); DOWN.uDownN.value.set(at.length, d.focus ?? 5, d.range ?? 16, 0); } else DOWN.uDownN.value.x = 0;
+    if (d && at?.length) { const step = at.length > 1 ? at[1] - at[0] : 99; DOWN.uDown.value.set(at[0], step, d.y ?? 3.1, d.z ?? 0.62); DOWN.uDownN.value.set(at.length, d.focus ?? 5, d.range ?? 16, d.edge ?? 0); } else DOWN.uDownN.value.x = 0;
     this.setPower(1);
   }
 
-  /** Has the lamp that casts shadows take in the floor as far out as `z`. On an upright screen he waits a long way from the wall, and would lose his. */
+  /** Has the lamp that casts shadows take in the floor as far out as `z`. On an upright screen he waits a long way from the wall, and would lose his. It always takes in the wall right up to the
+   *  corner furthest from it, or the shadow of the ceiling stops short there in a slanting line. */
   reach(z) {
     const { key, from } = this, s = key.shadow.camera, near = from.length(), { x, y, z: b } = from.clone().normalize(), flat = Math.hypot(x, b), out = Math.max(0, z - 0.1), across = (-x / flat) * out;
     const back = Math.max(near, out * b + 2 * y + 1.1); key.position.copy(key.target.position).addScaledVector(from, back / near); // further up the same slope lights the room just the same
-    s.left = Math.min(-this.half - 1.5, across - 2); s.right = Math.max(this.half + 1.5, across + 2); s.top = 4.2; s.bottom = -Math.max(4.2, out * ((y * b) / flat) + 0.3); s.near = 0.5; s.far = 16 + back - near; s.updateProjectionMatrix();
+    s.left = Math.min(-this.half - 1.5, across - 2); s.right = Math.max(this.half + 1.5, across + 2); s.top = Math.max(4.2, (this.half * Math.abs(x) + 0.7 * b) * (y / flat) + 3.25 * flat + 0.05); s.bottom = -Math.max(4.2, out * ((y * b) / flat) + 0.3); s.near = 0.5; s.far = 16 + back - near; s.updateProjectionMatrix();
   }
 
   /** Backs any lamp away from a man at `p` who is close enough for it to burn out his face, until the next room is set up. */

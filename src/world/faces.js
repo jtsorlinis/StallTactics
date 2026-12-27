@@ -37,19 +37,20 @@ const MOUTH = `uniform float o, c, w, q, g, t, lit; varying vec2 p;
 const faceMaterial = (frag, uniforms) => new THREE.ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, uniforms: { o: { value: 0 }, c: { value: 0.2 }, w: { value: 0.026 }, q: { value: 0 }, g: { value: 0 }, t: { value: 0 }, lit: faceLight, ...uniforms }, vertexShader: FACE_VERT, fragmentShader: MOUTH + frag });
 // Paint the entire eye on one curved surface. The eyelids mask the pupils and
 // both reflections together, even when the character is looking sideways.
-export function eyeMaterial(skin, side) {
+export function eyeMaterial(skin, side, tone) {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.55 });
   m.color = skin;
   const gaze = m.userData.gaze = new THREE.Vector4(0, 0, 0.55, 0.85);
   m.onBeforeCompile = (shader) => {
     hookLights(shader);
-    Object.assign(shader.uniforms, { gaze: { value: gaze }, side: { value: side }, lit: faceLight });
+    Object.assign(shader.uniforms, { gaze: { value: gaze }, side: { value: side }, tone: { value: new THREE.Vector3(...tone) }, lit: faceLight });
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 eye;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\neye = normal;');
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
       varying vec3 eye;
       uniform vec4 gaze;
       uniform float side, lit;
+      uniform vec3 tone;
       float maskEye(float d) {
         float a = max(0.005, 0.65 * fwidth(d));
         return 1.0 - smoothstep(-a, a, d);
@@ -64,7 +65,7 @@ export function eyeMaterial(skin, side) {
         float pupil = maskEye(length(uv) - 1.0);
         float glint = max(maskEye(length(uv - vec2(-0.28, 0.36)) - 0.28),
                           maskEye(length(uv - vec2(0.39, -0.25)) - 0.12));
-        vec3 iris = mix(vec3(0.011, 0.007, 0.014), vec3(0.088, 0.047, 0.022), smoothstep(0.2, 1.0, -uv.y));
+        vec3 iris = mix(vec3(0.011, 0.007, 0.014), tone, max(smoothstep(0.2, 1.0, -uv.y), 0.55 * smoothstep(0.58, 0.7, length(uv)) * (1.0 - smoothstep(0.84, 0.94, length(uv))))); // the colour shows best at the bottom, where the light comes through
         vec3 sclera = vec3(1.0, 0.97, 0.91) * (0.66 + 0.34 * smoothstep(0.0, 0.48, -lid));
         float lash = maskEye(max(abs(lid) - 0.069, 0.22 - n.z));
         diffuseColor.rgb = mix(diffuseColor.rgb, mix(sclera, iris, pupil), visibleEye);

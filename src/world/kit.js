@@ -1,10 +1,17 @@
 // Shared building blocks: materials, primitive meshes, signs and decals.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { canvasTexture, cachedCanvas } from '../core/textures.js';
+import { cachedCanvas } from '../core/textures.js';
 import { cached } from '../core/sdf.js';
 
 export const FONT = '"Overpass Variable", "Overpass", Arial, sans-serif';
+
+/**
+ * How light is added to the picture, and how something that hangs in the air goes over it: smoke, glass, a speech bubble. The picture's alpha says how much of what's solid still
+ * shows there, for the contact shading to go by. Light leaves it as it is; the other kind takes from it. Anything flat on a floor or a wall needs neither: it's shaded like what it's on.
+ */
+const onto = (blendDst, blendDstAlpha) => ({ transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha });
+export const ADD = onto(THREE.OneFactor, THREE.OneFactor), OVER = onto(THREE.OneMinusSrcAlphaFactor, THREE.OneMinusSrcAlphaFactor);
 
 export const std = (color, roughness = 0.6, metalness = 0, extra = {}) =>
   new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra });
@@ -47,6 +54,19 @@ export function tube(parent, mat, pts, r, { closed = false, seg = 48, cast = tru
   return m;
 }
 
+/**
+ * A wall of slabs shows the same few over and over, as its picture repeats. So each is given some other place in the picture: `slab` says how big they are and how many there are each way.
+ * Cuts a rectangle [left, bottom, right, top] up into its slabs, and says of each how far to shift the picture. Without a `slab` it's left whole.
+ */
+export function slabs([x0, y0, x1, y1], slab) {
+  if (!slab) return [[x0, y0, x1, y1, 0, 0]];
+  const { w, h, across, up } = slab, n = across * up, out = [];
+  for (let i = Math.floor(x0 / w + 1e-6); i * w < x1 - 1e-6; i++) for (let j = Math.floor(y0 / h + 1e-6); j * h < y1 - 1e-6; j++) {
+    const k = (((i * 7 + j * 10) % n) + n) % n; out.push([Math.max(x0, i * w), Math.max(y0, j * h), Math.min(x1, (i + 1) * w), Math.min(y1, (j + 1) * h), ((k % across) - i) * w, (Math.floor(k / across) - j) * h]);
+  }
+  return out;
+}
+
 // ------------------------------------------------------------- pictograms
 /** The restroom man, drawn on a 2D canvas. (x, y) is the centre, h the height. */
 export function drawMan(c, x, y, h, color) {
@@ -84,55 +104,30 @@ export function numberPlate(n, sign) {
   });
 }
 
-export function neonSign(text, color, { w = 512, h = 192, size = 120, font = FONT, weight = 700, k = 3.2, draw } = {}) {
-  const tex = canvasTexture(w, h, (c) => {
-    c.lineJoin = c.lineCap = 'round';
-    const go = () => {
-      if (draw) draw(c, w, h);
-      else { c.font = `${weight} ${size}px ${font}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.strokeText(text, w / 2, h / 2 + size * 0.06); }
-    };
-    c.strokeStyle = 'rgba(255,255,255,.10)'; c.lineWidth = 26; go();
-    c.strokeStyle = 'rgba(255,255,255,.16)'; c.lineWidth = 15; go();
-    c.strokeStyle = '#fff'; c.lineWidth = 6.5; go();
-  });
-  const mat = new THREE.MeshBasicMaterial({ map: tex, color: new THREE.Color(color).multiplyScalar(k), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
-  return mat;
-}
-
 export const glowTexture = () => cachedCanvas('glow', 128, 128, (c, w) => {
   const g = c.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2);
   g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.25, 'rgba(255,255,255,.45)'); g.addColorStop(0.6, 'rgba(255,255,255,.09)'); g.addColorStop(1, 'rgba(255,255,255,0)');
   c.fillStyle = g; c.fillRect(0, 0, w, w);
 });
-export const puffTexture = () => cachedCanvas('puff', 256, 256, (c, w) => {
-  // overlapping soft blobs read as smoke rather than a round dot
-  let s = 7;
-  const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
-  for (let i = 0; i < 46; i++) {
-    const a = r() * 6.28, d = Math.sqrt(r()) * w * 0.27, rad = w * (0.07 + r() * 0.13);
-    const x = w / 2 + Math.cos(a) * d, y = w / 2 + Math.sin(a) * d;
-    const g = c.createRadialGradient(x, y, 0, x, y, rad);
-    g.addColorStop(0, 'rgba(255,255,255,.2)'); g.addColorStop(1, 'rgba(255,255,255,0)');
-    c.fillStyle = g; c.fillRect(0, 0, w, w);
+/** The light round a glowing ring whose radius is 0.6 of the way to the edge, for the wall behind it. */
+export const ringGlow = () => cachedCanvas('ring-glow', 256, 256, (c, w) => {
+  const g = c.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2); for (let i = 0; i <= 40; i++) { const r = i / 40, d = Math.abs(r - 0.6), v = (0.06 / (0.06 + d)) ** 1.5 * Math.min(1, (1 - r) / 0.22) * (r < 0.6 ? 0.75 : 1); g.addColorStop(r, `rgba(255,255,255,${v.toFixed(3)})`); }
+  c.fillStyle = g; c.fillRect(0, 0, w, w);
+});
+
+/** Where to stand: a pair of soles, white with a dark edge, so that they show on any floor whatever colour they're given. */
+export const footprints = () => cachedCanvas('feet', 256, 384, (c, w, h) => {
+  for (const s of [-1, 1]) for (const [fat, ink] of [[22, 'rgba(10,14,22,.8)'], [0, '#fff']]) {
+    c.save(); c.translate(w / 2 + s * 55, h / 2); c.rotate(s * 0.1); c.scale(s * 1.02, 1.42); c.fillStyle = c.strokeStyle = ink; c.lineWidth = fat; c.lineJoin = 'round';
+    c.beginPath(); c.moveTo(-3, -108); c.bezierCurveTo(30, -110, 45, -72, 41, -30); c.quadraticCurveTo(39, -8, 33, 14); c.quadraticCurveTo(0, 24, -31, 12); c.bezierCurveTo(-37, -8, -41, -22, -40, -42); c.bezierCurveTo(-39, -84, -26, -107, -3, -108); c.closePath(); if (fat) c.stroke(); c.fill();
+    c.beginPath(); c.moveTo(-28, 40); c.quadraticCurveTo(0, 48, 31, 41); c.bezierCurveTo(35, 74, 28, 106, 2, 107); c.bezierCurveTo(-25, 107, -32, 74, -28, 40); c.closePath(); if (fat) c.stroke(); c.fill(); c.restore();
   }
 });
 
-export const footprints = () => cachedCanvas('feet', 256, 256, (c, w) => {
-  c.fillStyle = '#fff';
-  for (const s of [-1, 1]) {
-    c.save(); c.translate(w / 2 + s * 46, w / 2); c.rotate(s * 0.1);
-    c.beginPath(); c.ellipse(0, -34, 30, 52, 0, 0, 7); c.fill();
-    c.beginPath(); c.roundRect(-24, 34, 48, 46, [6, 6, 22, 22]); c.fill();
-    c.restore();
-  }
-});
-
-export const ringTexture = () => cachedCanvas('ring', 256, 256, (c, w) => {
-  c.strokeStyle = '#fff'; c.lineWidth = 9;
-  c.beginPath(); c.roundRect(22, 22, w - 44, w - 44, 52); c.stroke();
-  const g = c.createRadialGradient(w / 2, w / 2, w * 0.1, w / 2, w / 2, w * 0.5);
-  g.addColorStop(0, 'rgba(255,255,255,.06)'); g.addColorStop(0.8, 'rgba(255,255,255,.26)'); g.addColorStop(1, 'rgba(255,255,255,0)');
-  c.fillStyle = g; c.beginPath(); c.roundRect(22, 22, w - 44, w - 44, 52); c.fill();
+/** The mat they're on: dark, with a bright border. */
+export const ringTexture = () => cachedCanvas('ring', 256, 320, (c, w, h) => {
+  const r = (m, k) => { c.beginPath(); c.roundRect(m, m * 1.15, w - 2 * m, h - 2.3 * m, k); }; c.fillStyle = 'rgba(10,14,22,.86)'; r(10, 54); c.fill();
+  c.strokeStyle = '#fff'; c.lineWidth = 13; r(23, 44); c.stroke();
 });
 
 /** Soft pool of colour on the floor under one slot. */
@@ -144,12 +139,31 @@ export const spillTexture = () => cachedCanvas('spill', 256, 256, (c, w) => {
   const im = c.createImageData(w, w); for (let y = 0; y < w; y++) for (let x = 0; x < w; x++) { const v = y / (w - 1), half = 0.25 + v * 0.17, u = Math.abs(x / (w - 1) - 0.5), soft = 0.015 + v * 0.09, e = Math.min(1, Math.max(0, (half - u) / soft)) * (1 - v) ** 1.6; im.data.set([255, 255, 255, 255 * e], (y * w + x) * 4); } c.putImageData(im, 0, 0);
 });
 export const waveTexture = () => cachedCanvas('wave', 256, 256, (c, w) => {
-  const g = c.createRadialGradient(w / 2, w / 2, w * 0.28, w / 2, w / 2, w * 0.49); g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.72, 'rgba(255,255,255,.55)'); g.addColorStop(0.86, 'rgba(255,255,255,1)'); g.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = g; c.fillRect(0, 0, w, w);
+  const g = c.createRadialGradient(w / 2, w / 2, w * 0.36, w / 2, w / 2, w * 0.49); g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.5, 'rgba(255,255,255,.12)'); g.addColorStop(0.76, 'rgba(255,255,255,.5)'); g.addColorStop(0.88, 'rgba(255,255,255,1)'); g.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = g; c.fillRect(0, 0, w, w);
+});
+/** Beams of light, as they'd fan out from behind somebody's head, by turns long and short. Each blurs at the sides the further it goes, and has died away before it ends: light added to a dark
+ *  wall shows down to a hundredth of its strength, so a fade that's even in numbers looks cut off with scissors. */
+export const gloryTexture = () => cachedCanvas('glory', 512, 512, (c, w) => {
+  const im = c.createImageData(w, w), r = w / 2, turn = Math.PI * 2, ease = (k) => (k <= 0 ? 0 : k >= 1 ? 1 : k * k * (3 - 2 * k)), fall = (d, far) => (d < far ? (1 - (d / far) ** 1.5) ** 2.4 : 0);
+  for (let y = 0; y < w; y++) for (let x = 0; x < w; x++) {
+    const p = x + 0.5 - r, q = y + 0.5 - r, d = Math.hypot(p, q) / r; if (d >= 0.97) continue;
+    const a = (Math.atan2(q, p) / turn + 1) * 18, i = Math.round(a), short = i % 2, off = (Math.abs(a - i) * turn) / 18, soft = 0.018 + 0.05 * d + 0.006 / (d + 0.01);
+    const beam = 0.8 * fall(d, short ? 0.74 : 0.97) * ease(((short ? 0.075 : 0.12) - off) / soft / 2 + 0.5), glow = 0.8 * fall(d, 0.62) ** 1.3, much = 1 - (1 - beam) * (1 - glow), pale = ease(much / 0.7); im.data.set([255, 166 + 89 * pale, 80 + 175 * pale, 255 * much], (y * w + x) * 4); // gold where it's strong and amber where it's faint: faint yellow over something dark looks olive
+  } c.putImageData(im, 0, 0);
 });
 export const sparkTexture = () => cachedCanvas('spark', 128, 128, (c, w) => {
   c.fillStyle = '#fff'; c.translate(w / 2, w / 2); c.beginPath(); for (let i = 0; i < 8; i++) { const a = (i * Math.PI) / 4, r = i % 2 ? 11 : 60; c[i ? 'lineTo' : 'moveTo'](Math.cos(a) * r, Math.sin(a) * r); } c.fill();
 });
 
+/**
+ * Lets a material go. three.js knows a hand-written shader by a number, which it gives out anew once the last material with that text has gone, and then
+ * the shader is made again too. So the first with each text stays behind, emptied, to hold its number.
+ */
+export function drop(m) {
+  if (m.isShaderMaterial) { const text = m.vertexShader + m.fragmentShader; if (!held.has(text)) { held.set(text, m); for (const k in m.uniforms) delete m.uniforms[k]; } if (held.get(text) === m) return; }
+  m.dispose();
+}
+export const held = new Map();
 /** Frees everything a stage created that isn't in a shared cache. */
 export function disposeTree(root, keep = new Set()) {
   root.traverse((o) => {
@@ -158,7 +172,7 @@ export function disposeTree(root, keep = new Set()) {
     for (const m of [].concat(o.material ?? [])) {
       if (keep.has(m) || m.userData.shared) continue;
       if (m.map && !m.map.userData.shared && !m.userData.keepMap) m.map.dispose();
-      m.dispose();
+      drop(m);
     }
   });
 }

@@ -1,0 +1,311 @@
+// Hair, lock by lock. A thin cap fits the scalp and fades away at the hairline. Over it lie tapering locks that start at the crown, fall the way hair
+// falls and end in a point. Only the shapes are made here: how they shine is in character.js.
+import { BufferGeometry, BufferAttribute, Object3D, Vector3 } from 'three';
+import { cached, ellipsoid, capsule, smin, hypot } from '../core/sdf.js';
+
+const { sin, cos, max, min, abs, atan2, sqrt, PI } = Math;
+const sm = (a, b, x) => { const t = min(1, max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const mix = (a, b, t) => a + (b - a) * t;
+const rnd = (i) => { const q = sin(i * 127.1 + 3.7) * 43758.5453; return q - Math.floor(q); };
+
+export const headD = (x, y, z, k = 0) => smin(
+  ellipsoid(x, y, z, 0, 0.185, -0.005, 0.158 + k, 0.172 + k, 0.166 + k),
+  ellipsoid(x, y, z, 0, 0.104, 0.019, 0.149 + k, 0.114 + k, 0.137 + k), 0.06);
+
+// ------------------------------------------------------------------- scalp
+const MY = 0.18, MZ = -0.005, E = 0.0015; // the middle of the skull
+const skull = (x, y, z) => smin(headD(x, y, z), capsule(x, y, z, 0, -0.015, -0.01, 0, 0.06, -0.01, 0.056, 0.06), 0.05); // with the neck it's joined to
+/** Where a line from the middle of the skull through this point comes out of it, and which way is straight up from there. */
+export function scalp(x, y, z) {
+  const l = hypot(x, y - MY, z - MZ) || 1, dx = x / l, dy = (y - MY) / l, dz = (z - MZ) / l; let k = 0.165; for (let i = 0; i < 6; i++) k -= skull(dx * k, MY + dy * k, MZ + dz * k);
+  const px = dx * k, py = MY + dy * k, pz = MZ + dz * k, nx = skull(px + E, py, pz) - skull(px - E, py, pz), ny = skull(px, py + E, pz) - skull(px, py - E, pz), nz = skull(px, py, pz + E) - skull(px, py, pz - E), m = hypot(nx, ny, nz) || 1;
+  return [px, py, pz, nx / m, ny / m, nz / m];
+}
+// How low hair grows, going round from the forehead (0) past the temple, sideburn and ear to the nape (pi).
+const LINE = [[0, 0.292], [0.4, 0.294], [0.72, 0.284], [0.95, 0.232], [1.05, 0.162], [1.18, 0.142], [1.3, 0.158], [1.4, 0.203], [1.6, 0.214], [1.78, 0.203], [1.9, 0.14], [2.1, 0.088], [2.6, 0.06], [PI, 0.052]];
+const along = (T, a) => { let i = 1; while (i < T.length - 1 && T[i][0] < a) i++; const [a0, y0] = T[i - 1], [a1, y1] = T[i]; return y0 + (y1 - y0) * sm(a0, a1, a); };
+/** How far inside the hairline a point of the scalp is, in metres; negative is bare skin. */
+const ROUND = Float64Array.from({ length: 97 }, (_, i) => (i / 96) * PI), RIM = ROUND.map((a) => along(LINE, a));
+const edge = (x, y, z) => { // starts with what lies straight up or down from here, and looks further round either way only while there could still be something nearer
+  const a = atan2(abs(x), z), r = max(0.1, hypot(x, z)), from = Math.round((a / PI) * 96); let d = 9;
+  for (let i = from; i < 97; i++) { const p = (a - ROUND[i]) * r; if (p * p >= d) break; const q = y - RIM[i], e = p * p + q * q; if (e < d) d = e; }
+  for (let i = from - 1; i >= 0; i--) { const p = (a - ROUND[i]) * r; if (p * p >= d) break; const q = y - RIM[i], e = p * p + q * q; if (e < d) d = e; }
+  return y < along(LINE, a) ? -sqrt(d) : sqrt(d);
+};
+
+// ------------------------------------------------------------------ making
+const begin = () => ({ pos: [], nor: [], uv: [], col: [], flow: [], idx: [], n: 0 });
+/**
+ * Only the green of a hair's colour is its own: how light it is just there. Blue is how light it is round about, on the whole, and red how wide the locks are there, in tenths of a metre: for when it's
+ * seen from too far off to tell one lock from the next, or from what's under them (`afar`, in character.js). A lock's width comes here with its flow, as 2 and a bit.
+ */
+const GRID = [new Float32Array(32768), new Float32Array(32768), new Float32Array(32768), new Float32Array(32768)], gridAt = (v) => max(0, min(31, ((v + 0.5) * 32) | 0));
+const evenOut = ({ pos, nor, col, flow, n }) => {
+  const [sum, much, wide, locks] = GRID, at = (i) => (gridAt(pos[i]) * 32 + gridAt(pos[i + 1])) * 32 + gridAt(pos[i + 2]); for (const g of GRID) g.fill(0);
+  for (let i = 0; i < n; i++) { const p = i * 3, k = at(p), f = flow[i * 4 + 3], lock = f > 1.5, out = (max(0, nor[p] * pos[p] + nor[p + 1] * (pos[p + 1] - MY) + nor[p + 2] * (pos[p + 2] - MZ)) ** 2 + 1e-6) * (lock ? 1 : 0.15); sum[k] += col[p] * out; much[k] += out; if (lock) { wide[k] += f - 2; locks[k]++; } } // what faces outwards is what gets seen
+  for (let i = 0; i < n; i++) { const k = at(i * 3); col[i * 3 + 2] = sum[k] / much[k]; col[i * 3] = locks[k] ? max(0.02, wide[k] / locks[k]) : 1; }
+};
+const finish = (H) => {
+  evenOut(H);
+  const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array(H.pos), 3)); g.setAttribute('normal', new BufferAttribute(new Float32Array(H.nor), 3)); g.setAttribute('uv', new BufferAttribute(new Float32Array(H.uv), 2));
+  g.setAttribute('color', new BufferAttribute(new Float32Array(H.col), 3)); g.setAttribute('flow', new BufferAttribute(new Float32Array(H.flow), 4)); g.setIndex(H.idx); g.computeBoundingSphere(); return g;
+};
+const unit = (x, y, z) => { const l = hypot(x, y, z) || 1; return [x / l, y / l, z / l]; };
+/** The hair's own direction at a point of the scalp, laid flat against it. */
+const flat = ([x, y, z], nx, ny, nz) => { const d = x * nx + y * ny + z * nz; return unit(x - nx * d, y - ny * d, z - nz * d); };
+
+/** Follows the hair along the scalp from a root for `len`, a step at a time, the way `flow(x, y, z, s)` says. It stops early where `stop` says so. The first step is only `lead` long, if that's given. */
+function trace(root, flow, len, steps, stop, lead) {
+  let at = scalp(...root); const out = [at];
+  for (let i = 1; i <= steps; i++) {
+    const [x, y, z, nx, ny, nz] = at, [tx, ty, tz] = flat(flow(x, y, z, (i - 0.5) / steps), nx, ny, nz), q = lead && i === 1 ? lead : len / steps; at = scalp(x + tx * q, y + ty * q, z + tz * q); if (stop?.(at)) break; out.push(at);
+  }
+  return out;
+}
+
+/**
+ * A lock lying along `way`, whose points are [x, y, z, and which way is up]. `w` and `h` are half its width and its height at the thickest,
+ * `ride(s)` how far off the scalp it is, `tone` how light. `root` is how wide it starts; it always ends in a point. With `melt` its end is lit like the
+ * hair it sinks into, so there's no line where it goes under. Hair lets light through, so with `glow` the underside of a lock is lit much as the head behind it would be, not as the underside of a plank.
+ */
+function lay(H, way, { w, h, ride = () => 0, tone = 1, root = 0.5, tip = 2.2, dark = 0.3, belly = 0.38, melt = 0, groove = 0, glow = 0, sides: AROUND = 8 }, seed = 0) {
+  const n = way.length, S = n - 1; if (S < 2) return; const P = way.map(([x, y, z, nx, ny, nz], i) => { const r = ride(i / S, i); return [x + nx * r, y + ny * r, z + nz * r]; }), first = H.n, shift = rnd(seed) * 0.5;
+  for (let i = 0; i < n; i++) {
+    const s = i / S, a = P[max(0, i - 1)], b = P[min(S, i + 1)], T = unit(b[0] - a[0], b[1] - a[1], b[2] - a[2]), U = flat([way[i][3], way[i][4], way[i][5]], ...T), [ux, uy, uz] = U, sx = T[1] * uz - T[2] * uy, sy = T[2] * ux - T[0] * uz, sz = T[0] * uy - T[1] * ux;
+    const body = (q) => (root + (1 - root) * sm(0, belly, q)) * max(0, 1 - q ** tip) ** 0.7, k = max(0.02, body(s)), slope = (body(min(1, s + 0.04)) - body(max(0, s - 0.04))) / (min(1, s + 0.04) - max(0, s - 0.04)), step = hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / ((min(S, i + 1) - max(0, i - 1)) / S);
+    for (let j = 0; j < AROUND; j++) {
+      const q = (j / AROUND) * PI * 2, c = cos(q), v = sin(q), cut = groove && v > 0.95 ? groove : 0, hh = (v > 0 ? h : h * 0.5) * (1 - cut), X = c * w * k, Y = v * hh * k; H.pos.push(P[i][0] + sx * X + ux * Y, P[i][1] + sy * X + uy * Y, P[i][2] + sz * X + uz * Y);
+      // square to the lens, then tipped by however fast the lock is narrowing here
+      const nx = c / w, ny = v / hh, nl = hypot(nx, ny), out = -((c * w * nx + v * hh * ny) / nl) * slope / step, gone = melt * sm(0.3, 0.75, s), M = unit((sx * nx + ux * ny) / nl + T[0] * out, (sy * nx + uy * ny) / nl + T[1] * out, (sz * nx + uz * ny) / nl + T[2] * out), through = glow * sm(0.35, -0.35, v), N = gone ? unit(...M.map((e, k) => mix(e, U[k], gone))) : through ? unit(M[0] + P[i][0] / 0.17 * through, M[1] + (P[i][1] - MY) / 0.17 * through, M[2] + (P[i][2] - MZ) / 0.17 * through) : M;
+      H.nor.push(...N); H.uv.push(c * w + shift, s); H.flow.push(...T, 2 + 20 * w);
+      const t = tone * (1 - 0.6 * cut) * (1 - dark * (1 - gone) * (1 - max(0, v)) ** 1.5) * (0.74 + 0.26 * sm(0, 0.32, s)) * (1 + 0.1 * s); H.col.push(t, t, t);
+    }
+  }
+  for (let i = 0; i < S; i++) for (let j = 0; j < AROUND; j++) { const a = first + i * AROUND + j, b = first + i * AROUND + ((j + 1) % AROUND), c = a + AROUND, d = b + AROUND; H.idx.push(a, c, b, b, c, d); }
+  H.n += n * AROUND;
+}
+
+const BEARINGS = (() => { const n = 240, w = [0]; for (let i = 1; i <= n; i++) { const a = (i / n) * PI; w.push(w[i - 1] + 1 + 9 * min(1, abs(along(LINE, a) - along(LINE, a - PI / n)) * 90)); } const out = [], m = 40; for (let k = 0, i = 0; k <= m; k++) { const to = (k / m) * w[n]; while (i < n && w[i] < to) i++; out.push((i / n) * PI); } return [...out.slice(1).reverse().map((a) => -a), ...out]; })();
+const polar = (y) => Math.acos(max(-1, min(1, (y - MY) / 0.166)));
+/** Where on the scalp a cap has its points, a row at a time, with the bearing of each. Most heads of hair have theirs in the same places. */
+const shells = new Map(), shell = (rows, past) => { const key = `${rows},${past}`; if (!shells.has(key)) shells.set(key, [...Array.from({ length: rows + 1 }, (_, j) => 1 - (1 - j / rows) ** 1.35), 1 + past * 0.35, 1 + past * 0.7, 1 + past].flatMap((v) => BEARINGS.map((a) => { const p = polar(along(LINE, abs(a))) * v + 1e-4; return [scalp(sin(p) * sin(a) * 0.166, MY + cos(p) * 0.166, MZ + sin(p) * cos(a) * 0.166), abs(a)]; }))); return shells.get(key); };
+/**
+ * What the locks lie on: a shell over the scalp, `lift(p, a)` thick at a point p whose bearing from the front is a. Its rows follow the hairline, and past
+ * that it dives under the skin, so it has no rim. `cover(p, a)` is how much of the scalp it hides, for hair that is clipped short. If it's `shorn` there's only a dyed strip down
+ * the middle, and either side of that a stubble of the colour he was born with; the shader sees to where one ends and the other starts, which is finer than the points here are.
+ */
+function cap(H, lift, { cover = () => 1, flow = () => [0, -1, 0], tone = () => 1, rows = 24, past = 0.13, comb = 1, shorn = false } = {}) {
+  const first = H.n, L = [], N = BEARINGS.length, on = shell(rows, past), M = on.length / N;
+  for (const [s, b] of on) {
+    const k = lift(s, b); L.push(k);
+    H.pos.push(s[0] + s[3] * k, s[1] + s[4] * k, s[2] + s[5] * k); H.nor.push(s[3], s[4], s[5]); const f = flat(flow(s[0], s[1], s[2], 0), s[3], s[4], s[5]); H.flow.push(...f, min(1.4, cover(s, b)));
+    H.uv.push((atan2(s[0], -s[2] - 0.02) * 0.13 + s[0] * 0.3) * comb, shorn ? 2 : 0.5); const t = tone(s, b); H.col.push(t, t, t);
+  }
+  const at = (i, j, k) => H.pos[(first + j * N + i) * 3 + k], sink = (i) => L[i] < -0.0015;
+  for (let j = 1; j < M; j++) for (let i = 0; i < N; i++) {
+    const l = i ? i - 1 : N - 2, r = i < N - 1 ? i + 1 : 1, u = j - 1, d = min(M - 1, j + 1), e = (k) => at(r, j, k) - at(l, j, k), f = (k) => at(i, u, k) - at(i, d, k), o = (first + j * N + i) * 3;
+    const q = unit(e(1) * f(2) - e(2) * f(1), e(2) * f(0) - e(0) * f(2), e(0) * f(1) - e(1) * f(0)), k = sm(0, 0.35, H.flow[(first + j * N + i) * 4 + 3]); for (let c = 0; c < 3; c++) H.nor[o + c] = mix(H.nor[o + c], q[c], k); // where the skin shows it's lit as skin
+  }
+  for (let j = 0; j + 1 < M; j++) for (let i = 0; i + 1 < N; i++) { const a = j * N + i, b = a + 1, c = a + N, d = c + 1; if (sink(a) && sink(b) && sink(c) && sink(d)) continue; H.idx.push(first + a, first + c, first + b, first + b, first + c, first + d); }
+  H.n += M * N;
+}
+
+/** A lock that comes up from under the ones behind it and only shows from halfway along: `crest` is how far it ends up above the cap, whose thickness is `lift`. */
+const grow = (H, way, lift, { crest = 0.55, flick = 0, out = 0.55, cut, ...o }, seed) => { const L = way.map((p) => lift(p, atan2(abs(p[0]), p[2]))); lay(H, way, { root: 0.12, belly: 0.55, tip: 2.4, ...o, ride: (s, i) => under(cut, way[i][1], L[i] + mix(-o.h * 1.5, o.h * crest, sm(0, out, s)) + flick * s * s, 0.011) }, seed); };
+
+/** Roots spread evenly over the scalp, wherever `keep` is happy, as [x, y, z, index]. */
+const roots = (n, keep, from = 0) => { const out = []; for (let i = 0; i < n; i++) { const v = 1 - ((i + 0.5) / n) * 1.75, q = sqrt(max(0, 1 - v * v)), t = i * 2.39996 + from, s = scalp(cos(t) * q, MY + v, MZ + sin(t) * q); if (keep(s[0], s[1], s[2])) out.push([s[0], s[1], s[2], i]); } return out; };
+
+// ------------------------------------------------------------------ styles
+// Hair under a hat stays under it: above the rim nothing may stand further off the scalp than this.
+const under = (cut, y, k, most = 0.012) => (cut ? mix(k, min(k, most), sm(cut - 0.022, cut + 0.004, y)) : k);
+const CROWN = [0.022, 0.338, -0.085]; // the whorl everything starts from, a little to one side as most are
+const away = (x, y, z) => unit(x - CROWN[0], y - CROWN[1], z - CROWN[2]);
+/** Clipped back and sides: how thick the cap is, and how far in from the hairline, against how far it takes to hide the skin. The line itself is drawn by the shader. */
+const fade = (e, a, back = 0.066) => e / mix(0.0055, back, sm(1.22, 1.5, a));
+const clipped = (cut, full = 0.013, soft = 0.075) => [(s) => { const e = edge(s[0], s[1], s[2]); return under(cut, s[1], -0.004 + 0.0047 * sm(-0.0085, -0.0005, e) + full * sm(0.002, soft, e)); }, (s, a) => fade(edge(s[0], s[1], s[2]), a)];
+const light = (s) => 0.7 + 0.34 * sm(0.08, 0.34, s[1]);
+
+/** The way a short cut lies: out from the crown, then forward and over to one side on top, and down everywhere else. */
+const SWEPT = (over = 0.55, on = 0.9) => (x, y, z) => { const [ax, ay, az] = away(x, y, z), top = sm(0.25, 0.32, y) * sm(-0.09, -0.02, z), back = sm(0.03, -0.06, z); return [ax * (1 - top * 0.5) + over * top, ay * 0.7 - (1 - top) * 0.75, az * (1 - top * 0.3) + on * top + 0.28 * (1 - back) * (1 - top)]; };
+
+const dist = (x, y, z) => hypot(x - CROWN[0], y - CROWN[1], z - CROWN[2]);
+/** Long locks from round the crown for the back and sides, a few short ones over the whorl, and a top that comes forward into a fringe. */
+function shortCut(H, cut, { over = 0.55, top = true, n = 250 } = {}) {
+  const [lift, cover] = clipped(cut), flow = SWEPT(over); cap(H, lift, { cover, flow, tone: light });
+  const list = roots(n, (x, y, z) => { const up = y > 0.29 && z > -0.045; return edge(x, y, z) > 0.03 && (up ? top : dist(x, y, z) < 0.2 && y > 0.19 && !(z > 0.045)) && !(cut && y > cut + 0.09); }).sort((a, b) => dist(b[0], b[1], b[2]) - dist(a[0], a[1], a[2]));
+  for (const [x, y, z, i] of list) {
+    const d = dist(x, y, z), up = sm(0.285, 0.3, y) * sm(-0.055, -0.03, z), whorl = sm(0.07, 0.03, d), len = mix(mix(0.185, 0.125, up), 0.125, whorl) * (0.8 + 0.4 * rnd(i)), lean = (rnd(i + 40) - 0.5) * 0.4;
+    const way = trace([x, y, z], (a, b, c, s) => { const f = flow(a, b, c); return [f[0] + lean + up * s * 0.4, f[1], f[2] + lean * 0.4]; }, len, 8, (s) => { const e = edge(s[0], s[1], s[2]), front = s[2] > 0.06 && s[1] > 0.23; return e < (front ? -0.028 : 0.026) || (abs(s[0]) > 0.125 && s[1] < 0.222 && s[2] > -0.07); });
+    const m = way.length - 1; if (m < 4 || (cut && way[m][1] > cut - 0.03)) continue;
+    grow(H, way, lift, { w: 0.0212 * (0.72 + 0.62 * rnd(i + 9)), h: 0.0086, crest: 0.45 + 0.75 * (1 - min(1, d / 0.2)) + 0.8 * up, flick: 0.006 * up, out: mix(0.62, 0.45, up), cut, tone: light(way[m >> 1]) * (0.88 + 0.26 * rnd(i + 5)) }, i);
+  }
+}
+
+/** Round from the whorl and then down, which is how it lies when it's too short to do anything else. */
+const WHORL = (x, y, z) => { const [ax, ay, az] = away(x, y, z), k = sm(0.13, 0.015, dist(x, y, z)) * 1.25, c = cos(k), s = sin(k), on = sm(0.27, 0.33, y) * sm(-0.05, 0.03, z); return [ax * c - az * s, ay - 0.35 * sm(0.3, 0.2, y), ax * s + az * c + 0.5 * on]; };
+/** Hair clipped to a few millimetres: a nap of small tufts, each lying on the next. They're made of very little, as it takes a lot of them. */
+function nap(H, lift, n, keep, tone, { w = 0.0056, h = 0.0036, long = 0.0165 } = {}) {
+  for (const [x, y, z, i] of roots(n, keep, 0.4)) {
+    const a = scalp(x, y, z), N = a.slice(3), g = WHORL(x, y, z), f = flat([g[0] + (rnd(i + 2) - 0.5) * 0.7, g[1] + (rnd(i + 3) - 0.5) * 0.5, g[2] + (rnd(i + 4) - 0.5) * 0.7], ...N), sx = f[1] * N[2] - f[2] * N[1], sy = f[2] * N[0] - f[0] * N[2], sz = f[0] * N[1] - f[1] * N[0], e = sm(0.002, 0.03, edge(x, y, z)), L = long * (0.8 + 0.45 * rnd(i)) * mix(0.42, 1, e), W = w * (0.8 + 0.5 * rnd(i + 9)) * mix(0.3, 1, e), k = lift(a, atan2(abs(a[0]), a[2])) - h * 0.5 * (1 - e), t = tone(a) * (0.8 + 0.36 * rnd(i + 5)), first = H.n; // down to a stubble by the hairline
+    for (const [along, up, wide, high, dim] of [[0, -0.7, 0.6, 0.9, 0.78], [0.42, 0.1, 1, 1, 1], [1, 0.5, 0, 0, 1.08]]) for (const c of wide ? [-1, 0, 1] : [0]) {
+      const o = k + h * up + (c ? 0 : h * high * 0.8); H.pos.push(a[0] + f[0] * L * along + sx * W * wide * c + N[0] * o, a[1] + f[1] * L * along + sy * W * wide * c + N[1] * o, a[2] + f[2] * L * along + sz * W * wide * c + N[2] * o);
+      const q = c * 0.62, r = along * 0.3 - 0.12; H.nor.push(...unit(N[0] + sx * q + f[0] * r, N[1] + sy * q + f[1] * r, N[2] + sz * q + f[2] * r)); H.uv.push(c * W + rnd(i), along); H.flow.push(...f, 2 + 20 * W); const b = t * dim * (c ? 0.84 : 1); H.col.push(b, b, b);
+    }
+    for (const [p, q, r] of [[0, 3, 1], [1, 3, 4], [1, 4, 2], [2, 4, 5], [3, 6, 4], [4, 6, 5]]) H.idx.push(first + p, first + r, first + q); H.n += 7;
+  }
+}
+
+/** Hair that has been combed: every lock starts at the hairline and runs the way `flow` says, side by side with the next, on a cap `lift` thick. */
+function combed(H, flow, lift, { skip, n = 34, len = 0.34, vary = 0.2, w = 0.0165, h = 0.006, from = -PI, to = PI, inset = 0.004, stop, cut, tail = 2.6, steps = 12, crest = 0.5 }) {
+  for (let i = 0; i < n; i++) {
+    const a = from + ((i + 0.5) / n) * (to - from); if (skip?.(abs(a))) continue; const p = polar(along(LINE, abs(a)) + inset), way = trace([sin(p) * sin(a) * 0.166, MY + cos(p) * 0.166, MZ + sin(p) * cos(a) * 0.166], flow, len * (1 + vary * (rnd(i + 3) - 0.5)), steps, stop, 0.007), m = way.length - 1;
+    if (m > 4) grow(H, way, lift, { w: w * (0.85 + 0.35 * rnd(i)), h, melt: 1, root: 0.05, belly: 0.3, tip: tail, out: 0.6 / steps, crest: crest + 0.5 * rnd(i + 21), cut, tone: light(way[m >> 1]) * (0.86 + 0.28 * rnd(i + 5)) }, i);
+  }
+}
+/** One curl: once and a bit round, tightening as it rises off the scalp. */
+function coil(H, c, lift, i, { big, high, turns, w, h, tone }) {
+  const n = c.slice(3), e1 = flat([sin(i), cos(i * 1.7), 0.4], ...n), e2 = [n[1] * e1[2] - n[2] * e1[1], n[2] * e1[0] - n[0] * e1[2], n[0] * e1[1] - n[1] * e1[0]], on = lift(c, atan2(abs(c[0]), c[2])) * 0.75, turn = rnd(i + 12) < 0.5 ? 1 : -1;
+  lay(H, Array.from({ length: 10 }, (_, k) => { const s = k / 9, a = turn * s * turns, r = big * (1 - 0.72 * s), o = on + high * sin(s * 2.2), X = cos(a) * r, Y = sin(a) * r; return [c[0] + e1[0] * X + e2[0] * Y + n[0] * o, c[1] + e1[1] * X + e2[1] * Y + n[1] * o, c[2] + e1[2] * X + e2[2] * Y + n[2] * o, ...n]; }), { w, h, root: 0.3, belly: 0.45, tip: 2, dark: 0.5, groove: 0.42, tone: tone * light(c) }, i);
+}
+/** A tuft of the tightest curls: most of a turn of a fat spring `r` across, closing to a point at the top. It's made of very little, as it takes a thousand. `m` is the way the head faces there: they catch the light mostly as one soft mass. */
+function knot(H, [x, y, z], n, m, r, i, tone) {
+  const e1 = flat([sin(i), cos(i * 1.7), 0.4], ...n), e2 = [n[1] * e1[2] - n[2] * e1[1], n[2] * e1[0] - n[0] * e1[2], n[0] * e1[1] - n[1] * e1[0]], first = H.n, turn = i % 2 ? 1 : -1, S = 6;
+  for (let k = 0; k <= S; k++) {
+    const s = k / S, a = turn * s * 5.1, R = r * (0.6 - 0.24 * s), up = r * (0.05 + 0.62 * sin(s * 2)), fat = r * (k === S ? 0.05 : 0.4 * (1 - 0.35 * s * s)), ca = cos(a), sa = sin(a), rx = e1[0] * ca + e2[0] * sa, ry = e1[1] * ca + e2[1] * sa, rz = e1[2] * ca + e2[2] * sa, tx = turn * (e2[0] * ca - e1[0] * sa), ty = turn * (e2[1] * ca - e1[1] * sa), tz = turn * (e2[2] * ca - e1[2] * sa);
+    for (let q = 0; q < 4; q++) { const b = (q + 0.5) * PI * 0.5, u = cos(b), v = sin(b), nx = rx * u + n[0] * v, ny = ry * u + n[1] * v, nz = rz * u + n[2] * v; H.pos.push(x + rx * R + n[0] * up + nx * fat, y + ry * R + n[1] * up + ny * fat, z + rz * R + n[2] * up + nz * fat); H.nor.push(...unit(nx + m[0] * 1.5, ny + m[1] * 1.5, nz + m[2] * 1.5)); H.uv.push(u * fat, s); H.flow.push(tx, ty, tz, 2); const t = tone * (0.68 + 0.32 * sm(-0.55, 0.6, v + s * 0.35 + u * 0.25)); H.col.push(t, t, t); }
+  }
+  for (let k = 0; k < S; k++) for (let q = 0; q < 4; q++) { const a = first + k * 4 + q, b = first + k * 4 + ((q + 1) % 4); if (turn > 0) H.idx.push(a, b, a + 4, b, b + 4, a + 4); else H.idx.push(a, a + 4, b, b, a + 4, b + 4); }
+  H.n += (S + 1) * 4;
+}
+/** Every lock runs to one place at the back and is tied there. */
+const tied = (H, cut, [gx, gy, gz], reach) => {
+  const flow = (x, y, z) => { const q = unit(gx - x, gy - y, gz - z), o = sm(-0.02, 0.06, z) * sm(0.2, 0.3, y), ear = sm(0.1, 0.14, abs(x)) * sm(-0.075, -0.01, z) * sm(0.262, 0.2, y); return [q[0], q[1] + o * 0.5 + ear * 1.1, q[2]]; }, lift = (s) => { const e = edge(s[0], s[1], s[2]); return under(cut, s[1], -0.004 + 0.0047 * sm(-0.0085, -0.0005, e) + 0.0095 * sm(0, 0.03, e)); };
+  cap(H, lift, { cover: (s, a) => fade(edge(s[0], s[1], s[2]), a, 0.024), flow, tone: light }); combed(H, flow, lift, { n: 78, skip: (a) => a > 0.93 && a < 1.84, len: 0.42, w: 0.0122, h: 0.0048, crest: 0.2, stop: (s) => hypot(s[0] - gx, s[1] - gy, s[2] - gz) < reach, cut, tail: 6, steps: 13 });
+};
+const HAIR = {
+  short: (H, cut) => shortCut(H, cut),
+  buzz: (H, cut) => {
+    const lift = (s) => { const e = edge(s[0], s[1], s[2]); return under(cut, s[1], -0.004 + 0.0047 * sm(-0.0085, -0.0005, e) + 0.0036 * sm(0, 0.014, e)); }; cap(H, lift, { cover: (s, a) => fade(edge(s[0], s[1], s[2]), a, 0.022), flow: WHORL, tone: (s) => 0.86 * light(s) }); nap(H, lift, 1700, (x, y, z) => edge(x, y, z) > 0.0015 && !(cut && y > cut + 0.02), light);
+  },
+  slick: (H, cut) => {
+    const flow = (x, y, z) => { const back = sm(0.0, -0.13, z), low = sm(0.3, 0.2, y); return [-x * 2.4 * back, mix(0.3 * sm(0, 0.1, z) - 0.3 * low * sm(0.06, -0.02, z), -1.25, back), mix(-1, -0.6, back)]; }, [lift] = clipped(cut, 0.0125, 0.03), stop = (s) => s[2] < 0.03 && edge(s[0], s[1], s[2]) < 0.014;
+    cap(H, lift, { cover: (s, a) => fade(edge(s[0], s[1], s[2]), a, 0.034), flow, tone: light });
+    for (const [x, y, z, i] of roots(270, (x, y, z) => edge(x, y, z) > 0.03 && y < 0.33 && z < 0.05 && !(cut && y > cut + 0.05)).sort((a, b) => a[1] - b[1])) { // the sides and the back, from the nape up, all combed the same way as the top that goes over them
+      const way = trace([x, y, z], flow, 0.15 * (0.75 + 0.5 * rnd(i)), 8, stop), m = way.length - 1; if (m > 4) grow(H, way, lift, { w: 0.0135 * (0.75 + 0.6 * rnd(i + 9)), h: 0.0056, crest: 0.28 + 0.4 * rnd(i + 21), root: 0.2, belly: 0.45, tip: 2.6, cut, tone: light(way[m >> 1]) * (0.86 + 0.28 * rnd(i + 5)) }, i);
+    }
+    combed(H, flow, lift, { n: 37, from: -1.22, to: 1.22, len: 0.4, vary: 0.5, w: 0.0148, h: 0.0062, stop, cut, steps: 14 });
+  },
+  quiff: (H, cut) => {
+    shortCut(H, cut, { top: false }); const [lift] = clipped(cut);
+    for (const [row, n, back, tall] of [[0, 13, 0, 0.058], [1, 12, 0.036, 0.05], [2, 11, 0.074, 0.038], [3, 9, 0.112, 0.024]]) for (let i = 0; i < n; i++) { // waves of it, the first the highest, all going up and over and off to one side
+      const u = ((i + 0.5 + (row % 2) * 0.4) / n) * 2 - 1, p = scalp(u * 0.128 - 0.012, MY + 0.113 + back * 0.6 - 0.026 * u * u, MZ + 0.126 - back), way = trace(p, (a, b, c, s) => [0.55 + 0.5 * s - a * 2.2, 0.5, -1], (0.15 + 0.05 * rnd(i + row * 9)) * (1 - 0.2 * abs(u)), 10), up = tall * (1 - 0.5 * u * u) * (0.86 + 0.28 * rnd(i + 3 + row));
+      lay(H, way, { w: 0.0215 * (0.8 + 0.45 * rnd(i + 7 + row)), h: 0.0082, root: 0.06, belly: 0.4, tip: 2, ride: (s, k) => lift(way[k], 0) * 0.7 - 0.003 * (1 - sm(0, 0.12, s)) + up * sin(min(1, s * 1.1) ** 0.6 * PI * 0.9) ** 0.8, tone: 0.98 * (0.84 + 0.32 * rnd(i + row * 5)) }, i + row * 20);
+    }
+  },
+  mohawk: (H) => {
+    const lift = (s) => { const e = edge(s[0], s[1], s[2]); return -0.004 + 0.0047 * sm(-0.0085, -0.0005, e) + 0.0014 * sm(0, 0.01, e); };
+    cap(H, lift, { cover: (s, a) => fade(edge(s[0], s[1], s[2]), a, 0.03), flow: WHORL, tone: () => 0.55, shorn: true });
+    const n = 21; for (const [row, side] of [-1, 1, 0].entries()) for (let i = 0; i < n; i++) { // stood up with a great deal of soap: the outer rows lean in and the middle one stands proud of them
+      const t = (i + row * 0.33) / n, a = mix(0.98, -1.72, t) + 0.05 * (rnd(i + row * 7) - 0.5), p = scalp(side * 0.0135, MY + cos(a), MZ + sin(a)), long = mix(0.1, 0.15, sin(PI * min(1, t * 1.3) ** 0.8)) * (1 - 0.5 * sm(0.72, 1, t)) * (side ? 0.82 : 1) * (0.86 + 0.28 * rnd(i + row * 13)), T = [0, -sin(a), cos(a)], lean = 0.3 + 0.35 * rnd(i + 9 + row), out = side * (0.006 + 0.012 * rnd(i + row * 3));
+      lay(H, Array.from({ length: 9 }, (_, k) => { const s = k / 8, o = long * s, b = lean * o * s; return [p[0] + out * s * (1.6 - s), p[1] + p[4] * (o - 0.014) - T[1] * b, p[2] + p[5] * (o - 0.014) - T[2] * b, side || (i % 2 ? 1 : -1), 0.05, 0]; }), { w: 0.0225 * (0.8 + 0.4 * rnd(i + row)), h: 0.0095, root: 0.7, belly: 0.35, tip: 1.6, dark: 0.26, groove: 0.36, tone: (side ? 0.84 : 0.98) * (0.84 + 0.28 * rnd(i + 3 + row)) }, i + row * 30);
+    }
+  },
+  wild: (H) => { // he's had both hands in it all day: it stands off his head in clumps, all lengths, going every way there is
+    const lift = (s) => { const e = edge(s[0], s[1], s[2]); return -0.004 + 0.0047 * sm(-0.0085, -0.0005, e) + 0.018 * sm(0, 0.035, e); }, flow = SWEPT(0.2); cap(H, lift, { cover: (s, a) => fade(edge(s[0], s[1], s[2]), a, 0.02), flow, tone: (s) => 0.74 * light(s) });
+    for (const [x, y, z, i] of roots(132, (x, y, z) => edge(x, y, z) > (z > 0.05 ? 0.004 : 0.012) && !(abs(x) > 0.128 && y < 0.225 && z > -0.05))) {
+      const c = scalp(x, y, z), n = c.slice(3), g = away(x, y, z), near = sm(0.1, 0.03, dist(x, y, z)), J = (k) => rnd(i * 3 + k) - 0.5, f = flat([g[0] + J(1) * (0.8 + near), g[1] * 0.6 + J(2) * 0.7, g[2] + J(3) * (0.8 + near)], ...n), v = [f[1] * n[2] - f[2] * n[1], f[2] * n[0] - f[0] * n[2], f[0] * n[1] - f[1] * n[0]], brow = sm(0.06, 0.11, z), L = (0.092 + 0.065 * rnd(i + 8)) * (1 - 0.3 * sm(0.17, 0.08, y)) * (1 - 0.25 * brow), rise = mix(0.45, 0.95, max(near, sm(0.24, 0.33, y))) + 0.45 * J(7) + 0.35 * brow, bend = J(9) * 0.7;
+      for (let j = -1.5; j <= 1.5; j++) { // four to a clump, fanned at the root and drawn together at the tip
+        const root = scalp(x + v[0] * j * 0.0145 - f[0] * 0.016, y + v[1] * j * 0.0145 - f[1] * 0.016, z + v[2] * j * 0.0145 - f[2] * 0.016), l = L * (1 - 0.13 * abs(j) - 0.12 * rnd(i + j + 60)), up = 0.012 + 0.004 * rnd(i + j);
+        lay(H, Array.from({ length: 7 }, (_, m) => { const s = m / 6, A = (1 - s) ** 2, B = 2 * s * (1 - s), C = s * s; return [...[0, 1, 2].map((q) => A * (root[q] + root[q + 3] * 0.006) + B * (c[q] + f[q] * l * 0.52 + n[q] * (l * 0.16 + up) + v[q] * j * 0.0125) + C * (c[q] + f[q] * l * 0.82 + n[q] * (l * rise + up) + v[q] * (l * bend + j * 0.0032))), ...[0, 1, 2].map((q) => n[q] - f[q] * rise * s * 1.2 + v[q] * j * 0.22 * (1 - s))]; }), { w: 0.0175, h: 0.0082, root: 0.4, belly: 0.4, tip: 1.6, dark: 0.24, groove: 0.3, glow: 1.5, tone: light(c) * (0.8 + 0.16 * (2 - abs(j)) + 0.16 * rnd(i + j + 5)) * 0.9 }, i * 5 + j);
+      }
+    }
+  },
+  curly: (H, cut) => {
+    const [lift] = clipped(cut, 0.024, 0.03); cap(H, lift, { cover: (s, a) => fade(edge(s[0], s[1], s[2]), a, 0.02), flow: SWEPT(0), tone: (s) => 0.55 * light(s), comb: 0 });
+    for (const [x, y, z, i] of roots(330, (x, y, z) => edge(x, y, z) > (z > 0.05 ? 0.002 : 0.014) && !(cut && y > cut + 0.004))) coil(H, scalp(x, y, z), lift, i, { big: 0.0205 + 0.009 * rnd(i + 2), high: (0.012 + 0.018 * rnd(i + 4)) * (cut ? 0.5 : 1), turns: 5.1 + 1.5 * rnd(i + 6), w: 0.0136, h: 0.0104, tone: 0.84 + 0.3 * rnd(i + 5) });
+  },
+  afro: (H) => {
+    const round = (s) => { const e = edge(s[0], s[1], s[2]), t = min(1, max(0, e) / 0.07), up = sm(0.1, 0.3, s[1]); return e < 0 ? -0.004 + 0.0047 * sm(-0.0085, -0.0005, e) : 0.0007 + (0.07 + 0.014 * up) * sqrt(1 - (1 - t) ** 2); }, tuft = [];
+    cap(H, round, { cover: (s, a) => fade(edge(s[0], s[1], s[2]), a, 0.007), flow: SWEPT(0), tone: (s) => 0.7 * light(s), rows: 26, comb: 0 }); // dark, being what is seen between the tufts
+    for (const [x, y, z, i] of roots(960, (x, y, z) => edge(x, y, z) > 0.0045, 0.7)) tuft.push([scalp(x, y, z), i]);
+    for (const [c, i] of tuft) { // each a little spring standing off the head, leaning its own way, on the cap's own surface
+      const on = round(c), j = (k) => rnd(i * 5 + k) - 0.5, R = 0.0165 + 0.007 * rnd(i + 1), n = unit(c[3] + j(1) * 0.9, c[4] + 0.1 + j(2) * 0.9, c[5] + j(3) * 0.9), up = on - 0.003 + 0.005 * sm(0.03, 0.07, on), o = [c[0] + c[3] * up, c[1] + c[4] * up, c[2] + c[5] * up]; knot(H, o, n, c.slice(3), R * (0.4 + 0.6 * sm(0, 0.045, on)), i, light(c) * (0.84 + 0.34 * rnd(i + 5)));
+    }
+  },
+  // What is left when the top has gone, and the few long ones he combs across it.
+  ring: (H, cut) => {
+    const top = (s) => 0.272 - s[1] - 0.012 * sin(s[0] * 40) - 0.35 * max(0, s[2]), flow = (x, y, z) => [x * 0.3, -0.55 - 0.5 * sm(0, -0.1, z), -0.8 * sm(-0.14, -0.05, z)], lift = (s) => { const e = min(edge(s[0], s[1], s[2]), top(s)); return under(cut, s[1], -0.004 + 0.0047 * sm(-0.0085, -0.0005, e) + 0.0105 * sm(0.002, 0.045, e)); };
+    cap(H, lift, { cover: (s, a) => min(fade(edge(s[0], s[1], s[2]), a, 0.05), top(s) / 0.03), flow, tone: light });
+    for (const q of [-1, 1]) for (let i = 0; i < 9; i++) { // from the sideburns back over the ears
+      const row = i % 5, z = [0.088, 0.066, 0.078, 0.052, 0.07][row] - (i > 4 ? 0.055 : 0), way = trace([q * 0.15, [0.254, 0.243, 0.231, 0.22, 0.209][row] - 0.2 * max(0, z - 0.05), z], (x, y, zz) => [0, -0.12 - 1.6 * sm(-0.03, -0.09, zz), -1], 0.12, 7, (s) => edge(s[0], s[1], s[2]) < 0.006); if (way.length > 4) grow(H, way, lift, { w: 0.0135, h: 0.006, root: 0.3, crest: 0.55, cut, tone: light(way[2]) * (0.88 + 0.24 * rnd(i + 31)) }, i + 400 + q * 20);
+    }
+    for (const [x, y, z, i] of roots(430, (x, y, z) => edge(x, y, z) > 0.026 && top([x, y, z]) > -0.004 && z < 0.045)) { const way = trace([x, y, z], (a, b, c) => { const f = flow(a, b, c), q = (rnd(i + 40) - 0.5) * 0.34; return [f[0] + q, f[1], f[2] + q * 0.5]; }, 0.135 * (0.75 + 0.5 * rnd(i)), 8, (s) => edge(s[0], s[1], s[2]) < 0.014), m = way.length - 1; if (m > 3 && !(cut && way[m][1] > cut - 0.006)) grow(H, way, lift, { w: 0.0128 * (0.7 + 0.6 * rnd(i + 9)), h: 0.0052, crest: 0.25 + 0.4 * rnd(i + 21), root: 0.06, belly: 0.42, tip: 2.8, cut, tone: light(way[m >> 1]) * (0.88 + 0.26 * rnd(i + 5)) }, i); }
+    if (!cut) for (let i = 0; i < 26; i++) { const b = i % 6, z = 0.084 - b * 0.0245 + (rnd(i + 2) - 0.5) * 0.017, way = trace([-0.152, 0.254 - 0.0045 * b, z - 0.012], (x, y, zz, s) => [1, 0, 0.4 * (0.35 - s) + 0.12 * sin(s * 9 + b) + 0.1 * (rnd(i + 11) - 0.5)], 0.245 + 0.075 * rnd(i), 14, (s) => s[0] > 0.12); lay(H, way, { w: 0.0024 + 0.0034 * rnd(i + 7), h: 0.0021, root: 0.7, belly: 0.2, tip: 3, sides: 6, ride: (s) => mix(0.0005 + 0.0017 * rnd(i), -0.0024, sm(0.7, 1, s)), tone: 0.86 + 0.24 * rnd(i) }, i + 300); } // a few to a bunch, and the bunches well apart. They lie close and end in the skin: anything finer than a pixel that stands off it is seen as a row of dots
+  },
+  // Parted near the middle and tucked behind the ears.
+  long: (H, cut) => {
+    const PART = 0.026, dir = (a, y) => { const p = polar(y); return [sin(p) * sin(a), cos(p), sin(p) * cos(a)]; }, lift = (s) => { const e = edge(s[0], s[1], s[2]); return under(cut, s[1], -0.004 + 0.0047 * sm(-0.0085, -0.0005, e) + 0.013 * sm(0, 0.03, e) - 0.009 * Math.exp(-(((s[0] - PART) / 0.006) ** 2)) * sm(-0.1, -0.04, s[2])); };
+    cap(H, lift, { cover: (s, a) => fade(edge(s[0], s[1], s[2]), a, 0.02), flow: (x, y, z) => { const q = x - PART * sm(-0.12, -0.06, z); return [Math.sign(q) * sm(0.2, 0.3, y), -1, -0.8 * sm(-0.1, 0.05, z)]; }, tone: light });
+    let i = 0; for (const [layer, n] of [[0, 14], [1, 15]]) for (const side of [-1, 1]) for (let k = 0; k < n; k++) { // each lies over the edge of the next, as tiles do, or they'd cut through one another
+      const t = (k + 0.5 + layer * 0.3) / n, z = mix(0.127, -0.1, min(1, t * 1.12)), root = scalp((PART * (1 - sm(0.55, 0.95, t)) + side * 0.004) * 1.02, MY + sqrt(max(0, 0.0274 - z * z)), MZ + z), a = unit(root[0], root[1] - MY, root[2] - MZ), b = dir(side * mix(1.98, 3.16, t ** 0.85), 0.13), w = Math.acos(min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2])), way = [], M = 11, J = (q) => rnd(i * 7 + q), over = sm(0.55, 0.8, t), lap = unit(side * over, 0, over - 1);
+      const late = layer ? 0 : 0.4 * sm(0.45, 0.8, t), pile = 0.0026 * n * max(0, min(t - 0.42, 1 - t)); // they crowd together at the crown, so each comes out from under the last there, and the lower layer starts further down, out of sight
+      for (let j = 0; j <= M; j++) { const s = j / M, u = mix(late, 1, s), p = sin((1 - u) * w) / sin(w), q = sin(u * w) / sin(w), high = 0.05 * sin(u * PI) * sm(0.5, 0, t), c = scalp(a[0] * p + b[0] * q, MY + a[1] * p + b[1] * q + high, MZ + a[2] * p + b[2] * q), o = under(cut, c[1], lift(c) + mix(-0.013, 0.0045 + 0.0075 * layer + pile * sm(0.75, 0.2, u), sm(0, 0.17, s)) + 0.0025 * J(9) * (1 - sm(0.4, 0.6, t)), 0.013 + pile); way.push([c[0] + c[3] * o, c[1] + c[4] * o, c[2] + c[5] * o, c[3] + lap[0] * 0.42, c[4], c[5] + lap[2] * 0.42]); }
+      let [x, y, zz] = way[M]; const o = unit(x, 0, zz - 0.02), end = mix(-0.075, -0.155, sm(0.1, 0.6, t)) - 0.05 * J(3) + 0.035 * layer, steps = 9, fall = (y - end) / steps, wave = 0.0032 + 0.003 * J(5), at = J(6) * 6; for (let j = 1; j <= steps; j++) { y -= fall; const s = j / steps; x = x * (1 - 0.022 * sm(0, 0.3, s) * sm(1, 0.5, s)) + o[0] * (0.0035 - 0.004 * s) + wave * sin(j * 0.95 + at); zz += o[2] * (0.0035 - 0.005 * s) + wave * 0.6 * cos(j * 0.8 + at); way.push([x, y, zz, o[0] + lap[0] * 0.42, 0.02 + 0.3 * max(0, s - 0.6), o[2] + lap[2] * 0.42]); }
+      lay(H, way, { w: 0.0215 * (0.8 + 0.4 * J(1)), h: 0.0088, root: 0.35, belly: 0.25, tip: 3.6, dark: 0.34, glow: 1.2, groove: 0.26, tone: (0.8 + 0.14 * layer) * (0.84 + 0.32 * J(2)) }, i++);
+    }
+  },
+  ponytail: (H, cut) => tied(H, cut, [0, 0.252, -0.182], 0.03),
+  bun: (H) => {
+    const s = scalp(0, 0.352, -0.112), B = s.slice(0, 3), n = s.slice(3), C = [0, B[1] + n[1] * 0.052, B[2] + n[2] * 0.052], f = [0, -n[2], n[1]]; tied(H, 0, B, 0.028); // wound round on itself, and the end tucked in
+    for (const s of [-1, 1]) lay(H, Array.from({ length: 7 }, (_, k) => { const t = (k / 6 - 0.5) * 0.088; return [C[0], C[1] + n[1] * t, C[2] + n[2] * t, 0, f[1] * s, f[2] * s]; }), { w: 0.043, h: 0.043, root: 0.55, belly: 0.45, tip: 3, dark: 0.1, tone: 0.7 }, 80 + s);
+    for (let i = 0; i < 9; i++) lay(H, Array.from({ length: 11 }, (_, k) => { const s = k / 10, p = mix(2.55, 0.05, s), a = i * 0.698 + s * 2.5, X = sin(p) * cos(a), Y = sin(p) * sin(a), Z = cos(p) * 0.86, u = [X, n[1] * Z + f[1] * Y, n[2] * Z + f[2] * Y], r = 0.046; return [C[0] + u[0] * r, C[1] + u[1] * r, C[2] + u[2] * r, ...u]; }), { w: 0.0205, h: 0.0115, root: 0.5, belly: 0.4, tip: 3, tone: 0.86 + 0.22 * rnd(i) }, i + 90);
+  },
+};
+
+// The tail of a ponytail, which hangs from the back of the head.
+export const TAIL = [0, 0.252, -0.182];
+export const tailGeo = () => cached('ponytail', () => {
+  const H = begin(), spine = [[0.264, -0.168], [0.254, -0.187], [0.24, -0.2025], [0.212, -0.217], [0.172, -0.2225], [0.124, -0.221], [0.072, -0.2155], [0.02, -0.208], [-0.032, -0.201]], fat = [0.012, 0.0125, 0.0138, 0.026, 0.034, 0.0345, 0.029, 0.0195, 0.008];
+  for (let i = 0; i < 11; i++) { const inner = i > 7, a = (i / (inner ? 3 : 8)) * PI * 2 + 0.3, long = 1 - 0.18 * rnd(i + 4); lay(H, spine.map(([y, z], k) => { const r = fat[k] * (inner ? 0.35 : 0.72), q = a + k * 0.12; return [cos(q) * r + 0.004 * sin(k + i), mix(0.25, y, long), z + sin(q) * r, cos(q), 0.05, sin(q)]; }), { w: 0.0185, h: 0.011, root: 0.45, belly: 0.4, tip: 2.4, tone: 0.86 + 0.24 * rnd(i + 5) }, i + 60); }
+  return finish(H);
+});
+
+// ------------------------------------------------------------------ beards
+const mouth = (x) => 0.043 + 0.115 * sm(0.062, 0.165, abs(x)); // no higher than this, or it would cover the mouth
+const swoosh = (H, out, k, up = 1) => { for (const side of [-1, 1]) for (const [y0, y1, y2, w, r] of [[0.113, 0.106, 0.098, 0.0125, 0.012], [0.117, 0.115, 0.109, 0.011, 0.0165], [0.107, 0.0985, 0.0905, 0.0095, 0.0085]]) lay(H, trace([side * 0.004, y0, 0.16], (x, y, z, s) => [side, (s < 0.5 ? y1 - y0 : (y2 - y1) + 0.05 * up * s * s) / (out * 0.5), -0.2], out, 9), { w: w * k, h: 0.0085 * k, root: 0.55, belly: 0.3, tip: 2.1, ride: () => r * k - 0.004, tone: 0.86 + 0.3 * rnd(y0 * 999) }, y0 * 1e4 + side); };
+const BEARDS = {
+  tash: (H) => swoosh(H, 0.094, 1.12, 1.7),
+  goatee: (H) => { // a tuft on the chin, coming to a point, and a small moustache to keep it company
+    for (const [row, n, y, wide, long] of [[3, 9, 0.013, 0.088, 0.05], [2, 9, 0.024, 0.094, 0.058], [1, 7, 0.0345, 0.08, 0.064], [0, 5, 0.0425, 0.05, 0.068]]) for (let i = 0; i < n; i++) { const u = (i + 0.5) / n - 0.5, way = trace([u * wide, y - 0.05 * u * u, 0.14], (x) => [-x * 6, -1, 0.2], long * (0.9 + 0.2 * rnd(i + row * 9)), 8); lay(H, way, { w: (0.62 * wide) / n + 0.0035, h: 0.0062, root: 0.5, belly: 0.4, tip: 2, dark: 0.36, groove: 0.3, ride: (s) => -0.005 + (0.014 + 0.0026 * (3 - row) + 0.017 * s) * sm(0, 0.42, s) * (1 - 0.5 * abs(u)), tone: (0.78 + 0.05 * (3 - row)) * (0.86 + 0.28 * rnd(i + row * 5)) }, i + 500 + row * 20); }
+    swoosh(H, 0.066, 0.8, -0.6);
+  },
+  full: (H) => {
+    const high = (s) => mouth(s[0]) + 0.05 * sm(0.098, 0.136, abs(s[0])) * sm(0.02, 0.05, s[2]), A = 1.66, line = (s) => min(high(s) - s[1], (A - abs(atan2(s[0], s[2] - MZ))) * 0.16, s[1] + 0.012, 0.5), chinny = (s) => sm(0.08, 0.0, s[1]) * sm(0.02, 0.1, s[2]);
+    const flow = (x, y, z) => [-x * (1.2 + 5 * sm(0.09, 0.03, y)), -1, 0.7 * sm(0.13, 0.03, z) * sm(0.02, 0.09, y) + 0.3 * sm(0.05, 0.12, z)]; // up to meet the sideburns, down and forward from there, and all of it in to the chin
+    // The same kind of cap, over the jaw instead of the crown. Its columns stop at the back edge and its rows start at the top one, so that both are clean.
+    const cols = [-A - 0.12, -A - 0.05, ...Array.from({ length: 41 }, (_, i) => mix(-A, A, i / 40)), A + 0.05, A + 0.12], rows = [-0.02, -0.009, 0, 0.004, 0.009, 0.016, 0.025], C = cols.length, M = 20, R = rows.length + M, first = H.n, L = [];
+    const at = (a, y) => scalp(sin(a) * 0.16, y, MZ + cos(a) * 0.16), tops = cols.map((a) => { let y = 0.1; for (let i = 0; i < 9; i++) y = mix(y, high(at(a, y)), 0.7); return y; });
+    for (let j = 0; j < R; j++) cols.forEach((a, i) => { const y = j < rows.length ? tops[i] - rows[j] : mix(tops[i] - rows[rows.length - 1], -0.03, (j - rows.length + 1) / M), s = at(a, y), e = line(s), k = -0.004 + 0.0047 * sm(-0.0085, -0.0005, e) + (0.008 + 0.018 * chinny(s)) * sm(0, 0.03, e); L.push(k); H.pos.push(s[0] + s[3] * k, s[1] + s[4] * k, s[2] + s[5] * k); H.nor.push(s[3], s[4], s[5]); H.flow.push(...flat(flow(...s), s[3], s[4], s[5]), min(1.4, max(0, e) / 0.009)); H.uv.push(a * 0.15, 0.5); const t = 0.62 + 0.16 * sm(-0.02, 0.14, s[1]); H.col.push(t, t, t); });
+    for (let j = 0; j + 1 < R; j++) for (let i = 0; i + 1 < C; i++) { const a = j * C + i, b = a + 1, c = a + C, d = c + 1; if ([a, b, c, d].every((q) => L[q] < -0.0015)) continue; H.idx.push(first + a, first + c, first + b, first + b, first + c, first + d); } H.n += R * C;
+    for (let row = 0; row < 7; row++) for (let i = 0, n = row < 2 ? 17 : 23; i < n; i++) { // laid on in rows from the bottom up, each over the roots of the one below, so there are only long tips to be seen
+      const J = (k) => rnd(i * 3 + row * 71 + k), a = mix(-1.52, 1.52, (i + 0.5 * (row % 2) + 0.5 * J(1)) / n), ys = at(a, 0.05), top = tops[Math.round(((a + A) / (2 * A)) * 40) + 2], y = mix(-0.004, top - 0.003, (row + 0.35 * J(2)) / 6), s = at(a, y); if (line(s) < 0.0015) continue; const chin = chinny(s), way = trace(s, flow, mix(0.074, 0.062, chin) + 0.024 * J(3) + 0.028 * chin * (row > 2 ? 1 : 0.6), 8), m = way.length - 1;
+      lay(H, way, { w: 0.0125 * (0.75 + 0.55 * J(4)), h: 0.0066, root: 0.16, belly: 0.4, tip: 2, dark: 0.36, groove: 0.34, ride: (q, k) => -0.004 + 0.008 * sm(0, 0.03, line(way[k])) + (0.0085 + 0.0045 * J(5) + 0.02 * chinny(way[min(m, k)]) + 0.012 * chin * q) * sm(0, 0.5, q), tone: (0.76 + 0.2 * sm(-0.02, 0.15, ys[1] * 0 + y)) * (0.84 + 0.32 * J(6)) }, i + 700 + row * 40);
+    }
+    for (let i = 0; i < 13; i++) { const x0 = ((i + 0.5) / 13 - 0.5) * 0.118; lay(H, trace([x0, 0.0405 + 0.0065 * sm(0.022, 0.008, abs(x0)) + 0.9 * x0 * x0, 0.15], (x) => [-x * 5, -1, 0.1], 0.032, 6), { w: 0.0062, h: 0.0046, root: 0.35, belly: 0.4, tip: 2, sides: 6, ride: (s) => -0.003 + 0.017 * s, tone: 0.8 + 0.2 * rnd(i) }, i + 990); } // under the lip
+    swoosh(H, 0.092, 1.12, -0.9);
+  },
+};
+export const beardGeo = (k) => cached(`beard-${k}`, () => { const H = begin(); BEARDS[k](H); return finish(H); });
+/**
+ * His left eyebrow: short hairs laid along the forehead, blunt towards the nose and thin at the temple. It's drawn in its own frame, facing straight out of the skin, so it can be tilted without either
+ * end coming away. `sitBrow` puts one `y` up the face, leaning back just as far as the forehead does there. Low down it rides out over the eyelid.
+ */
+const BROW = [0.064, 0.258], YAW = 0.48;
+export const sitBrow = (b, y) => { const q = y - 0.24; b.position.y = y; b.position.z = 0.1372 - 0.354 * q - 4.39 * q * q + 0.0145 * sm(0.26, 0.236, y); b.rotation.x = -Math.atan(0.354 + 8.78 * q); };
+export const browGeo = () => cached('brow', () => {
+  const H = begin(), bow = (x) => -5 * (x - BROW[0]) ** 2; for (let i = 0; i < 16; i++) { const row = i % 4, u = (Math.floor(i / 4) + (row % 2) * 0.45) / 3.45, x0 = mix(0.0305, 0.078, u), off = (row - 1.5) * 0.0033 * (1 - 0.6 * u); lay(H, trace([x0, BROW[1] + bow(x0) + off, 0.14], (x) => [1, -10 * (x - BROW[0]) - off * 20 + 0.5 * sm(0.05, 0.03, x) * (row - 0.5) * 0.3, 0], 0.034 - 0.007 * u, 6), { w: mix(0.0048, 0.0036, u), h: mix(0.006, 0.0042, u), root: 0.45, belly: 0.4, tip: 2.2, dark: 0.36, sides: 6, ride: () => 0.0012, tone: 0.84 + 0.3 * rnd(i + 3) }, i + 900); }
+  const g = finish(H), at = new Object3D(); at.position.x = BROW[0]; sitBrow(at, BROW[1]); at.rotation.y = YAW; at.updateMatrix(); const back = at.matrix.invert(), F = g.attributes.flow, v = new Vector3(); g.applyMatrix4(back); for (let i = 0; i < F.count; i++) { v.fromBufferAttribute(F, i).transformDirection(back); F.setXYZ(i, v.x, v.y, v.z); } return g;
+});
+/** A head of hair. `cut` is how high the rim of a hat comes, if there's one on it. */
+export const hairGeo = (kind, cut) => cached(`hair-${kind}-${cut ?? ''}`, () => { const H = begin(); HAIR[kind](H, cut); return finish(H); });
