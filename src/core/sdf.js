@@ -183,6 +183,17 @@ export function paint(geo, color) {
   return geo;
 }
 
+/** Deform a sculpt and carry its smooth normals along with the surface. */
+export function reshape(geo, f, e = 0.003) {
+  const g = geo.clone(), P = g.attributes.position, N = g.attributes.normal;
+  for (let i = 0; i < P.count; i++) {
+    const x = P.getX(i), y = P.getY(i), z = P.getZ(i), nx = N.getX(i), ny = N.getY(i), nz = N.getZ(i), k = abs(ny) < 0.9 ? [nz, 0, -nx] : [0, -nz, ny], l = sqrt(k[0] ** 2 + k[1] ** 2 + k[2] ** 2) || 1, [a, b, c] = k.map((v) => v / l), u = ny * c - nz * b, v = nz * a - nx * c, w = nx * b - ny * a; // two ways along the surface
+    const o = f(x, y, z), p = f(x + a * e, y + b * e, z + c * e), q = f(x + u * e, y + v * e, z + w * e), A = p.map((s, j) => s - o[j]), B = q.map((s, j) => s - o[j]), n = [A[1] * B[2] - A[2] * B[1], A[2] * B[0] - A[0] * B[2], A[0] * B[1] - A[1] * B[0]], s = (n[0] * nx + n[1] * ny + n[2] * nz < 0 ? -1 : 1) / (sqrt(n[0] ** 2 + n[1] ** 2 + n[2] ** 2) || 1);
+    P.setXYZ(i, ...o); N.setXYZ(i, n[0] * s, n[1] * s, n[2] * s);
+  }
+  g.computeBoundingSphere(); return g;
+}
+
 const cache = new Map();
 /** Builds a geometry once and reuses it for the life of the page. */
 export function cached(key, make) {

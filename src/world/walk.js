@@ -1,18 +1,22 @@
 import { clamp, lerp, smooth } from '../core/tween.js';
 
-const { abs, atan2, ceil, cos, exp, floor, hypot, min, max, PI, round, sin } = Math;
+const { abs, atan2, cos, exp, floor, hypot, min, max, PI, round, sin } = Math;
 const angle = (a) => atan2(sin(a), cos(a));
 
 // Distances run along the original route. Round the inside of each corner
 // with a short quadratic arc, staying clear of the wall and the door jamb.
-function route(origin, points, size) {
+function route(origin, points, size, speed) {
   const segments = [];
   let a = origin, length = 0;
   for (const b of points) {
     const dx = b.x - a.x, dz = b.z - a.z, d = hypot(dx, dz);
     if (d < 1e-6) continue;
     const prev = segments.at(-1), radius = prev ? min(0.48 * size, d * 0.45, prev.length * 0.45) : 0;
-    segments.push({ start: length, length: d, x: a.x, z: a.z, dx: dx / d, dz: dz / d, yaw: atan2(dx, dz), radius });
+    // A runner starts turning his shoulders before his feet reach the
+    // corner. Keep his track tight, but allow time to face the new direction.
+    const turn = max(radius, speed * 0.113), lead = prev ? min(prev.length * 0.5, turn) : 0;
+    segments.push({ start: length, length: d, x: a.x, z: a.z, dx: dx / d, dz: dz / d,
+      yaw: atan2(dx, dz), radius, lead, follow: min(d * 0.5, turn) });
     length += d;
     a = b;
   }
@@ -21,13 +25,14 @@ function route(origin, points, size) {
     let line = segments[0];
     for (let i = 1; i < segments.length; i++) {
       const next = segments[i], offset = distance - next.start, r = next.radius;
-      if (offset < -r) break;
-      if (offset < r) {
-        const u = (offset + r) / (2 * r), a = -r * (1 - u) ** 2, b = r * u * u;
+      if (offset < -next.lead) break;
+      if (offset < next.follow) {
+        const u = clamp((offset + r) / (2 * r));
+        const a = -r * (1 - u) ** 2 + min(0, offset + r), b = r * u * u + max(0, offset - r);
         return {
           x: next.x + a * line.dx + b * next.dx,
           z: next.z + a * line.dz + b * next.dz,
-          yaw: line.yaw + angle(next.yaw - line.yaw) * smooth(0, 1, u),
+          yaw: line.yaw + angle(next.yaw - line.yaw) * smooth(-next.lead, next.follow, offset),
         };
       }
       line = next;
@@ -53,25 +58,27 @@ function localFoot(root, point, size, side, width, lift, pitch, arc, urgent) {
 
 // A half turn takes several small steps. The outside foot catches up
 // while the inside foot bears the weight, then they trade places.
+const pivotSteps = delta => abs(delta) < 1.62 ? 2 : abs(delta) < 2.28 ? 3 : 4;
+const turnTime = delta => 0.102 * abs(delta) + 0.098 * smooth(0, 0.72, abs(delta));
 function pivot(point, from, delta, t, size) {
-  const count = max(2, ceil(abs(delta) / 1.06) + 1), beat = clamp(t) * count;
+  const count = pivotSteps(delta), beat = clamp(t) * count;
   const root = { ...point, yaw: from + delta * smooth(0, 1, t) };
   // Each foot starts square and finishes facing the same direction.
   const heading = i => i < 0 ? 0 : i >= count - 2 ? 1 : smooth(0, count, i + 1.5);
   const feet = [-1, 1].map((side) => {
     const first = side * delta > 0 ? 0 : 1;
     const i = first + 2 * floor((beat - first) / 2);
-    const q = smooth(0, 1, beat - i), up = sin(PI * q) * smooth(0, 1.1, abs(delta));
+    const q = smooth(0, 1, beat - i), up = sin(PI * q) * smooth(0, 1.55, abs(delta));
     const yaw = from + delta * lerp(heading(i - 2), heading(i), q);
-    return localFoot(root, { ...point, yaw }, size, side, 0.105, 0.064 * up, 0.16 * up, 0.028 * up, false);
+    return localFoot(root, { ...point, yaw }, size, side, 0.105, 0.032 * up, 0.115 * up, 0.017 * up, false);
   });
-  return { root, feet, weight: 0, lead: angle(from + delta - root.yaw) };
+  return { root, feet, weight: 0, lead: angle(from + delta - root.yaw), dip: sin(PI * clamp(t)) * smooth(0, 1.25, abs(delta)) };
 }
 
 export class Walk {
   constructor(root, points, speed, endYaw, size, urgent) {
     const start = { x: root.position.x, z: root.position.z, yaw: root.rotation.y };
-    this.route = route(start, points, size);
+    this.route = route(start, points, size, speed);
     this.size = size;
     this.urgent = urgent;
     const v = speed / size;
@@ -88,9 +95,14 @@ export class Walk {
     this.last = this.marks[this.count];
     this.startTurn = angle(this.first.yaw - start.yaw);
     this.endTurn = angle((endYaw ?? this.last.yaw) - this.last.yaw);
-    this.before = abs(this.startTurn) * 0.116;
-    this.after = abs(this.endTurn) * 0.13;
-    this.duration = distance / v + (distance ? 0.16 : 0);
+    this.before = turnTime(this.startTurn);
+    this.after = turnTime(this.endTurn);
+    // Long running strides used to go from rest to full speed in just a few
+    // frames. Give each end of a sprint part of an extra beat to gather speed
+    // or brake. The spacing and phase of all the contacts are unchanged.
+    this.beatTime = (distance / v + (distance ? 0.16 : 0)) / (this.count + 1);
+    this.ramp = 0.32 * smooth(2.95, 6.4, v);
+    this.duration = (this.count + 1 + 2 * this.ramp) * this.beatTime;
     this.time = 0;
     this.pace = 1; // how fast the clock runs for him: nought while he's stopped to look at something
     this.rush = 1;
@@ -132,7 +144,9 @@ export class Walk {
 
   /** Has him stop within `t` seconds, at the last moment when both feet are down. False if there's no time to. */
   halt(t) {
-    const beat = this.duration / (this.count + 1), n = floor((this.time + t - this.before) / beat - 1.06), at = this.before + (n + 1.06) * beat;
+    if (!this.beatTime) return false;
+    const offset = 1.06 + this.ramp, n = floor((this.time + t - this.before) / this.beatTime - offset);
+    const at = this.before + (n + offset) * this.beatTime;
     if (n < 0 || n > this.count - 1 || at < this.time + 0.25) return false;
     this.stopAt = at; return true;
   }
@@ -163,7 +177,8 @@ export class Walk {
     }
     // A beat to set off and a short closing step. Ease the distance at
     // either end while matching the cruising speed at both joins.
-    const beat = (this.count + 1) * elapsed / this.duration;
+    const ease = time => this.ramp * max(0, 1 - time / (this.beatTime * (0.9 + this.ramp))) ** 2;
+    const beat = elapsed / this.beatTime - this.ramp + ease(elapsed) - ease(this.duration - elapsed);
     const total = this.step * this.count;
     let d = beat * this.step - this.reach;
     if (d < this.reach) d = (d + this.reach) ** 2 / (4 * this.reach);

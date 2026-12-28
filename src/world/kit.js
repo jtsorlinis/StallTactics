@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { cachedCanvas } from '../core/textures.js';
 import { cached } from '../core/sdf.js';
+import { welded } from '../core/forge.js';
 
 export const FONT = '"Overpass Variable", "Overpass", Arial, sans-serif';
 
@@ -94,14 +95,28 @@ export function plateMaterial(texture, { rough = 0.35, metal = 0, emissive = 0 }
 }
 
 /** Enamel number plate for a urinal, in the venue's sign colours. */
-export function numberPlate(n, sign) {
-  return signTexture(`num${n}${sign.bg}${sign.fg}`, 256, 256, (c, w) => {
-    c.fillStyle = sign.bg; c.beginPath(); c.roundRect(8, 8, w - 16, w - 16, 46); c.fill();
-    c.lineWidth = 9; c.strokeStyle = sign.fg; c.beginPath(); c.roundRect(24, 24, w - 48, w - 48, 32); c.stroke();
-    c.fillStyle = sign.fg; c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.font = `900 ${n > 9 ? 128 : 154}px ${FONT}`;
-    c.fillText(n, w / 2, w / 2 + 14);
+export function numberPlate(n, sign, width, depth) {
+  const geo = cached(`enamel-${width}-${depth}`, () => {
+    const p = new THREE.Shape(), r = width * 0.16, a = width / 2 - r - 0.004;
+    for (const [x, y, angle] of [[a, a, 0], [-a, a, 1], [-a, -a, 2], [a, -a, 3]]) p.absarc(x, y, r, angle * Math.PI / 2, (angle + 1) * Math.PI / 2, false);
+    const g = new THREE.ExtrudeGeometry(p, { depth: 0.013, bevelSize: 0.004, bevelThickness: 0.004, bevelSegments: 3, curveSegments: 5 });
+    const { position, uv } = g.attributes;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, position.getX(i) / width + 0.5, position.getY(i) / width + 0.5);
+    g.translate(0, 0, 0.004);
+    if (!depth) return g;
+    const back = new RoundedBoxGeometry(width * 0.76, width * 0.6, depth, 1, 0.006);
+    back.attributes.uv.array.fill(0.018);
+    return welded([[back, 0, 0, -depth / 2], [g]]);
   });
+  const map = signTexture(`num${n}${sign.bg}${sign.fg}`, 256, 256, (c, w) => {
+    c.fillStyle = sign.bg; c.fillRect(0, 0, w, w);
+    c.lineWidth = 10; c.strokeStyle = sign.fg; c.beginPath(); c.roundRect(16, 16, w - 32, w - 32, 29); c.stroke();
+    c.fillStyle = sign.fg; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.font = `900 ${n > 9 ? 163 : 199}px ${FONT}`;
+    c.fillText(n, w / 2, w / 2 + (n > 9 ? 15 : 18), 200);
+  });
+  const enamel = std(0xffffff, 0.44, 0.025, { map, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.21 });
+  return shadows(new THREE.Mesh(geo, enamel), false);
 }
 
 export const glowTexture = () => cachedCanvas('glow', 128, 128, (c, w) => {
@@ -128,6 +143,17 @@ export const footprints = () => cachedCanvas('feet', 256, 384, (c, w, h) => {
 export const ringTexture = () => cachedCanvas('ring', 256, 320, (c, w, h) => {
   const r = (m, k) => { c.beginPath(); c.roundRect(m, m * 1.15, w - 2 * m, h - 2.3 * m, k); }; c.fillStyle = 'rgba(10,14,22,.86)'; r(10, 54); c.fill();
   c.strokeStyle = '#fff'; c.lineWidth = 13; r(23, 44); c.stroke();
+});
+
+/** An occupied destination. Keep the white bar readable on dark floors
+ * and a dark keyline around the rim for polished or patterned tiles. */
+export const reservedTexture = () => cachedCanvas('reserved', 256, 256, (c) => {
+  c.translate(128, 128);
+  const disc = (r, color) => {
+    c.fillStyle = color; c.beginPath(); c.arc(0, 0, r, 0, 2 * Math.PI); c.fill();
+  };
+  disc(127, '#330d17'); disc(121, '#fffaf4'); disc(113, '#e83b26');
+  c.beginPath(); c.roundRect(-69, -27, 138, 54, 8); c.fillStyle = '#fff'; c.fill();
 });
 
 /** Soft pool of colour on the floor under one slot. */

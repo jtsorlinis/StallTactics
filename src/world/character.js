@@ -13,7 +13,7 @@ import { hairGeo, beardGeo, browGeo, sitBrow, tailGeo, TAIL } from './hair.js';
 import { hatGeo, trimGeo, capBadge, badgeTexture, UNDER } from './hats.js';
 import { RIG, BUILD, shoulderX, topGeo, trousersGeo, beltGeo, buckleGeo, bareArmsGeo, bareLegsGeo, sockGeo, handGeo, tieGeo, neckGeo } from './body.js';
 import { BALL, bend, pairGeo, rollOf } from './shoes.js';
-import { HERO_W, TIE, FOLDS, heroGeo, heroArms, heroHand, heroPalm, heroNeck, heroCollar, heroTie } from './hero.js';
+import { HERO_W, TIE, FOLDS, heroGeo, heroArms, heroHand, heroCollar, heroTie } from './hero.js';
 import { packGeo, FAST } from './packs.js';
 import { specsGeo, phonesGeo, scarfGeo, scarfEnd, HANG, OUT, cigarGeo, emberGeo } from './wear.js';
 import { LAPEL, SWATCH, swatchAt, topFolds, legFolds } from './tailor.js';
@@ -188,7 +188,7 @@ function clothMaterial({ color = 0xffffff, rough = 0.82, map = null, metal = 0, 
         vec2 grow = vec2(dFdx(vFab.w), dFdy(vFab.w)); float px = max(length(dFdx(vViewPosition)), length(dFdy(vViewPosition))), off = abs(vFab.w - 0.5) / max(length(grow), 1e-5) * px, armhole = exp(-pow(off / max(0.0024, px * 0.8), 2.0)) * min(1.0, 0.0034 / px); diffuseColor.rgb *= 1.0 - 0.42 * armhole; // where the sleeve is set in` : ''}
         ${hair ? `vec3 grain = normalize(vFlow.xyz); float comb = vLock.x * 760.0 + 1.9 * sin(vLock.x * 291.0 + 1.0) + 1.3 * sin(vLock.x * 133.0) + vLock.y * 0.8, perPx = fwidth(comb), fine = 1.0 - smoothstep(0.6, 1.9, perPx); float strand = 0.55 * sin(comb) * fine + 0.45 * sin(comb * 2.37 + 0.7) * (1.0 - smoothstep(0.6, 1.9, perPx * 2.37));
         float cover = vFlow.w > 1.5 ? 1.0 : uMost * smoothstep(0.0, 1.0, vFlow.w);
-        float shorn = step(1.5, vLock.y), strip = max(1.0 - shorn, 1.0 - smoothstep(0.0195, 0.0235, abs(vAt.x))); vec3 cell = vAt / 0.0014; float grit = (fract(sin(dot(floor(cell), vec3(12.99, 78.23, 37.72))) * 43758.5453) - 0.5) * (1.0 - smoothstep(0.35, 0.9, 0.6 * length(fwidth(cell)))); cover *= mix(0.46 + 0.6 * grit, 1.0, strip); diffuseColor.rgb *= mix(0.07, 1.0, strip); // see cap()
+        float shorn = step(1.5, vLock.y), strip = max(1.0 - shorn, 1.0 - smoothstep(0.0195, 0.0235, abs(vAt.x))); vec3 cell = vAt / 0.0014; float grit = (fract(sin(dot(floor(cell), vec3(12.99, 78.23, 37.72))) * 43758.5453) - 0.5) * (1.0 - smoothstep(0.35, 0.9, 0.6 * length(fwidth(cell)))); cover += 0.87 * grit * cover * (1.0 - cover); cover *= mix(0.46 + 0.6 * grit, 1.0, strip); diffuseColor.rgb *= mix(0.07, 1.0, strip); // see cap()
         ${frizz ? `vec3 fz = vAt * 430.0; fz += 1.5 * sin(fz.yzx * 0.31 + 2.0) + 0.8 * sin(fz.zxy * 0.73); float close = 1.0 - smoothstep(0.8, 2.6, length(fwidth(fz))), knot = dot(sin(fz), cos(fz.yzx)); vec3 tilt = cos(fz) * cos(fz.yzx) - sin(fz.zxy) * sin(fz); diffuseColor.rgb *= mix(0.86, 0.72 + 0.34 * smoothstep(-1.0, 1.0, knot), close);
         vec3 fc = vAt * 165.0; fc += 1.3 * sin(fc.zxy * 0.41 + 1.0); float far = 1.0 - smoothstep(0.9, 2.4, length(fwidth(fc))); vec3 clump = cos(fc) * cos(fc.yzx) - sin(fc.zxy) * sin(fc); diffuseColor.rgb *= 1.0 + 0.13 * far * dot(sin(fc), cos(fc.yzx)); float busy = fwidth(vColor.g); diffuseColor.rgb *= mix(1.0, 0.86 / max(vColor.g, 0.3), smoothstep(0.08, 0.4, busy) * 0.75);` : ''} float afar = ${frizz ? '0.0' : 'smoothstep(0.12, 0.4, max(length(dFdx(vViewPosition)), length(dFdy(vViewPosition))) * 10.0 / clamp(vColor.r, 0.04, 1.0))'}; diffuseColor.rgb *= mix(vColor.g, vColor.b, 0.85 * afar); // see evenOut()
         diffuseColor.rgb = mix(uScalp * (1.0 - 0.25 * smoothstep(0.0, 0.3, cover)), diffuseColor.rgb * (1.0 + 0.15 * strand), cover); // clipped short towards the neck, where the skin shows through` : ''}
@@ -198,7 +198,14 @@ function clothMaterial({ color = 0xffffff, rough = 0.82, map = null, metal = 0, 
       .replace('#include <opaque_fragment>', `vec3 toEye = normalize(vViewPosition), up = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz), lamp = directionalLights[0].color; float facing = saturate(dot(normal, toEye)), rimF = pow(1.0 - facing, 3.0), nl = dot(normal, directionalLights[0].direction);${hair ? ' rimF *= smoothstep(0.3, 0.85, 1.0 - saturate(dot(normalize(vOut), toEye))); // round the outline of the head, and not down the side of every lock' : ''}
         outgoingLight += uRim * rimF * (0.25 + diffuseColor.rgb * (1.0 - 0.4 * diffuseColor.g)) * smoothstep(-0.7, 0.15, dot(normal, up)); // it comes from overhead, so not on the underside of a hem
         ${own}
-        ${ghost ? 'diffuseColor.a *= 0.5 + 0.5 * pow(1.0 - facing, 1.6); outgoingLight = mix(outgoingLight, diffuseColor.rgb * 1.5, 0.6);' : ''}
+        ${ghost ? `
+          // A transparent centre so the fixture still reads, edged in gold.
+          // Let the rim keep its width as the row recedes.
+          float edge = facing * facing, px = clamp(fwidth(edge), .007, .25);
+          float hem = 1. - smoothstep(.045 + .5 * px, .072 + 1.4 * px, edge);
+          diffuseColor.a *= .52 + .32 * (1. - facing) + .72 * hem;
+          outgoingLight = mix(vec3(1.22,.46,.015) + .14 * outgoingLight, vec3(3.1,1.85,.24), hem);
+        ` : ''}
         #include <opaque_fragment>`);
   };
   m.customProgramCacheKey = () => `cloth${map ? 1 : 0}${coat ? 1 : 0}${ghost ? 1 : 0}${weave ? 1 : 0}${pile ? 1 : 0}${soft ? 1 : 0}${hair ? 1 : 0}${heat ? 1 : 0}${frizz ? 1 : 0}${folds ? 1 : 0}${years ? 1 : 0}`;
@@ -268,7 +275,7 @@ const JOINTS = ['hipX', 'hipY', 'hipZ', 'hipRX', 'hipRY', 'hipRZ', 'spX', 'spY',
 // feet: x, z on the floor, lift, pitch (heel up +), yaw (toes out), knee splay
 const FOOT = ['x', 'z', 'y', 'p', 'r', 'k'];
 const X_AXIS = new THREE.Vector3(1, 0, 0), Y_AXIS = new THREE.Vector3(0, 1, 0);
-const v0 = new THREE.Vector3(), v1 = new THREE.Vector3(), vx = new THREE.Vector3(), vy = new THREE.Vector3(), vz = new THREE.Vector3(), q0 = new THREE.Quaternion(), q1 = new THREE.Quaternion(), m0 = new THREE.Matrix4();
+const v0 = new THREE.Vector3(), v1 = new THREE.Vector3(), vx = new THREE.Vector3(), vy = new THREE.Vector3(), vz = new THREE.Vector3(), q0 = new THREE.Quaternion(), q1 = new THREE.Quaternion(), palmTilt = new THREE.Euler(), m0 = new THREE.Matrix4();
 const wrap = (a) => Math.atan2(sin(a), cos(a));
 const pulse = (x, a, b, c, d) => smooth(a, b, x) * (1 - smooth(c, d, x));
 // Every joint is on a spring, so a pose lands with a little overshoot and then settles. Each part of the body keeps
@@ -280,9 +287,30 @@ const spring = (s, to, w, z, dt) => {
   const x = s.x - to, wd = w * Math.sqrt(1 - z * z), e = Math.exp(-z * w * dt), c = cos(wd * dt), n = sin(wd * dt), b = (s.v + z * w * x) / wd;
   s.x = to + e * (x * c + b * n); s.v = e * (s.v * c - (z * w * b + wd * x) * n);
 };
-// What a change of mind does to the body before the new pose arrives: a start (up), a sag (down), a flinch (back).
-// Shoulder and elbow angles that bring the hands together in front of the chest, and that hold them apart, for each build.
-const CLAP = { slim: [[-0.58, 0.75, 0.16, -1.38], [-0.33, 0.17, 0.33, -1.65]], mid: [[-0.72, 0.95, 0.12, -1.27], [-0.36, 0.2, 0.17, -1.65]], big: [[-1.11, 1.23, 0.13, -1.1], [-0.64, 0.32, 0.17, -1.56]] };
+// Keep the palms parallel at impact. Solve the last shoulder angle for
+// the distance left to cover, including the extra width of a padded coat.
+function clap(p, width, left, right, lift) {
+  const size = (width - 0.174) / 0.098, fore = 0.205;
+  for (const a of ['l', 'r']) {
+    const s = a === 'l' ? -1 : 1, apart = s < 0 ? left : right;
+    const bend = -1.45 + 0.29 * size - 0.16 * apart, yaw = -0.91 + 0.66 * apart;
+    const dx = 0.0434 + 0.155 * apart - width + fore * sin(bend) * sin(yaw);
+    p[a + 'E'] = bend;
+    p[a + 'sX'] = -0.77 - 0.49 * size + (0.17 + 0.19 * size) * apart + lift;
+    p[a + 'sY'] = s * yaw;
+    p[a + 'sZ'] = s * Math.asin(clamp(dx / ((RIG.upper + fore * cos(bend)) * cos(yaw)), -1, 1));
+  }
+}
+
+// A loose fold. Put one forearm under the other, with the wrists turned
+// towards the opposite sleeve. A broad chest pushes the elbows out.
+function fold(p, width) {
+  const b = clamp((width - 0.174) / 0.083);
+  p.rsX = -1.26 - 0.51 * b; p.rsY = -1.25 + 0.08 * b; p.rsZ = -0.60 - 0.35 * b; p.rE = -1.17 + 0.18 * b;
+  p.rwX = -0.51 - 0.04 * b; p.rwY = 0.42 + 0.13 * b; p.rwZ = -0.31 + 0.09 * b;
+  p.lsX = -2.54 - 0.03 * b; p.lsY = 1.425 + 0.03 * b; p.lsZ = 1.31 - 0.12 * b; p.lE = -1.48 - 0.02 * b;
+  p.lwX = 1.37 + 0.61 * b; p.lwY = -1.33 + 0.02 * b; p.lwZ = 1.61 + 0.63 * b;
+}
 // The same for a smoker's arm: shoulder, elbow and wrist while he holds it by his side, clear of any divider there, and with the end of it between his lips.
 const SMOKE = { slim: [[-0.09, 0.56, 0.61, -1.91, 0.12, 0.33, 0], [-1.43, -0.79, 0.65, -1.71, -0.08, 1.38, 0.06]], mid: [[-0.02, 0.55, 0.52, -1.99, 0.12, 0.31, 0], [-1.49, -0.83, 0.52, -1.67, -0.09, 1.37, 0.07]], big: [[0.08, 0.5, 0.36, -2.11, 0.13, 0.26, 0], [-1.71, -0.86, 0.22, -1.56, -0.1, 1.37, 0.06]] };
 // And for somebody scratching the back of his head, or his seat.
@@ -350,7 +378,7 @@ export class Character {
     const shod = shoesOf(k), [leather, trim, rubber] = shoeColors(shod, k); this.roll = rollOf(shod, RIG.ankle); const polish = { oxford: 0.27, western: 0.34, boot: 0.44, moon: 0.5 }[shod] ?? 0.72;
     const shoes = [['upper', { color: leather, rough: polish }], ['trim', { color: trim, rough: shod === 'moon' || shod === 'sandal' ? 0.55 : 0.85 }], ['sole', { color: rubber, rough: 0.72 }], ...(shod === 'sandal' ? [['buckle', { color: 0xd9b25a, rough: 0.3, metal: 0.8 }]] : [])].map(([part, o]) => [pairGeo(shod, part), this.mat({ ...o, tint: true })]); for (const [geo, mat] of shoes) this.wear(geo, mat);
     for (const A of [this.L, this.R]) {
-      A.hand = this.add(A.el, handGeo(), k.gloves ? this.mat({ color: k.gloves, rough: 0.6 }) : skin, 0, -0.205, 0); A.hand.scale.set(-A.s * 1.3, 1.22, 1.28); // thumbs forward, fingers curl inwards
+      A.hand = this.add(A.el, handGeo(k.applaud), k.gloves ? this.mat({ color: k.gloves, rough: 0.6 }) : skin, 0, -0.205, 0); A.hand.scale.set(-A.s * 1.3, 1.22, 1.28); // thumbs forward, fingers curl inwards
     }
     const inHair = new THREE.Color(k.hair && k.hair !== 'mohawk' ? k.hairColor : 0x3a2417).multiplyScalar(0.62), face = this.mat({ color: k.skin, rough: 0.56, tint: true, soft: SKIN_GLOW, years: { much: new THREE.Vector4(one.old, one.freckles, one.shave * (k.skin >> 16 > 0x80 ? 1 : 0.6), 0), stubble: inHair.lerp(skin.color, 0.12) } }); face.color = skin.color; // one colour between them, so a flush reaches both
     this.add(this.head, headGeo(one), face); this.add(this.spine, neckGeo(k.build), skin);
@@ -405,13 +433,15 @@ export class Character {
   }
 
   buildPlayer() {
+    this.headLift = 0;
     this.roll = rollOf('hero', RIG.ankle); const y = this.mat({ color: PLAYER, rough: 0.43, coat: 0.38, tint: !this.ghost, soft: VINYL_GLOW }); this.skinMat = y;
     const of = (o) => (this.ghost ? y : this.mat({ tint: true, ...o })), leather = of({ color: 0x24407a, rough: 0.3 }), rubber = of({ color: 0xf3ead6, rough: 0.7 });
-    this.wear(heroGeo(), y); this.wear(heroArms(), y); this.add(this.spine, heroNeck(), y); for (const [part, mat] of [['upper', leather], ['trim', rubber], ['sole', rubber]]) this.wear(pairGeo('hero', part), mat);
+    this.wear(heroGeo(), y); this.wear(heroArms(), y);
+    for (const [part, mat] of [['upper', leather], ['trim', rubber], ['sole', rubber]]) this.wear(pairGeo('hero', part), mat);
     for (const A of [this.L, this.R]) { A.hand = this.add(A.el, heroHand(), y, 0, -0.205, 0); A.hand.scale.x = A.s; }
     if (!this.ghost) {
-      this.palms = [heroHand(), heroPalm()]; this.add(this.spine, heroCollar(), this.mat({ color: 0xfbf8f0, rough: 0.7, tint: true }));
-      const links = [this.spine]; for (const [i, at] of TIE.entries()) { const n = new THREE.Bone(); n.position.set(...at); links[i].add(n); links.push(n); this.swings.push({ n, x: { x: 0, v: 0 }, z: { x: 0, v: 0 }, k: [4, 2.6, 2.2][i], turn: [0.08, 0.05, 0.05][i], w: [11, 9.5, 8.5][i], lo: [-0.02, -0.06, -0.06][i], hi: [1, 0.5, 0.45][i], hang: i ? 0.05 : 0.6 }); }
+      this.add(this.spine, heroCollar(), this.mat({ color: 0xfbf8f0, rough: 0.7, tint: true }));
+      const links = [this.spine]; for (const [i, at] of TIE.entries()) { const n = new THREE.Bone(); n.position.set(...at); links[i].add(n); links.push(n); this.swings.push({ n, x: { x: 0, v: 0 }, z: { x: 0, v: 0 }, k: [4, 2.6, 2.2][i], turn: [0.08, 0.05, 0.05][i], w: [11, 9.5, 8.5][i], lo: [0.006, -0.01, -0.015][i], hi: [1, 0.5, 0.45][i], hang: i ? 0.05 : 0.6 }); }
       this.root.updateMatrixWorld(true); this.tie = this.wear(heroTie(), this.mat({ map: club(), rough: 0.46, tint: true }), new THREE.Skeleton(links));
     }
     this.flushed = { value: 0 }; this.headMat = this.ghost ? y : this.mat({ color: PLAYER, rough: 0.4, coat: 0.48, soft: VINYL_GLOW, heat: this.flushed });
@@ -489,16 +519,24 @@ export class Character {
 
   pose(dt) {
     const p = Object.fromEntries(JOINTS.map((k) => [k, 0])), t = this.t, s = this.seed, st = this.stateT, F = [-1, 1].map((q) => ({ x: q * 0.105, z: 0, y: 0, p: 0, r: q * 0.14, k: q * 0.14 })), [lf, rf] = F;
+    let striking = 0, fanL = 0, fanR = 0;
     const breathe = sin(t * 1.7 + s), br = breathe * 0.014; // breathing in: the chest comes up and the shoulders with it, and the head stays level
     const add = { hipX: 0, spX: 0, spY: 0, hdX: 0, hdY: 0, hdZ: 0, lE: 0, rE: 0 }; // shivers and nods: too quick for a spring to carry, so they go straight on
     p.lsZ = -0.12 - br; p.rsZ = 0.12 + br; p.lE = p.rE = -0.22; p.spX = -breathe * 0.016; p.hdX = breathe * 0.01; p.hipY = -0.008; p.sq = breathe * 0.004;
     let k = 12, fk = 11;
     const hands = (a = 1) => {
-      const reach = this.player ? 0.88 : 1.04;
-      p.lsX = p.rsX = this.player ? -0.11 * a : -0.3 * a;
-      p.lsY = reach; p.rsY = -reach;
-      p.lsZ = -0.13 - br; p.rsZ = 0.13 + br;
-      p.lE = p.rE = this.player ? -1.06 * a : -1.2 * a;
+      if (this.player) {
+        // One palm wraps over the knuckles of the other. Pitch both shoulders
+        // together so the fingers stay in contact as he raises his hands.
+        const lift = (1 - a) * 0.24 + br;
+        p.lsX = -0.159 + lift; p.lsY = 0.953; p.lsZ = -0.155; p.lE = -0.986;
+        p.rsX = -0.217 + lift; p.rsY = -0.939; p.rsZ = 0.101; p.rE = -0.925;
+        p.lwX = -0.33; p.lwY = -0.135; p.lwZ = 0.482;
+        p.rwX = -0.218; p.rwY = 0.141; p.rwZ = -0.118;
+      } else {
+        p.lsX = p.rsX = -0.3 * a; p.lsY = 1.04; p.rsY = -1.04;
+        p.lsZ = -0.13 - br; p.rsZ = 0.13 + br; p.lE = p.rE = -1.2 * a;
+      }
     };
     const wide = (w, out = 0.28) => { lf.x = -w; rf.x = w; lf.r = -out; rf.r = out; lf.k = -out; rf.k = out; };
     // How this one stands: feet close or planted, square on or with his weight on one hip and the other foot let out in front.
@@ -514,7 +552,7 @@ export class Character {
         const bank = clamp(-this.yawV * 0.018, -0.18, 0.18);
         const shift = over * weight;
         p.hipX = -shift * lerp(0.032, 0.012, run) * G.roll;
-        p.hipY = -0.009 - weight * (0.012 + 0.006 * G.bounce + 0.026 * run + (0.023 * G.bounce + 0.029 * run) * down);
+        p.hipY = -0.009 - (this.gait.dip ?? 0) * 0.013 - weight * (0.012 + 0.006 * G.bounce + 0.026 * run + (0.023 * G.bounce + 0.029 * run) * down);
         p.hipRZ = -shift * 0.047 * G.roll;
         p.hipRY = weight * cross * 0.15;
         p.spX = weight * (0.063 + 0.14 * run + 0.024 * down) + G.stoop;
@@ -532,10 +570,10 @@ export class Character {
         p.rE = min(-0.05, -0.23 - weight * (0.12 + G.loose + run * 0.73) - give);
         p.lsZ -= (0.066 + G.wide) * weight; p.rsZ += (0.066 + G.wide) * weight; p.lsY = G.wide * weight; p.rsY = -G.wide * weight;
         if (this.urgent) {
-          hands(0.98);
+          hands(0.98 + 0.085 * shift);
           p.spX += 0.12; p.hdX -= 0.09;
           p.spY *= 0.69; p.hdY += p.spY * 0.45;
-          p.lsX += shift * 0.064; p.rsX -= shift * 0.064;
+
         }
         k = 32;
         break;
@@ -613,7 +651,7 @@ export class Character {
         const twist = pulse(cycle, 0.27, 0.34, 0.56, 0.63);
         const cross = pulse(cycle, 0.61, 0.69, 0.9, 1), fore = pulse(cycle, 0.6, 0.655, 0.935, 0.99), over = pulse(cycle, 0.63, 0.7, 0.88, 0.95), hump = 4 * over * (1 - over); // one foot goes forward and then across the other, over the floor, and comes back round the same way
         const step = (1 - twist - cross) * (0.035 + 0.09 * u);
-        hands(0.95 + 0.065 * u);
+        hands(0.95 + 0.065 * u - 0.068 * w);
         p.hipX = -w * (0.018 + 0.029 * u) * (1 - 0.6 * cross) + 0.07 * cross; // crossed, he stands on the leg behind, and that's straight: bent, its knee would be in the way of the other
         p.hipY = -0.028 - u * 0.041 * (1 - cross) + bounce * 0.014 * u * (1 - 0.5 * cross) - twist * 0.023 + 0.012 * cross;
         p.hipRZ = w * 0.064 * u; p.hipRY = w * twist * 0.26 + 0.4 * cross;
@@ -621,7 +659,7 @@ export class Character {
         p.spZ = -w * 0.115 * u; p.hdX = -0.076 - u * 0.13 + 0.043 * bounce * u;
         p.hdZ = sin(beat - 0.53) * 0.087 * u + 0.15 * cross;
         p.hdY = 0.16 * sin(beat * 0.5) + 0.23 * cross; p.sq = 0.013 * bounce * u;
-        p.lsX -= 0.05 * w; p.rsX += 0.05 * w;
+
         for (const [i, foot] of F.entries()) {
           const side = i ? 1 : -1, lift = max(0, side * w);
           foot.x = i ? lerp(0.103, 0.035, cross) : lerp(-0.103, 0.185, over); foot.z = i ? -0.03 * cross : 0.1 * fore + 0.08 * hump;
@@ -662,24 +700,106 @@ export class Character {
       }
       case 'yikes': {
         const hopT = sin(st * 8), startle = pulse(st, 0, 0.12, 0.18, 0.47);
-        wide(0.14, 0.4); p.lsX = p.rsX = -0.43 - startle * 0.5; p.rsY = 0.38; p.rsZ = 0.71 + startle * 0.32; p.rwY = -0.41; p.rwZ = 0.17; p.lsY = -p.rsY; p.lsZ = -p.rsZ; p.lwY = -p.rwY; p.lwZ = -p.rwZ; // both hands up out of it, close in: there may be a divider either side of him
-        p.lE = p.rE = -2.36; p.hdX = 0.46 - startle * 0.78; p.spX = 0.12 - startle * 0.22;
+        wide(0.14, 0.4);
+        // Flinch away from the splash. The far palm stays lower so it
+        // doesn't bridge the gap under the head as he looks down.
+        for (const a of ['l', 'r']) {
+          const side = a === 'r' ? 1 : -1, far = side * (this.lookYaw ?? 0) < 0;
+          p[a + 'sX'] = far ? -0.16 - startle * 0.18 : -0.43 - startle * 0.5;
+          p[a + 'sY'] = side * (far ? 0.53 : 0.38);
+          p[a + 'sZ'] = side * (far ? 0.53 + startle * 0.17 : 0.71 + startle * 0.32);
+          p[a + 'E'] = far ? -1.73 : -2.36;
+          p[a + 'wY'] = -side * 0.41; p[a + 'wZ'] = side * 0.17;
+        }
+        p.hdX = 0.46 - startle * 0.78; p.spX = 0.12 - startle * 0.22;
         lf.y = max(0, hopT) * 0.16; rf.y = max(0, -hopT) * 0.16; lf.p = 0.5 * max(0, hopT); rf.p = 0.5 * max(0, -hopT); p.hipX = hopT * 0.04; // a wet foot droops from the ankle
         p.spZ = hopT * 0.12; p.hipZ = -0.052; p.hop = 0.099 * startle; k = 15; fk = 24; break;
       }
       case 'cheer': {
-        const T = 0.92, q = (st % T) / T, air = clamp((q - 0.24) / 0.46), up = q > 0.24 && q < 0.7 ? 4 * air * (1 - air) : 0, crouch = q < 0.24 ? sin((q / 0.24) * PI) : 0, land = q > 0.7 ? sin(((q - 0.7) / 0.3) * PI) : 0, side = Math.floor(st / T) % 2 ? 1 : -1;
-        p.hop = up * 0.24; p.hipY = -0.01 - crouch * 0.13 - land * 0.08; p.sq = up * 0.05 - land * 0.05 - crouch * 0.03; const a = 1 - crouch * 0.75; p.lsZ = -0.4 - 2.3 * a + sin(t * 16) * 0.12 * up; p.rsZ = 0.4 + 2.3 * a - sin(t * 16) * 0.12 * up; p.lE = p.rE = -0.3 - crouch * 0.8; p.rwY = 1.2 * a; p.lwY = -p.rwY; p.rwZ = sin(t * 16 - 0.8) * 0.22 * up; p.lwZ = -p.rwZ; p.hdX = -0.12 - up * 0.2 + crouch * 0.2; p.hdZ = side * 0.1 * up; p.spX = crouch * 0.25 - up * 0.08; p.hipRY = side * up * 0.25;
-        lf.y = up * (side > 0 ? 0.16 : 0.05); rf.y = up * (side > 0 ? 0.05 : 0.16); lf.p = rf.p = up * 0.5 + (q > 0.2 && q < 0.26 ? 0.4 : 0); wide(0.12 + up * 0.04); k = 26; fk = 26; break;
+        const T = 0.92, q = (st % T) / T, air = clamp((q - 0.24) / 0.46), up = 4 * air * (1 - air);
+        const crouch = pulse(q, 0, 0.113, 0.13, 0.24), land = pulse(q, 0.7, 0.805, 0.82, 1);
+        const side = Math.floor(st / T) % 2 ? 1 : -1;
+        p.hop = up * 0.23; p.hipY = -0.013 - crouch * 0.13 - land * 0.08;
+        p.sq = up * 0.05 - land * 0.05 - crouch * 0.03;
+        // Gather before the first jump. On the following bounces the
+        // arms stay up, bending at the elbow as he takes the weight.
+        const lift = smooth(0.035, 0.232, st), fan = this.role === 'stadium';
+        // Elbows lead the hands up and forward. Let one hand trail on
+        // takeoff. The supporter pumps one arm, the others raise both.
+        for (const a of ['l', 'r']) {
+          const s = a === 'r' ? 1 : -1;
+          const rise = smooth(0.033, 0.244, st - (s < 0 ? 0.038 : 0));
+          const gather = sin(rise * PI), bob = crouch + land * 0.74;
+          p[a + 'sZ'] = s * (0.32 + rise * (2.35 - 0.39 * bob - (0.012 + s * side * 0.028) * up));
+          p[a + 'sY'] = -s * (0.64 * gather + rise * (0.085 + 0.6 * bob));
+          p[a + 'E'] = -0.32 - 0.68 * gather - bob * (0.79 + 0.13 * s * side);
+          p[a + 'wY'] = s * rise * (1.28 - 0.16 * bob);
+          p[a + 'wZ'] = s * sin(t * 16 - 0.8) * 0.22 * up;
+        }
+        if (fan) {
+          p.lsX = -0.24; p.lsY = 0.56; p.lsZ = -0.18; p.lE = -1.21 - 0.55 * up;
+          p.lwY = -0.67; p.hop *= 0.76;
+        }
+        p.hdX = -0.12 - up * 0.2 + crouch * 0.2; p.hdZ = side * 0.1 * up;
+        p.spX = crouch * 0.25 - up * 0.08; p.hipRY = side * up * 0.25;
+        lf.y = up * (side > 0 ? 0.16 : 0.05); rf.y = up * (side > 0 ? 0.05 : 0.16);
+        lf.p = rf.p = up * 0.5 + 0.39 * pulse(q, 0.142, 0.24, 0.26, 0.345);
+        wide(0.12 + up * 0.04); k = lerp(12, 24, lift); fk = 26; break;
       }
       case 'clap': {
+        // Unlink the pilot's hands behind his back before bringing
+        // them forward. A straight swing would cut through his coat.
+        const start = st - (this.role === 'airport' ? 0.23 : 0);
+        if (start < 0) {
+          const forward = smooth(0.07, 0.22, st);
+          wide(0.1, 0.22); k = 14;
+          p.lsX = p.rsX = 0.89 - forward * 1.18;
+          p.rsZ = 0.39 - forward * 0.1; p.lsZ = -p.rsZ;
+          p.lE = p.rE = -0.21 - forward * 0.16;
+          break;
+        }
         // `tempo` is claps a second, and `claps` counts them: his hands meet each time it passes a whole number.
-        this.claps += dt * (this.tempo ?? 4); const q = this.claps % 1, apart = pulse(q, 0, 0.45, 0.6, 1), [shut, open] = CLAP[this.look?.build ?? 'mid'], at = (i) => lerp(shut[i], open[i], apart), slow = clamp(1.6 - (this.tempo ?? 4) * 0.3);
-        p.lsX = p.rsX = at(0); p.lsY = at(1); p.rsY = -at(1); p.rsZ = at(2); p.lsZ = -at(2); p.lE = p.rE = at(3);
-        const w = sin(this.claps * PI * (slow > 0.5 ? 1 : 0.5) + s); wide(0.12, 0.2); p.hipX = w * 0.016; p.hipRZ = -w * 0.02; p.spZ = w * 0.03; p.spX = -0.05 + 0.05 * apart * slow; p.hdX = -0.03 - 0.08 * apart * slow; p.hipY = -0.012 - 0.012 * (1 - apart); k = 34; break;
+        this.claps += dt * (this.tempo ?? 4); const q = this.claps % 1, slow = clamp(1.6 - (this.tempo ?? 4) * 0.3);
+        // His left hand does most of the travelling. The other palm
+        // takes the blow and gives a little as they spring apart.
+        const solo = this.tempo < 2, apart = this.claps < 0.5 ? 1
+          : q > 0.64 ? 1 - clamp((q - 0.64) / 0.34) ** 1.65 : 1 - (1 - clamp((q - 0.048) / 0.54)) ** 2;
+        const bias = solo ? 0.73 : sin(3 * s) * 0.24, amplitude = solo ? 0.82 : 0.84 + 0.16 * sin(s);
+        const l = apart * (1 + bias) * amplitude;
+        const r = apart * (1 - bias) * amplitude + (solo && this.claps >= 1 ? 0.15 * pulse(q, 0.04, 0.14, 0.17, 0.44) : 0);
+        clap(p, this.R.sh.position.x, l, r, solo ? 0 : sin(s * 2) * 0.11);
+        striking = smooth(0.1, 0.22, start); fanL = lerp(-0.116, 0.18, l); fanR = lerp(-0.116, 0.18, r);
+        // Let the first raise settle, then keep the hands exactly on the beat.
+        const w = sin(this.claps * PI * (slow > 0.5 ? 1 : 0.5) + s); wide(0.12, 0.2); p.hipX = w * 0.016; p.hipRZ = -w * 0.02; p.spZ = w * 0.03; p.spX = -0.05 + 0.05 * apart * slow; p.hdX = -0.03 - 0.08 * apart * slow; p.hipY = -0.012 - 0.012 * (1 - apart); k = start < 0.19 ? 13 : 27; break;
       }
       case 'wave': p.rsZ = 2.55 + sin(t * 9) * 0.22; p.rE = -0.5; p.hdZ = 0.06; p.hipRZ = 0.03; k = 10; break;
-      default: { const w = sin(t * 0.6 + s); p.hipX = w * 0.02; p.hipRZ = -w * 0.02; p.spZ = w * 0.02; p.hdY = sin(t * 0.45 + s) * 0.2; }
+      default: {
+        const w = sin(t * 0.6 + s);
+        p.hipX = w * 0.02; p.hipRZ = -w * 0.02; p.spZ = w * 0.02; p.hdY = sin(t * 0.45 + s) * 0.2;
+        if (!this.role) break;
+        // A beat of silence before the first clap. Give everyone a
+        // different way of sizing the new arrival up.
+        stood();
+        switch (this.role) {
+          case 'bar':
+            fold(p, this.R.sh.position.x);
+            p.hipX += 0.035; p.spX -= 0.08; p.hdZ -= 0.11; wide(0.17, 0.31); break;
+          case 'office':
+            p.spX += 0.13; p.hipZ -= 0.055; p.hdZ += 0.05; p.lsX = -0.13; p.rE = -0.46; break;
+          case 'airport':
+            wide(0.086, 0.22); p.spX -= 0.04;
+            reach(p, 'r', [0.81, -1.1, 0.15, -0.88, -1.1, -0.59, -0.67], 1);
+            reach(p, 'l', [1, -1.4, 0.31, -1.12, -0.8, -0.57, -0.42], 1); break;
+          case 'stadium':
+            wide(0.18, 0.3); p.hipX -= 0.057; p.hipRZ += 0.06; p.spZ -= 0.13;
+            reach(p, 'r', [0.97, -0.66, 0.94, -1.69, 0.02, 0.41, 0.28], 1);
+            p.hdZ += 0.14; break;
+          case 'casino':
+            wide(0.145, 0.29); p.hipX -= 0.035; p.spX -= 0.095; p.hdZ += 0.14; p.lsZ -= 0.095; break;
+          case 'orbital':
+            p.spX += 0.14; p.spZ += 0.09; p.hdZ += 0.27; p.hipZ -= 0.04; p.lE = p.rE = -0.55; break;
+        }
+      }
     }
     if (this.cigar && this.state !== 'smoke') { const q = this.smokeSide > 0 ? 1 : -1, R = q > 0 ? 'r' : 'l'; reach(p, R, SMOKE[this.look.build][0], 1); p[`${R}sY`] -= q * 0.6; p[`${R}sZ`] -= q * 0.18; this.drag = damp(this.drag ?? 0, 0, 7, dt); } // whatever else he does, he doesn't let go of it
     if (this.nodT < 0.9) add.hdX += sin((this.nodT / 0.45) * PI * 2) * 0.12 * sin((this.nodT / 0.9) * PI) ** 0.7; // twice, the second smaller
@@ -703,14 +823,34 @@ export class Character {
       const T = SPRING[i]; if (!T) { j[q] = damp(j[q], p[q], 40, dt); return; } // a hop is where he is, not a pose
       S.x = j[q]; S.v = jv[q]; spring(S, p[q], T[0] ? k * 1.6 * T[0] : 40, T[1], dt); j[q] = S.x; jv[q] = S.v;
     });
+    if (striking) for (const arm of ['l', 'r']) for (const joint of ['sX', 'sY', 'sZ', 'E']) {
+      const q = arm + joint;
+      j[q] = lerp(j[q], p[q], striking); jv[q] *= 1 - striking;
+    }
     spring(L, 0, 16, 0.45, dt); // the pitch forward on stopping and back on setting off; the arms and head are a beat behind it
     this.root.position.y = j.hop * this.size; const w = 1 - j.sq * 0.5; this.root.scale.set(this.size * w, this.size * (1 + j.sq), this.size * w);
     this.hips.position.set(j.hipX + add.hipX, RIG.hip + j.hipY, j.hipZ); this.hips.rotation.set(j.hipRX, j.hipRY, j.hipRZ);
     this.spine.rotation.set(j.spX + add.spX + L.x, j.spY + add.spY, j.spZ); this.head.rotation.set(j.hdX + add.hdX - L.x * 0.4, j.hdY + add.hdY, j.hdZ + add.hdZ, 'YXZ');
     this.L.sh.rotation.set(j.lsX - L.x * 0.7, j.lsY, j.lsZ); this.R.sh.rotation.set(j.rsX - L.x * 0.7, j.rsY, j.rsZ); this.L.el.rotation.x = j.lE + add.lE; this.R.el.rotation.x = j.rE + add.rE; for (const { n, el, k } of this.folds) n.rotation.x = el.rotation.x * k;
     // wrists are loose: a hand trails whichever way its arm is swinging
-    for (const [A, sh, el, x, y, z] of WRISTS) { const h = this[A].hand; if (!h.isMesh) continue; h.userData.wr = damp(h.userData.wr ?? 0, clamp(-(jv[sh] + jv[el]) * 0.045, -0.55, 0.55), 13, dt); h.rotation.set(h.userData.wr + j[x], j[y], j[z]); if (this.palms && st > 0.07) h.geometry = this.palms[OPEN.includes(this.state) ? 1 : 0]; } // his fingers open or close while his arm is on its way, too quick to catch
-
+    for (const [A, sh, el, x, y, z] of WRISTS) {
+      const arm = this[A], h = arm.hand;
+      if (!h.isMesh) continue;
+      h.userData.wr = damp(h.userData.wr ?? 0, clamp(-(jv[sh] + jv[el]) * 0.045, -0.55, 0.55), 13, dt);
+      h.rotation.set(h.userData.wr + j[x], j[y], j[z]);
+      if (striking) {
+        const wrist = q0.copy(arm.sh.quaternion).multiply(arm.el.quaternion).invert();
+        wrist.multiply(q1.setFromEuler(palmTilt.set(-2.43, 0, arm.s < 0 ? -fanL : fanR)));
+        h.quaternion.slerp(wrist, striking);
+        (h.userData.clap ??= new THREE.Quaternion()).copy(h.quaternion);
+      } else if (h.userData.clap && this.state === 'cheer' && st < 0.16) {
+        h.quaternion.slerp(h.userData.clap, 1 - smooth(0, 0.16, st));
+      }
+      if (this.player && !this.ghost) {
+        const to = OPEN.includes(this.state) ? 1 : 0;
+        h.morphTargetInfluences[0] = damp(h.morphTargetInfluences[0], to, 26 * smooth(0, 0.082, st), dt);
+      }
+    }
     for (let i = 0; i < 2; i++) {
       const f = this.f[i], g = F[i];
       let lift = 0;
@@ -766,19 +906,29 @@ export class Character {
   follow(dt) {
     if (!(this.player || this.ants || this.swings.length || this.pack) || dt <= 0) return;
     const j = this.j, r = this.root, b = this.bob, yaw = r.rotation.y;
-    // Track the actual neck in world space so a lean still pulls the head
+    // Track the pivot in world space so a lean still pulls the head
     // and loose accessories in the right direction after a turn.
-    const neck = this.spine.localToWorld(v0.set(0, RIG.head, 0));
-    const { x: ax, y: ay, z: az } = neck;
+    const { x: ax, y: ay, z: az } = this.spine.localToWorld(v0.set(0, RIG.head, 0));
     if (!this.anchor) { this.anchor = true; Object.assign(b, { x: ax, y: ay, z: az, vx: 0, vy: 0, vz: 0 }); }
     for (let left = min(dt, 0.1); left > 1e-5; left -= 0.012) { const h = min(left, 0.012); for (const [q, vq, to] of [['x', 'vx', ax], ['y', 'vy', ay], ['z', 'vz', az]]) { b[vq] += ((to - b[q]) * 260 - b[vq] * 17) * h; b[q] += b[vq] * h; } }
-    const lx = clamp(b.x - ax, -0.09, 0.09), ly = clamp(b.y - ay, -0.045, 0.06), lz = clamp(b.z - az, -0.09, 0.09), ox = lx * cos(yaw) - lz * sin(yaw), oz = lx * sin(yaw) + lz * cos(yaw);
+    const lx = 0.09 * Math.tanh((b.x - ax) / 0.09), ly = clamp(b.y - ay, -0.045, 0.06), lz = 0.09 * Math.tanh((b.z - az) / 0.09), ox = lx * cos(yaw) - lz * sin(yaw), oz = lx * sin(yaw) + lz * cos(yaw);
     if (this.player) {
-      const stride = this.gait?.weight ?? 0;
-      this.head.position.set(ox * 0.75, RIG.head + (ly > 0 ? 0.03 * Math.tanh(ly / 0.03) : max(-0.023, ly)) * (1 - 0.44 * stride) + 0.008, oz * (0.75 - 0.48 * stride));
+      const stride = this.gait?.weight ?? 0, q = clamp(b.vy * 0.035, -0.07, 0.07);
       this.ball.rotation.set(oz * (1.15 - 0.92 * stride), 0, -ox * 1.32);
-      const q = clamp(b.vy * 0.035, -0.07, 0.07);
-      this.ball.scale.set(1 - q * 0.5, 1 + q, 1 - q * 0.5); this.ball.position.y = PLAYER_HEAD * (1 + q) + 0.005; // squashed down onto his neck, not up off it
+      this.ball.scale.set(1 - q * 0.5, 1 + q, 1 - q * 0.5);
+      this.ball.position.y = PLAYER_HEAD * (1 + q) + 0.005;
+      // Float just above the collar. A shorter downstroke keeps the
+      // head clear of the knot even when a foot lands hard.
+      const range = ly > 0 ? 0.024 : 0.009;
+      const bob = range * Math.tanh(ly / range) * (1 - 0.44 * stride);
+      // He turns about the base of the head. Restore the height lost to
+      // that arc and leave room for the far shoulder on a deep twist.
+      const drop = this.ball.position.y - v0.copy(this.ball.position).applyQuaternion(this.head.quaternion).y;
+      const turn = 0.012 * smooth(0.6, 1, abs(j.spY));
+      // In the steep portrait shot let him dip under his head a little.
+      // At the top of the bounce this keeps the floor markers in view.
+      const lift = max(turn, this.headLift * (0.94 - 4 * (j.hipY + bob)));
+      this.head.position.set(ox * 0.75, RIG.head + lift + bob + drop, oz * (0.75 - 0.48 * stride));
     }
     this.ants?.forEach(({ n, s }) => { n.rotation.z = -s * (this.wild ? 0.75 : 0.35) - ox * 5 + sin(this.t * 2.1 + s) * 0.04 + (this.wild ? sin(this.t * 37 + s * 2) * 0.09 : 0); n.rotation.x = oz * 5 + j.hdX * -0.2 + sin(this.t * 1.7 + s * 2) * 0.05; });
     // What hangs off him trails behind when he sets off, flies out when he turns, and stays plumb when he tips his head.
@@ -803,6 +953,7 @@ export class Character {
     if (this.hero) {
       const q = this.hero.material.uniforms, grin = this.state === 'cheer', hot = m === 'strain', bad = this.state === 'shame' || this.state === 'facepalm' || this.state === 'yikes' || this.state === 'cough';
       const worried = this.state === 'dance' || this.urgent;
+      const asking = this.state === 'dance' && this.lookK > 0.02 && this.lookPitch < 0 && !hot;
       const gasp = this.state === 'yikes' || this.state === 'cough';
       const beat = sin(this.stateT * 3.3);
       let F;
@@ -811,12 +962,14 @@ export class Character {
       else if (gasp) F = { open: 1.24, o: 1.32, c: -0.2, w: 0.027, by: 0.02, bt: -0.38, blush: 0.77 };
       else if (bad) F = { open: 0.75, o: 0.17, c: -0.86, w: 0.037, by: 0.004, bt: -0.62, q: 1, blush: 1 };
       else if (hot) F = { open: 1.12, tense: smooth(0.25, 0.55, beat), o: 0.48, c: -0.52, w: 0.041, by: 0.007, bt: -0.59, q: 1, blush: 0.93 };
-      else if (worried) F = { open: 1 + 0.11 * u, o: 0.29 * smooth(0.2, 0.62, u), c: lerp(0.3, -0.8, clamp(u * 1.7)), w: 0.037, by: 0.007 * u, bt: -0.78 * u, q: 0.64 * u, blush: u };
+      else if (asking)
+        F = { open: 1.15, o: 0.45 + 0.1 * beat, c: -0.42, w: 0.03, by: 0.012, bt: -0.52, blush: 0.62 };
+      else if (worried) F = { open: 1 + 0.11 * u, o: (0.46 + 0.05 * beat) * smooth(0.2, 0.60, u), c: lerp(0.32, -0.83, clamp(u * 1.7)), w: 0.041, by: (0.008 + 0.004 * beat) * u, bt: -0.83 * u, q: 0.55 * u, blush: u };
       else F = { open: 1, o: 0, c: 0.66, w: 0.036, by: 0, bt: 0, blush: 0.18 };
       q.sweat.value = d(q.sweat.value, worried || bad ? smooth(0.15, 0.55, u) : 0, 9);
       this.heroOpen = d(this.heroOpen ?? 1, F.open, 18); q.open.value = this.heroOpen * (1 - shut);
       q.happy.value = d(q.happy.value, F.happy ?? 0, 22); q.tense.value = d(q.tense.value, F.tense ?? 0, 26);
-      q.g.value = d(q.g.value, worried && !bad && m !== 'bliss' ? 0.85 : 0); q.o.value = d(q.o.value, F.o); q.c.value = d(q.c.value, F.c); q.w.value = d(q.w.value, F.w); q.q.value = d(q.q.value, F.q ?? 0); q.t.value = this.t; q.blush.value = d(q.blush.value, F.blush ?? 0, 5); q.browY.value = d(q.browY.value, F.by); q.browT.value = d(q.browT.value, F.bt);
+      q.g.value = d(q.g.value, worried && !asking && !bad && m !== 'bliss' ? 0.99 : 0); q.o.value = d(q.o.value, F.o); q.c.value = d(q.c.value, F.c); q.w.value = d(q.w.value, F.w); q.q.value = d(q.q.value, F.q ?? 0); q.t.value = this.t; q.blush.value = d(q.blush.value, F.blush ?? 0, 5); q.browY.value = d(q.browY.value, F.by); q.browT.value = d(q.browT.value, F.bt);
       q.look.value.set(d(q.look.value.x, clamp(side * 0.05 + dartX * 0.014, -0.02, 0.02), 16), d(q.look.value.y, clamp(rise * 0.04 + dartY * 0.006, -0.012, 0.014), 16));
       this.heat = d(this.heat ?? 0, hot ? clamp((u - 0.55) * 1.7) : bad ? 0.55 : 0, 4); this.flushed.value = this.heat; return;
     }
@@ -853,6 +1006,14 @@ export class Character {
 
   /** Where his forearms are, each from the elbow to the fingertips, put into `out` from number `i` on. */
   forearms(out, i) { for (const A of [this.L, this.R]) { A.el.getWorldPosition(out[i++]); A.hand.localToWorld(out[i++].set(0, this.ball ? -0.115 : -0.07, 0)); } }
+
+  /** Keep even the tallest hat out of the numbers, measured at rest so
+   * looking up and down never changes a character's stature. */
+  fitUnder(clearance) {
+    const height = RIG.hip + RIG.spine + RIG.head + (this.crown + 0.19) * this.head.scale.y;
+    this.size = Math.min(this.size, clearance / height);
+    this.root.scale.setScalar(this.size);
+  }
   /** How far the top of his hat, or his hair, is above the middle of his head. */
   get crown() {
     if (this.tall == null) { const b = new THREE.Box3(), to = new THREE.Matrix4(); this.tall = 0.2; this.head.updateWorldMatrix(true, true); const back = this.head.matrixWorld.clone().invert(); this.head.traverse((o) => { if (!o.isMesh) return; if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); this.tall = max(this.tall, b.copy(o.geometry.boundingBox).applyMatrix4(to.multiplyMatrices(back, o.matrixWorld)).max.y - 0.19); }); }

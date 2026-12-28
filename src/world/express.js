@@ -6,7 +6,7 @@ import { cached } from '../core/sdf.js';
 import { box, cyl, plane, std, glow, signTexture, FONT } from './kit.js';
 import { surf, chrome, porcelain, cans, spread, overhead, many } from './venues.js';
 import { bin, brushed, cove, fit, suitcase } from './fittings.js';
-import { run, welded } from '../core/forge.js';
+import { bar, run, swept, welded } from '../core/forge.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { outside } from './scenery.js';
 
@@ -36,14 +36,27 @@ export function carriageMood(c) {
   };
 }
 
-const WIN = { w: 1.4, h: 0.7, y: 2.41, r: 0.13 };
+const WIN = { w: 1.4, h: 0.7, y: 2.51, r: 0.13 };
 const paneGeo = () => cached('train-pane', () => { const s = new THREE.Shape(), { w, h, r } = WIN, x = -w / 2, y = -h / 2; s.moveTo(x + r, y); s.lineTo(x + w - r, y); s.absarc(x + w - r, y + r, r, -Math.PI / 2, 0); s.lineTo(x + w, y + h - r); s.absarc(x + w - r, y + h - r, r, 0, Math.PI / 2); s.lineTo(x + r, y + h); s.absarc(x + r, y + h - r, r, Math.PI / 2, Math.PI); s.lineTo(x, y + r); s.absarc(x + r, y + r, r, Math.PI, Math.PI * 1.5); return new THREE.ShapeGeometry(s, 10); });
+
+// The aluminium pressing rolls back to the wall on the outside. A dark double lip
+// grips the pane and tucks into the inside of the pressing. Both follow its corners.
+const surround = (rubber) => cached(rubber ? 'train-seal' : 'train-rim', () => {
+  const shape = rubber ? [
+    [-0.035, -0.009, 0.005], [-0.009, 0.008], [-0.009, 0.029], [-0.047, 0.029, 0.003],
+    [-0.05, 0.013, 0.005], [-0.044, 0.007, 0.002], [-0.045, 0.002, 0.002],
+  ] : [
+    [-0.053, 0.02, 0.004], [0, 0.021], [0, 0.072, 0.005], [-0.018, 0.072, 0.009],
+    [-0.048, 0.061, 0.012], [-0.056, 0.049, 0.009],
+  ];
+  return swept(bar(WIN.w, WIN.h, WIN.r), shape, { closed: true, seg: 12, fine: 3 }).rotateY(Math.PI / 2);
+});
 
 // A pleated blind, so many folds of it let down, and what it hangs from and ends in: a rail at the top, and one at the bottom with a wide flat grip to pull (a half-round one looked like a second moon).
 const FOLD = 0.0245, pleats = (n) => cached(`pleats${n}`, () => { const o = [[-0.003, 0]]; for (let i = 0; i <= n * 2; i++) o.unshift([i % 2 ? 0.0115 : 0.002, -i * FOLD / 2, 0.0044]); o.unshift([-0.003, -n * FOLD]); return run(o, WIN.w - 0.014); });
 const rounded = (w, h, d, r) => new RoundedBoxGeometry(w, h, d, 2, r), blindRails = (n) => cached(`blind-rails${n}`, () => { const y = -n * FOLD, tab = rounded(0.15, 0.03, 0.007, 0.0034); return welded([[rounded(WIN.w, 0.034, 0.03, 0.007), 0, 0.008, 0.004], [rounded(WIN.w - 0.004, 0.022, 0.026, 0.008), 0, y - 0.006, 0.006], [tab, 0, y - 0.022, 0.014], [rounded(0.13, 0.006, 0.01, 0.0028), 0, y - 0.031, 0.018]]); });
 
-let travelled = 0; // keeps the scenery from jumping back between rounds
+let travelled = 0, lastView = -1; // keep moving along the same stretch of line between rounds
 
 export const EXPRESS = {
   sign: { bg: '#f0561d', fg: '#ffffff' }, accent: '#ff8a3c', model: 'modern', flush: 'sensor', divider: 'train', hall: 0xffd9a0,
@@ -55,7 +68,20 @@ export const EXPRESS = {
   /** Who rides it. Further out, the passengers get stranger. */
   crowd: (m) => [...['office', 'airport', 'bar', 'stadium', 'casino'], ...Array(Math.min(8, Math.max(0, m.c - 4) * 2)).fill('orbital')],
   /** The lamps stay warm; whatever is outside leaks in around the windows. */
-  lightFor: (m) => ({ ...EXPRESS.light, points: [{ color: m.tint, i: 6, x: 0.2, y: 2.7, z: 1.05, dist: 6 }, { color: m.tint, i: 6, x: 0.8, y: 2.7, z: 1.05, dist: 6 }, { color: 0xffe9c8, i: 0, x: 0.5, y: 2.3, z: 2.5, dist: 6 }, { color: 0xffdcae, i: 6.5, x: 0.5, y: 2.6, z: 3, dist: 9 }] }),
+  lightFor(m) {
+    const l = EXPRESS.light, dusk = m.scene.kind !== 0;
+    return {
+      ...l, hemi: [dusk ? 0xd6e3fe : 0xffedda, 0x768581, 0.63],
+      key: [dusk ? 0xfff6eb : 0xffe4c3, dusk ? 2.48 : 2.95],
+      down: { ...l.down, i: dusk ? 7.3 : 9.2 },
+      points: [
+        { color: m.tint, i: 7, x: 0.2, y: 2.6, z: 1.05, dist: 6 },
+        { color: m.tint, i: 7, x: 0.8, y: 2.6, z: 1.05, dist: 6 },
+        { color: m.tint, i: 0, x: 0.5, y: 2.45, z: 0.91, dist: 6 },
+        { color: 0xffdfa8, i: 5, x: 0.5, y: 2.6, z: 3, dist: 9 },
+      ],
+    };
+  },
   surfaces: () => { const high = surf(panels({ w: 1.92, h: 1.65, color: 0xf2e8d4, color2: 0xeee3cc, seam: 0xb9ab8e, rough: 0.38, wear: 0.1, meters: 3.84, offset: 0 })); return {
     high, low: surf(panels({ w: 0.96, h: 0.8, color: 0x0f5c62, color2: 0x0d5359, seam: 0x062a2e, rough: 0.3, wear: 0.16, meters: 1.92, offset: 0 })),
     floor: surf(tiles({ w: 1, color: 0x2b3a40, grout: 0x1b262b, gap: 0.0014, bevel: 0.001, depth: 0.0005, vary: 0.03, rough: 0.24, stone: [[0x33454c, 0.4], [0x25333a, 0.24], [0x455a61, 0.2], [0x54564f, 0.09], [0x6d7a7b, 0.07]], meters: 2 })),
@@ -66,13 +92,21 @@ export const EXPRESS = {
     const m = c.mood, sc = m.scene, W = c.right - c.left, mid = (c.left + c.right) / 2, steel = c.s.trim, dark = std(0x1a2226, 0.5), grille = steel.clone(); steel.defines.GLINT = grille.defines.GLINT = '1.6'; // the thin rims of vents and rails flared up for a frame at a time as the train rocked
     cans(g, c, EXPRESS, 0xffe0b0);
 
+    // A new landscape starts with the landmark in sight.
+    if (sc.kind !== lastView) { travelled = 0; lastView = sc.kind; }
     // ---- windows
     const blind = std(0xe0742f, 0.85, 0, { emissive: new THREE.Color(sc.hor).lerp(new THREE.Color(0xff7a2c), 0.75), emissiveIntensity: 0.16 }), rim = std(0xb9c0c0, 0.5, 0.35), far = -c.dir * (c.row / 2 + 1.2), near = c.dir * (c.row / 2 + 0.3), at = spread(Math.min(far, near), Math.max(far, near), 1.74); // stops short of the exit sign
-    const home = c.dir * 0.375, sun = at.reduce((a, x) => (Math.abs(x + c.dir * 1.6) < Math.abs(a + c.dir * 1.6) ? x : a), 99) - 0.2 - home, sky = outside(sc, WIN, sun, { hue: m.lost * 0.85 }); // the sun, or the moon, hangs in one of the windows as you'd see it from where the camera waits
+    const home = c.dir * 0.375, focus = at.reduce((a, x) => Math.abs(x + c.dir * 1.6) < Math.abs(a + c.dir * 1.6) ? x : a), sun = focus - 0.12 - home, sky = outside(sc, WIN, sun, { hue: m.lost * 0.85 });
+    const shadeAt = at.indexOf(focus) % 3 === 1 ? 2 : 1;
     at.forEach((x, i) => {
-      box(g, rim, WIN.w + 0.15, WIN.h + 0.15, 0.06, x, WIN.y, 0.02, { r: 0.03 }); box(g, dark, WIN.w + 0.05, WIN.h + 0.05, 0.02, x, WIN.y, 0.045, { r: 0.009 });
-      const p = new THREE.Mesh(paneGeo(), sky); p.position.set(x, WIN.y, 0.0565); g.add(p);
-      if (i % 3 === 1) { const n = [7, 4, 10][(i / 3 | 0) % 3]; fit(g, pleats(n), blind, x, WIN.y + 0.35, 0.064); fit(g, blindRails(n), rim, x, WIN.y + 0.35, 0.064); }
+      fit(g, surround(false), rim, x, WIN.y);
+      fit(g, surround(true), dark, x, WIN.y, 0, { cast: false });
+      const p = new THREE.Mesh(paneGeo(), sky); p.position.set(x, WIN.y, 0.0265); g.add(p);
+      if (i % 3 === shadeAt) {
+        const n = [6, 4, 9][(i / 3 | 0) % 3];
+        fit(g, pleats(n), blind, x, WIN.y + 0.35, 0.064);
+        fit(g, blindRails(n), rim, x, WIN.y + 0.35, 0.064);
+      }
     });
 
     // ---- the destination board, which is not reassuring
@@ -106,15 +140,58 @@ export const EXPRESS = {
     const bag = suitcase(g, 0x2f9fa0, c.far(0.42), 0.72, 0.35, { code: 'NVR' });
 
     // ---- motion
-    const lamp = c.rig.points[2], slow = calm ? 0.25 : 1; let bolt = 5 + Math.random() * 4, flash = 0;
+    const lamp = c.rig.points[2], slow = calm ? 0.25 : 1;
+    const tint = new THREE.Color(m.tint), reflected = new THREE.Color(), bright = new THREE.Color();
+    const spill = [1.65, 2.12, 2.27, 1.99, 2.72, 2.48][sc.kind];
+    let bolt = 5 + Math.random() * 4;
     c.tick((dt, t) => {
-      travelled += m.speed * slow * dt; sky.uniforms.t.value = t % 3600; sky.uniforms.d.value = travelled; sky.uniforms.pace.value = m.speed * slow / 110; led.offset.x = (led.offset.x + dt * 0.07) % 1;
+      travelled += m.speed * slow * dt;
+      const u = sky.uniforms;
+      u.t.value = t % 3600; u.d.value = travelled; u.pace.value = m.speed * slow / 110;
+      led.offset.x = (led.offset.x + dt * 0.07) % 1;
+      reflected.copy(tint).multiplyScalar(spill);
+      if (!calm) {
+        // A broad wash from the glass plus a stronger pool of light
+        // under the landmark. Use the same phases as the view outside.
+        let x = focus, power = 0;
+        lamp.color.copy(tint);
+        if (sc.kind === 0) {
+          const clear = 0.78 + 0.22 * Math.cos(travelled * 0.037);
+          reflected.multiplyScalar(clear); power = 8 * clear; lamp.color.set(sc.lite);
+        } else if (sc.kind === 1) {
+          power = 6.2; lamp.color.set(sc.glow);
+        } else if (sc.kind === 2) {
+          const arc = Math.sin(t * 0.16) * 0.55;
+          x = focus + 1.2 - travelled * 0.0005 + 2 * Math.tan(arc);
+          power = 5.2 + 3.8 * Math.cos(travelled * 0.042); lamp.color.set(sc.lite);
+          reflected.lerp(bright.set(sc.lite).multiplyScalar(2.3), power * 0.062);
+        } else if (sc.kind === 3) {
+          // One soft flash with a finite attack. Never strobe the room.
+          bolt -= dt;
+          if (bolt < -2) bolt = 4 + Math.random() * 6;
+          const flash = THREE.MathUtils.smoothstep(-bolt, 0, 0.1) * Math.exp(-3.8 * Math.max(0, -bolt - 0.1));
+          u.flash.value = flash;
+          reflected.lerp(bright.set(0xdbeaff).multiplyScalar(6.7), flash);
+          const turn = t * 1.1, facing = Math.pow(Math.max(0, Math.cos(turn)), 24);
+          x = focus - travelled * 0.00075 + Math.sin(turn) * 2;
+          power = 6.9 * facing; lamp.color.set(sc.lite);
+        } else if (sc.kind === 4) {
+          const pulse = 0.86 + 0.14 * Math.sin(t * 2.1 + Math.sin(t * 3.14));
+          x -= travelled * 0.00067;
+          reflected.multiplyScalar(pulse); power = 9.2 * pulse * pulse;
+        } else {
+          x -= travelled * 0.0004;
+          power = 5.3 + 1.9 * Math.sin(t * 1.28);
+          lamp.color.set(sc.mid).lerp(tint, 0.41);
+        }
+        lamp.position.x = x;
+        lamp.userData.base = power;
+        lamp.intensity = power * (0.02 + 0.98 * c.rig.power);
+      }
+      c.rig.throughGlass(at[0], at[1] - at[0] || WIN.w, at.length, WIN.y, reflected);
       if (calm) return;
       straps.forEach(([s, o]) => { s.rotation.z = (Math.sin(t * 2.3 + o) * 0.16 + Math.sin(t * 3.9 + o * 2) * 0.07) * (0.35 + m.sway); s.rotation.x = Math.sin(t * 2.9 + o) * 0.08 * m.sway; });
       bag.position.x = c.far(0.42) + Math.sin(t * 1.15 - 0.5) * 0.1 * m.sway; bag.rotation.z = Math.cos(t * 1.15 - 0.5) * 0.03 * m.sway; pull.rotation.z = Math.sin(t * 2.6) * 0.1 * m.sway;
-      // lights from outside sweep down the carriage
-      const q = (travelled / 230) % 1, k = Math.sin(Math.min(1, q * 2.4) * Math.PI); lamp.position.x = c.right - (q * 2.4) * W; lamp.userData.base = q < 1 / 2.4 ? k * 9 : 0; lamp.intensity = lamp.userData.base * (0.3 + 0.7 * c.rig.power);
-      if (sc.kind === 3) { bolt -= dt; if (bolt < 0) { bolt = 6 + Math.random() * 6; flash = 1; } flash *= Math.exp(-2.6 * dt); sky.uniforms.flash.value = flash; } // one soft flash, never a strobe
     });
   },
 };

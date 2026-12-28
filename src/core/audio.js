@@ -13,12 +13,14 @@ const TRACKS = {
   express: { bpm: 116, swing: 0, drums: 'train', bass: 'two', comp: 'organ', lead: 'guitar', chords: [[40, 59, 64, 67, 71], [40, 59, 64, 67, 74], [45, 60, 64, 69, 72], [47, 59, 63, 66, 69]], verb: 0.28 },
 };
 
-// One song for the title screen, one for each venue and one for losing, streamed from music/ beside
-// the page. The band plays instead where they can't be: in the single-file build, on a page opened
-// straight from disk, and when a download fails.
+// One song for the title screen, one per venue and one for losing. The
+// portable edition carries the recordings inside the page. The small
+// offline build and browsers that cannot play a song use the band.
 const SONGS = { title: '01-leave-a-gap', office: '02-quick-sync-with-dave', bar: '03-theres-a-horse-in-the-gents', airport: '04-this-is-a-personal-announcement', stadium: '05-its-gone-to-var', casino: '06-loose-cannon', orbital: '07-on-his-planet', express: '08-the-driver-is-a-dog', lost: '09-he-calls-me-champ' };
 const ONCE = { lost: 1.5 }; // these wait this many seconds, play once from the top and stop; the others loop, and pick up where they left off
-const STREAM = import.meta.env.MODE !== 'offline' && location.protocol.startsWith('http');
+const EMBEDDED = import.meta.env.MODE === 'portable';
+const STREAM = !EMBEDDED && import.meta.env.MODE !== 'offline' && location.protocol.startsWith('http');
+const trackUrl = (name) => EMBEDDED ? document.getElementById('song-' + SONGS[name])?.textContent : `music/${SONGS[name]}.m4a`;
 const SONG_LEVEL = 0.7; // a mastered song is louder than the band; this leaves it a little in front, so the words carry
 
 // What each room sounds like when the song stops: the air in it, as bands of noise [from, to, how much, how far it swells], anything that
@@ -63,19 +65,33 @@ async function roomTone({ air = [], voices = 0, wall = 900 }) {
 // What the phone does in the hand along with a sound, in milliseconds on, off, on. Only Android's browsers can, and it goes quiet with the effects.
 const FELT = { pick: 12, blocked: [16, 50, 16], scratch: [40, 45, 90], perfect: [10, 45, 18], stamp: 24, star: 9, card: 14, clap: 10, heart: [10, 130, 8] }, touch = matchMedia('(any-pointer: coarse)');
 
-/** Seven men and an echo, clapping: it builds from a few, holds, and thins out. Each keeps his own time and has his own pair of hands. */
+/** A small bank of handclaps. Fingers, then palms, then the room. Mix
+ * the dry slap with the lower, short-lived resonance of cupped hands. */
 function clapping(c) {
-  const sr = c.sampleRate, buf = c.createBuffer(2, sr * 5.4, sr), [l, r] = [buf.getChannelData(0), buf.getChannelData(1)]; let top = 0;
-  for (let p = 0; p < 9; p++) {
-    const gap = 0.19 + Math.random() * 0.08, w = (2 * Math.PI * (780 + Math.random() * 1250)) / sr, ring = Math.exp(-1 / (sr * 0.0032)), a1 = 2 * ring * Math.cos(w), a2 = -ring * ring, fall = Math.exp(-1 / (sr * 0.0045)), side = 0.2 + 0.6 * Math.random(), from = p * 0.13;
-    for (let t = from; t < 5.3; t += gap * (0.92 + Math.random() * 0.16)) {
-      const g = Math.min(1, 0.45 + (t - from) * 0.7) * Math.min(1, (5.35 - t) / 2.1) * (0.7 + Math.random() * 0.3), at = Math.floor(t * sr), n = Math.min(Math.floor(sr * 0.022), l.length - at); let y1 = 0, y2 = 0, e = g;
-      for (let i = 0; i < n; i++) { const y = (Math.random() * 2 - 1) * e + a1 * y1 + a2 * y2; y2 = y1; y1 = y; e *= fall; l[at + i] += y * (1 - side); r[at + i] += y * side; }
+  const sr = c.sampleRate;
+  return Array.from({ length: 12 }, () => {
+    const buf = c.createBuffer(1, Math.ceil(sr * 0.115), sr), data = buf.getChannelData(0);
+    const w = 2 * Math.PI * (630 + 880 * Math.random()) / sr, pole = Math.exp(-Math.PI * 550 / sr);
+    const a1 = 2 * pole * Math.cos(w), a2 = -pole * pole, drive = (1 - pole) * Math.sin(w);
+    const hi = 1 - Math.exp(-35000 / sr), mid = 1 - Math.exp(-(10200 + 6900 * Math.random()) / sr);
+    const low = 1 - Math.exp(-(3400 + 1700 * Math.random()) / sr);
+    const heel = Math.floor(sr * (0.001 + 0.002 * Math.random())), last = heel + Math.floor(sr * (0.002 + 0.005 * Math.random()));
+    const fade = Math.exp(-1 / (sr * (0.0047 + Math.random() * 0.0051)));
+    const floor = Math.floor(sr * (0.009 + 0.005 * Math.random())), wall = Math.floor(sr * (0.029 + 0.014 * Math.random()));
+    const release = Math.exp(-1 / (sr * 0.032));
+    let body = 0, a = 0, b = 0, d = 0, z1 = 0, z2 = 0, env = 0.46;
+    for (let i = 0; i < sr * 0.07; i++) {
+      if (i === heel) { env = 1; body = 0.16; }
+      if (i === last) env += 0.34;
+      const noise = (Math.random() * 2 - 1) * (env + body); env *= fade; body *= release;
+      a += (noise - a) * hi; b += (a - b) * mid; d += (b - d) * low;
+      const z = (b - d) * drive + a1 * z1 + a2 * z2;
+      z2 = z1; z1 = z;
+      const pulse = (a - b) * 0.43 + (b - d) * 1.03 + z * 4.9;
+      data[i] += pulse; data[i + floor] += pulse * 0.33; data[i + wall] += pulse * 0.21;
     }
-  }
-  for (const d of [l, r]) for (let i = 0; i < d.length; i++) top = Math.max(top, Math.abs(d[i]));
-  for (const d of [l, r]) for (let i = 0; i < d.length; i++) d[i] *= 0.9 / top;
-  return buf;
+    return buf;
+  });
 }
 
 export class Audio {
@@ -99,7 +115,7 @@ export class Audio {
     lim.curve = curve; out.connect(trim).connect(lim).connect(c.destination);
     const bus = (v) => { const g = c.createGain(); g.gain.value = v; g.connect(out); return g; };
     this.music = bus(0); this.sfx = bus(this.vol.sfx); this.duck = c.createGain(); this.lp = c.createBiquadFilter(); this.lp.type = 'lowpass'; this.lp.frequency.value = 9000; this.duck.connect(this.lp).connect(this.music);
-    if (STREAM) {
+    if (STREAM || EMBEDDED) {
       const el = (this.el = document.createElement('audio')), level = c.createGain(); el.preload = 'auto'; level.gain.value = SONG_LEVEL; c.createMediaElementSource(el).connect(level).connect(this.duck);
       el.addEventListener('playing', () => { clearTimeout(this.slow); if (this.fadeIn) { this.fadeIn = false; this.duck.gain.setTargetAtTime(1, c.currentTime, 0.25); } });
       el.addEventListener('ended', () => { this.over = true; }); el.addEventListener('error', () => this.fallBack());
@@ -130,7 +146,7 @@ export class Audio {
     v.gain.setValueAtTime(0, t); v.gain.linearRampToValueAtTime(g, t + a); v.gain.exponentialRampToValueAtTime(0.0001, t + dur); s.connect(b).connect(v); v.connect(dest); if (send) { const e = c.createGain(); e.gain.value = send; v.connect(e).connect(sendTo); } s.start(t, Math.random() * 1.5); s.stop(t + dur + 0.03);
   }
 
-  fx(name, x = 0) {
+  fx(name, x = 0, level = 1) {
     if (!this.ctx || this.ctx.state !== 'running') return; if (FELT[name] && touch.matches && this.vol.sfx > 0) navigator.vibrate?.(FELT[name]);
     const t = this.ctx.currentTime + 0.005, T = (...a) => this.tone(...a), N = (...a) => this.noise(...a);
     switch (name) {
@@ -161,8 +177,22 @@ export class Audio {
       case 'power': T(120, t, 0.55, { type: 'sawtooth', g: 0.16, to: 34, lp: 700, send: 0.4 }); N(t, 0.06, { f: 2600, g: 0.25 }); break;
       case 'buzz': for (let i = 0; i < 3; i++) N(t + i * 0.07, 0.035, { f: 3200, q: 4, g: 0.28 }); T(100, t, 0.2, { type: 'sawtooth', g: 0.1, lp: 600 }); break;
       case 'fanfare': [[67, 0, 0.16], [67, 0.16, 0.12], [67, 0.28, 0.12], [72, 0.4, 0.9], [76, 0.4, 0.9], [79, 0.4, 0.9], [84, 0.62, 0.9]].forEach(([n, d, l]) => T(mtof(n), t + d, l, { type: 'sawtooth', g: 0.085, a: 0.015, lp: 3200, send: 0.45 })); break;
-      case 'clap': N(t, 0.07, { f: 1150, q: 1.2, g: 1.8, a: 0.001, send: 0.6 }); N(t, 0.03, { f: 2500, q: 0.9, g: 0.9, a: 0.001, send: 0.4 }); break;
-      case 'applause': { const c = this.ctx, s = c.createBufferSource(), g = c.createGain(), e = c.createGain(); s.buffer = this.clapping(); g.gain.value = 0.42; e.gain.value = 0.3; s.connect(g).connect(this.sfx); g.connect(e).connect(this.verb); s.start(t); break; }
+      case 'clap':
+      case 'applause': {
+        const c = this.ctx, hands = this.clapping(), hit = c.createBufferSource();
+        const solo = name === 'clap';
+        const take = Math.random() * hands.length;
+        hit.buffer = hands[Math.floor(take)];
+        hit.playbackRate.value = solo ? 0.98 + Math.random() * 0.15 : 0.86 + Math.random() * 0.34;
+        const pan = c.createStereoPanner(), gain = c.createGain(), direct = c.createGain();
+        gain.gain.value = solo ? 0.84 : level * (0.43 + Math.random() * 0.76);
+        direct.gain.value = solo ? 0.78 : 0.29 - 0.16 * Math.abs(x);
+        pan.pan.value = x;
+        hit.connect(gain).connect(pan).connect(this.verb);
+        pan.connect(direct).connect(this.sfx);
+        // Avoid doubling the attack when hands meet in the same video frame.
+        hit.start(solo ? t : t + 0.009 * (take % 1)); break;
+      }
       case 'over': [67, 63, 60, 55].forEach((n, i) => T(mtof(n), t + i * 0.24, i === 3 ? 1.6 : 0.4, { type: 'triangle', g: 0.22, send: 0.6 })); break;
     }
   }
@@ -178,7 +208,7 @@ export class Audio {
     } catch { /* an old browser that can't: the room is silent, as it always was there */ }
   }
 
-  /** The applause, which takes a moment to make: asked for early, it's ready when it's wanted. */
+  /** Prepare the handclaps before the first one lands. */
   clapping() { return this.ctx && (this.crowd ??= clapping(this.ctx)); }
 
   // ----------------------------------------------------------------- music
@@ -193,9 +223,9 @@ export class Audio {
   startBand(name) { const c = this.ctx; this.track = name; this.T = TRACKS[name]; this.stepN = 0; this.next = c.currentTime + 0.1; this.motif = this.newMotif(); this.muffle(this.muffled); this.duck.gain.setTargetAtTime(1, c.currentTime, 0.2); }
   startSong(name, band) {
     const el = this.el, from = name in ONCE ? 0 : Math.max(0, (this.at[name] ?? 0) - 2); // back a couple of seconds, so it doesn't come in halfway through a word
-    this.song = name; this.band = band; this.fadeIn = true; this.over = false; el.loop = !(name in ONCE); el.src = `music/${SONGS[name]}.m4a`;
+    this.song = name; this.band = band; this.fadeIn = true; this.over = false; el.loop = !(name in ONCE); el.src = trackUrl(name);
     if (from) el.addEventListener('loadedmetadata', () => { if (this.song === name) el.currentTime = from; }, { once: true });
-    if (band !== name && SONGS[band] && !this.dead.has(band)) { const s = (this.spare ??= document.createElement('audio')); s.preload = 'auto'; s.src = `music/${SONGS[band]}.m4a`; } // the title screen knows which venue is next, so its song is fetched ahead and starts without a gap
+    if (STREAM && band !== name && SONGS[band] && !this.dead.has(band)) { const s = (this.spare ??= document.createElement('audio')); s.preload = 'auto'; s.src = trackUrl(band); } // the title screen knows which venue is next, so its song is fetched ahead and starts without a gap
     this.muffle(this.muffled); this.resume();
   }
   stopSong() { if (!this.song) return; if (!(this.song in ONCE)) this.at[this.song] = this.el.currentTime; clearTimeout(this.slow); this.el.pause(); this.song = null; }

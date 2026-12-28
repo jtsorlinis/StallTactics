@@ -1,6 +1,6 @@
 // The porcelain. Four sculpted models plus everything that can be wrong with one.
 import * as THREE from 'three';
-import { meshSDF, finer, cached, box as sBox, ellipsoid, smin, smax } from '../core/sdf.js';
+import { meshSDF, finer, cached, paint, box as sBox, ellipsoid, smin, smax } from '../core/sdf.js';
 import { turned, swept, bar, welded } from '../core/forge.js';
 import { box, ball, plane, plateMaterial, signTexture, drawMan, FONT } from './kit.js';
 import { fit, plate } from './fittings.js';
@@ -21,17 +21,70 @@ const MODELS = {
 export const OUTLINE = {
   classic: [[0, 0.98, 0.095], [0.215, 0.43, 0.115], [0, 0.7, 0.17], [0.25, 0.255, 0.25]], modern: [[0, 0.95, 0.16], [0.2, 0.43, 0.19], [0, -9, 0], [1, 1, 1]], pod: [[0, -9, 0], [1, 1, 1], [0, 0.95, 0.14], [0.24, 0.51, 0.262]],
 };
-// The flush valve, welded into one: a tube up from the bowl, a nut, the body under its cap, and the supply out of the wall.
-const valve = () => cached('flush-valve', () => welded([
-  [turned([[0, 1.398], [0.036, 1.398, 0.003], [0.036, 1.408, 0.004], [0.017, 1.42, 0.006], [0.0165, 1.522], [0.026, 1.522, 0.002], [0.026, 1.546, 0.002], [0.022, 1.546], [0.0225, 1.552, 0.003], [0.036, 1.56, 0.006], [0.036, 1.616, 0.003], [0.039, 1.618, 0.002], [0.039, 1.634, 0.003], [0.033, 1.638, 0.003], [0.031, 1.656, 0.012], [0, 1.664, 0.004]], { around: 28 }), 0, 0, 0.085],
-  [turned([[0, 0], [0.037, 0], [0.037, 0.005, 0.003], [0.02, 0.011, 0.004], [0.0155, 0.014, 0.003], [0.0155, 0.06]], { around: 24 }), 0, 1.588, 0.001, Math.PI / 2],
-  [turned([[0, 0], [0.017, 0], [0.017, 0.012, 0.003], [0.013, 0.02, 0.003], [0, 0.02]], { around: 18 }), 0.03, 1.578, 0.085, 0, 0, -Math.PI / 2],
+// The curved classic back is higher and narrower than the stainless one.
+// Keep the stem on the flat, with the black seal following the rolled edge.
+const inlet = { classic: [1.41, 0.053], modern: [1.38, 0.085] };
+const valve = (model, y, z) => cached(`flush-valve-${model}`, () => welded([
+  [turned([[0, y + 0.002], [0.031, y + 0.002, 0.002], [0.031, y + 0.011, 0.003],
+    [0.019, y + 0.02, 0.004], [0.019, y + 0.026, 0.001], [0.0165, y + 0.026],
+    [0.0165, 1.522], [0.026, 1.522, 0.002], [0.026, 1.546, 0.002], [0.022, 1.546],
+    [0.0225, 1.552, 0.003], [0.036, 1.56, 0.006], [0.036, 1.616, 0.003],
+    [0.039, 1.618, 0.002], [0.039, 1.634, 0.003], [0.033, 1.638, 0.003],
+    [0.031, 1.656, 0.012], [0, 1.664, 0.004]], { around: 32 }), 0, 0, z],
+  [turned([[0, 0], [0.037, 0], [0.037, 0.005, 0.003], [0.02, 0.011, 0.004], [0.0155, 0.014, 0.003], [0.0155, z - 0.024]], { around: 24 }), 0, 1.588, -0.001, Math.PI / 2],
+  [turned([[0, 0], [0.017, 0], [0.017, 0.012, 0.003], [0.013, 0.02, 0.003], [0, 0.02]], { around: 18 }), 0.03, 1.578, z, 0, 0, -Math.PI / 2],
 ]));
+const washer = () => cached('flush-seal', () => turned([[0.0285, -0.01], [0.0285, 0.003, 0.001], [0, 0.003]], { around: 32 }));
 const lever = () => cached('flush-lever', () => turned([[0, 0], [0.0075, 0.002, 0.003], [0.0062, 0.035, 0.02], [0.0085, 0.088, 0.02], [0.0095, 0.104, 0.008], [0, 0.112, 0.004]], { around: 14 }));
 /** What the classic bowl empties into: a bend of pipe back to the wall. */
 const trap = () => cached('waste-trap', () => welded([[swept([[0.17, 0.5], [0.17, 0.352, 0.055], [0.004, 0.352]], bar(0.036, 0.036, 0.0175), { seg: 10 })], [turned([[0, 0], [0.027, 0, 0.003], [0.027, 0.022, 0.003], [0, 0.022]], { around: 24 }), 0, 0.448, 0.17], [turned([[0, 0], [0.042, 0], [0.038, 0.008, 0.004], [0.018, 0.013]], { around: 24 }), 0, 0.352, 0.001, Math.PI / 2]]));
 const around = (x, y, z) => [Math.atan2(x, z + 0.05) * 0.3, y]; // its uv goes round it and up it, for steel to be brushed by
-const geometry = (name) => cached(`urinal-${name}`, () => finer(meshSDF(MODELS[name], [-0.27, 0.4, -0.02, 0.27, 1.5, 0.45], 0.0125, around), MODELS[name], around, { only: (x, y, z) => z > 0.02 }));
+// The modern bowl has a flat bottom, the other two fall away under the strainer.
+const drainAt = { classic: [0.648, 0.26], modern: [0.678, 0.24], pod: [0.675, 0.285] };
+const geometry = (name) => cached(`urinal-${name}`, () => {
+  const g = finer(meshSDF(MODELS[name], [-0.27, 0.4, -0.02, 0.27, 1.5, 0.45], 0.0125, around), MODELS[name], around, { only: (x, y, z) => z > 0.02 });
+  const [waste, at] = drainAt[name];
+  // The distance inside the original solid tells how much of the room the
+  // hollow hides. The glaze keeps its highlights even in the recess.
+  return paint(g, (x, y, z) => {
+    const inset = Math.max(0, -SOLID[name](x, y, z)), inner = 1 - Math.exp(-18 * inset);
+    const seal = Math.exp(-150 * Math.max(0, Math.hypot(x, z - at) - 0.055) - 42 * Math.abs(y - waste));
+    const tone = (1 - 0.32 * inner) * (1 - 0.52 * seal) * (1 - 0.37 * Math.exp(-20 * z));
+    return [tone * (1 - 0.095 * inner), tone, tone * (1 + 0.11 * inner)];
+  });
+});
+
+const strainer = () => cached('strainer', () => {
+  const tau = 2 * Math.PI, face = new THREE.Shape();
+  for (let i = 0; i < 36; i++) {
+    const a = tau * i / 36;
+    if (i === 0) face.moveTo(0.054, 0);
+    else face.lineTo(0.054 * Math.cos(a), 0.054 * Math.sin(a));
+  }
+  face.closePath();
+  for (let i = 0; i < 16; i++) {
+    const a = i * tau / 16, slot = new THREE.Path();
+    for (const [r, start] of [[0.047, a - Math.PI / 2], [0.037, a + Math.PI / 2]]) {
+      slot.absarc(r * Math.cos(a), r * Math.sin(a), 0.0034, start, start + Math.PI);
+    }
+    slot.closePath(); face.holes.push(slot);
+  }
+  const top = new THREE.ExtrudeGeometry(face, { depth: 0.002, bevelEnabled: false, curveSegments: 2 }).rotateX(-Math.PI / 2);
+  const rim = turned([[0.057, -0.014], [0.057, 0.002, 0.003], [0.053, 0.005, 0.002], [0.051, 0.002]], { around: 40, seg: 3 });
+  return welded([[top], [rim]]);
+});
+
+const tablet = () => cached('cake', () => {
+  const g = turned([[0, 0], [0.032, 0, 0.004], [0.031, 0.018, 0.005], [0.024, 0.02, 0.003], [0.022, 0.018, 0.002], [0, 0.018]], { around: 48, seg: 3 });
+  const pos = g.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), z = pos.getZ(i);
+    const k = 1 - 0.045 * Math.sin(Math.atan2(x, z) * 8) ** 2;
+    pos.setXYZ(i, x * k, pos.getY(i), z * k);
+  }
+  g.computeVertexNormals();
+  return g;
+});
 /** Gilding for the lip of a bowl: a bead that lies on the china all the way round, just outside the edge. The edge is wherever the hollow, going outwards, stops being any deeper than the solid it was taken from. */
 const gilding = (name) => cached(`gilding-${name}`, () => {
   const [cy, rx, ry] = { classic: [0.965, 0.158, 0.335], modern: [1.005, 0.148, 0.33], pod: [1.02, 0.165, 0.365] }[name], N = 80, front = (f, x, y) => { let z = 0.5; for (let i = 0; i < 80 && z > 0; i++) { const d = f(x, y, z); if (d < 2e-4) break; z -= d * 0.8; } return z; };
@@ -61,6 +114,7 @@ const grid = (nu, nv, at, uvAt) => {
   const pos = [], uv = [], idx = []; for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) { pos.push(...at(i / nu, j / nv)); uv.push(...uvAt(i / nu, j / nv)); if (i < nu && j < nv) { const a = j * (nu + 1) + i, b = a + 1, c = a + nu + 1; idx.push(a, b, c, b, c + 1, c); } }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals(); return g;
 };
+const knotZ = (name) => inlet[name]?.[1] ?? 0.085;
 const bag = (name) => cached(`binbag-${name}`, () => {
   const fold = (q) => 1 - 2 * Math.abs(q - Math.floor(q) - 0.5), ease = (x) => { const k = Math.min(1, Math.max(0, x)); return k * k * (3 - 2 * k); }, china = SOLID[name];
   // creases pulled tight from the lip of the bowl up to the knot: from [angle, step], to [angle, step], how deep
@@ -72,7 +126,7 @@ const bag = (name) => cached(`binbag-${name}`, () => {
     let d = pleat * (over ? 0.028 + 0.06 * ease((t - NECK) / 0.2) : Math.min(0.05, a * 0.28));
     for (const [a0, t0, a1, t1, k] of pulls) { const h = Math.min(1, Math.max(0, (t - t0) / (t1 - t0))), off = (A - (a0 + (a1 - a0) * h)) * 0.25, w = 0.013 + 0.012 * (1 - h); d += 0.019 * k * Math.sin(Math.PI * Math.min(1, h * 0.86 + 0.1)) * (Math.max(0, 1 - Math.abs(off) / w) - 0.55 * Math.max(0, 1 - Math.abs(off - 1.7 * w) / w)); }
     const loose = over ? 0.25 : 1 - 0.72 * ease((up - 0.72) / 0.28), s = A * 0.27; d += (crumple(s / 0.15 + 3, y0 / 0.2, 3) + 0.25) * 0.034 * loose + (crumple(s / 0.07, y0 / 0.1 + 9, 11) + 0.25) * 0.009 * loose;
-    const c = Math.cos(A), n = Math.sin(A), neck = ease((t - 0.72) / (NECK - 0.72)), mid = 0.5 * b + (0.085 - 0.5 * b) * neck, deep = 0.5 * b + (a - 0.5 * b) * neck, corner = Math.abs(c) ** 7 * ease(1 - t / 0.17);
+    const c = Math.cos(A), n = Math.sin(A), neck = ease((t - 0.72) / (NECK - 0.72)), mid = 0.5 * b + (knotZ(name) - 0.5 * b) * neck, deep = 0.5 * b + (a - 0.5 * b) * neck, corner = Math.abs(c) ** 7 * ease(1 - t / 0.17);
     let x = (a + d + corner * 0.03) * pow(c, e) + 0.012 * Math.sin(y0 * 7), z = mid + (deep + d) * pow(n, e); const y = y0 - corner * 0.034 + (over ? (t - NECK) / 0.2 * 0.03 * Math.sin(A * 4 + 1) : 0); // two corners of the seam hang down at the bottom, and the top is ragged
     const past = Math.max(-A, A - Math.PI) / (0.12 * Math.PI); if (past > 0) z += (mid * (1 - past) + 0.004 - z) * (1 - neck); // the sides go back to the wall
     // where it's stretched over the bowl it takes the bowl's shape
@@ -99,7 +153,10 @@ let film; const filmNormals = () => {
 /** A band of tape from the wall, round the front and back to the wall, where a hand's breadth of each end is pressed down flat. */
 const band = (name, key, y0, slope, l = -0.42, r = 0.42) => cached(`${key}-${name}`, () => {
   const N = 96, w = 0.048, at = relief(name), P = 9, line = [...Array(P).fill(0.0035), ...taut(Array.from({ length: N + 1 - 2 * P }, (_, k) => { const x = l + ((r - l) * (k + P)) / N; return k === 0 || k === N - 2 * P ? 0.0035 : at(x, y0 + slope * x, 2) + 0.005; })), ...Array(P).fill(0.0035)];
-  return grid(N, 2, (u, v) => { const x = l + (r - l) * u, i = Math.round(u * N), end = Math.min(u, 1 - u) * N; return [x + (end < 0.5 ? 0.012 * (v * 2 - 1) * (u < 0.5 ? 1 : -0.6) : 0), y0 + slope * x + (v - 0.5) * w, line[i] + (end > P ? 0.0012 * Math.sin(u * 47 + v * 3) : 0)]; }, (u, v) => [(u * (r - l)) / 0.51, v]);
+  // The stripes keep their pitch round the sides, where most of the run is away from the wall.
+  const length = [0], dx = (r - l) / N;
+  for (let i = 1; i <= N; i++) length.push(length[i - 1] + Math.hypot(dx, slope * dx, line[i] - line[i - 1]));
+  return grid(N, 2, (u, v) => { const x = l + (r - l) * u, i = Math.round(u * N), end = Math.min(u, 1 - u) * N; return [x + (end < 0.5 ? 0.012 * (v * 2 - 1) * (u < 0.5 ? 1 : -0.6) : 0), y0 + slope * x + (v - 0.5) * w, line[i] + (end > P ? 0.0012 * Math.sin(u * 47 + v * 3) : 0)]; }, (u, v) => [length[Math.round(u * N)] / 0.55, v]);
 });
 const PAPER = { w: 0.335, h: 0.25, y: 1.045, r: -0.055 };
 /** A sheet of paper lying across the front, bent only the one way, as paper does. */
@@ -167,12 +224,23 @@ export function buildUrinal(m, slot) {
   shell.castShadow = shell.receiveShadow = true;
   body.add(shell);
 
-  // drain and the little blue cake
-  fit(body, cached('waste', () => turned([[0, 0], [0.043, 0], [0.043, 0.006, 0.003], [0.024, 0.011, 0.01], [0, 0.011]], { around: 24 })), m.chrome, 0, 0.659, 0.24, { cast: false });
-  fit(body, cached('cake', () => turned([[0, 0], [0.036, 0, 0.004], [0.034, 0.024, 0.009], [0, 0.024]], { around: 24 })), m.cake, 0.014, 0.668, 0.252, { cast: false }).rotation.z = 0.16;
-
+  if (!slot.broken) {
+    // Only the classic bowl has a raised lip hiding the drain in the
+    // reflection. A bag hides the assembly from both cameras.
+    const [y, z] = drainAt[m.model], waste = new THREE.Group();
+    if (m.model === 'classic') g.userData.hiddenWaste = waste;
+    body.add(waste);
+    waste.position.set(0, y, z);
+    fit(waste, cached('waste', () => new THREE.CircleGeometry(0.054, 36).rotateX(-Math.PI / 2)), m.black, 0, -0.001, 0, { cast: false });
+    fit(waste, strainer(), m.chrome, 0, 0, 0, { cast: false });
+    fit(waste, tablet(), m.cake, 0.002, 0.002, 0.001, { cast: false });
+  }
   if (m.flush === 'valve') {
-    fit(body, valve(), m.chrome); g.userData.lever = fit(body, lever(), m.chrome, 0.044, 1.578, 0.085); g.userData.lever.rotation.z = -1.35;
+    const [y, z] = inlet[m.model];
+    fit(body, washer(), m.black, 0, y, z, { cast: false });
+    fit(body, valve(m.model, y, z), m.chrome);
+    g.userData.lever = fit(body, lever(), m.chrome, 0.044, 1.578, z);
+    g.userData.lever.rotation.z = -1.35;
   } else if (m.flush === 'sensor') {
     const y = m.halo ? 1.605 : 1.53; fit(body, plate(0.15, 0.11, 0.012, 0.005), m.doorMetal ?? m.chrome, 0, y, 0.006); // clear of the ring of light, if it has one
     box(body, m.black, 0.07, 0.034, 0.005, 0, y + 0.006, 0.0125, { r: 0.0024, cast: false });
@@ -201,7 +269,7 @@ export function buildUrinal(m, slot) {
     tapeMat ??= new THREE.MeshPhysicalMaterial({ map: tape(), roughness: 0.4, clearcoat: 0.5, clearcoatRoughness: 0.3, side: THREE.DoubleSide }); tapeMat.map.wrapS = THREE.RepeatWrapping;
     patchMat ??= new THREE.MeshStandardMaterial({ color: 0x3f7fc4, roughness: 0.6, side: THREE.DoubleSide });
     for (const x of [bagMat, paperMat, tapeMat, patchMat]) x.userData.shared = true; const gloss = m.bagShine ?? 1; bagMat.envMapIntensity = 1.5 * gloss; bagMat.clearcoat = gloss; bagMat.specularIntensity = 0.4 + 0.6 * gloss; // neon on it at full strength makes it foil
-    fit(g, bag(m.model), bagMat); fit(g, cached('bag-knot', () => turned([[0.03, 1.436], [0.047, 1.438, 0.006], [0.047, 1.466, 0.006], [0.03, 1.468]], { around: 24 })), tapeMat, 0, 0, 0.085, { cast: false });
+    fit(g, bag(m.model), bagMat); fit(g, cached('bag-knot', () => turned([[0.03, 1.436], [0.047, 1.438, 0.006], [0.047, 1.466, 0.006], [0.03, 1.468]], { around: 24 })), tapeMat, 0, 0, knotZ(m.model), { cast: false });
     fit(g, band(m.model, 'bag-tape-a', 1.262, 0.26), tapeMat, 0, 0, 0, { cast: false }); fit(g, band(m.model, 'bag-tape-b', 0.755, -0.17), tapeMat, 0, 0, 0, { cast: false });
     fit(g, paper(m.model), paperMat); fit(g, patches(m.model), patchMat, 0, 0, 0, { cast: false });
   }

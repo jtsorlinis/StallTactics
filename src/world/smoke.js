@@ -26,7 +26,9 @@ const VEIL_F = /* glsl */`
   }
   void main() {
     float x = vP.x - 0.3, far = smoothstep(0.0, 1.15, x), mid = uTip + 0.12 + 0.07 * far + (0.03 + 0.035 * far) * sin(x * 2.5 - uT * 0.42 + uSeed * 9.0), wide = mix(0.07, 0.6, sqrt(far)), off = (vP.y - mid) / wide; // it widens as it leaves the cigar
-    float env = exp(-off * off * 1.7) * smoothstep(-0.02, 0.22, x) * (1.0 - smoothstep(uLong - 1.25, uLong - 0.42, x)) * smoothstep(-0.98, -0.7, vP.y) * (1.0 - smoothstep(0.86, 1.28, vP.y)) - 0.012; if (env <= 0.0) discard; // and it is gone before the sheet ends
+    float env = exp(-off * off * 1.7) * smoothstep(-0.02, 0.22, x) * (1.0 - smoothstep(uLong - 1.25, uLong - 0.42, x)) * smoothstep(-0.98, -0.7, vP.y) * (1.0 - smoothstep(0.86, 1.28, vP.y)) - 0.012;
+    env *= 1.0 - smoothstep(.58, .80, vP.y);
+    if (env <= 0.0) discard; // and it is gone before the sheet ends
     vec2 f = vec2(x - uT * 0.15, (vP.y - mid) / mix(0.45, 1.0, far) - uT * 0.025) + uSeed * vec2(3.17, 1.73), w = texture2D(uNoise, f * 0.36 + uT * vec2(0.011, -0.019)).gb - 0.5; w += 0.55 * (texture2D(uNoise, f * 0.85 + w * 0.45 + uT * vec2(-0.018, 0.015)).bg - 0.5);
     vec4 n = soft(f * vec2(0.42, 0.6) + w * 0.5); float way = uSeed * 7.0, lump = smoothstep(0.28, 0.72, n.r), s = dot(f, vec2(sin(way), cos(way))) * 3.0 + n.g * 3.0 + w.x * 2.3, e = fwidth(s); s = fract(s); // sheets of it, one after another, and each layer's go their own way. If they went none, their folds would close into rings, and look like holes
     float crisp = mix(0.5, 0.82, smoothstep(0.35, 0.65, texture2D(uNoise, f * vec2(0.9, 1.3) + 0.37).b)), veil = pow(s, 1.7) * (1.0 - smoothstep(crisp - e, 1.0, s)) * (1.0 - smoothstep(0.35, 0.9, e)), d = env * (mix(0.18, 0.36, vAway) * lump + mix(0.09, 0.32, vAway) + mix(1.4, 2.0, vAway) * veil * (0.28 + 0.72 * lump)); // a fold is crisp in one place and lost in the next
@@ -81,7 +83,15 @@ export function buildSmoke(x, dir, slot, tip, scene) {
   // The near ones hang further out than anyone's ponytail or rucksack reaches.
   for (const [z, k, seed] of [[0.44, 1.12, 0], [1.42, 0.6, 0.37], [1.58, 0.46, 0.71]]) { const m = new THREE.Mesh(geo, new THREE.ShaderMaterial({ uniforms: { uNoise: { value: smokeNoise() }, uT, uPower, uTint, uTip, uDir: { value: dir }, uLong: { value: long }, uThick: { value: k }, uSeed: { value: seed }, uAt: { value: z }, uMen }, vertexShader: VEIL_V, fragmentShader: VEIL_F, ...OVER, side: THREE.DoubleSide })); m.position.z = z; m.renderOrder = 5; g.add(m); }
   const veils = [...g.children], up = thread(tip, dir, { uT, uPower, uTint }), all = new THREE.Group(); all.add(g, up.mesh); let rest = 9;
-  return { g: all, update(dt, power, men) {
+  return { g: all, update(dt, power, men, density) {
+    // Part the haze in front of the lens for a reaction shot. Leave the
+    // plume and the far bank visible so the cause still reads.
+    for (const m of veils) {
+      const u = m.material.uniforms;
+      const base = m.userData.density ??= u.uThick.value;
+      const mix = m.position.z > 1 ? density : 0.65 + 0.35 * density;
+      u.uThick.value += (base * mix - u.uThick.value) * (1 - Math.exp(-5 * dt));
+    }
     uT.value += dt; uPower.value = 0.05 + 0.95 * power; up.update(dt); uTip.value = rest = Math.min(rest, up.mesh.geometry.attributes.position.array[1] - 1.2); let n = 0; // from where he holds it, not from where he puts it in his mouth
     for (const c of men) { // it takes a moment to drift back once he has gone through
       const p = c.root.position, was = wake.get(c) ?? p.z, z = p.z < was ? p.z + (was - p.z) * Math.exp(-4.5 * dt) : p.z; wake.set(c, z); if (n < 4 && c.root.visible && z > 0.8 && z < 2.6) uMen.value[n++].set((p.x - g.position.x) * dir, z);

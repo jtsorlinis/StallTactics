@@ -64,7 +64,7 @@ async function main() {
   for (const e of ['pointermove', 'pointerdown', 'keydown']) addEventListener(e, () => busy(1200), { passive: true });
   engine.pace = (now) => {
     if (game.phase !== phase) { phase = game.phase; busy(4000); }
-    if (ui.covered(now)) return STILL;
+    if (game.paused || ui.covered(now)) return STILL;
     return (phase === 'title' || phase === 'menu') && now > busyTill ? REST : PLAY;
   };
   await boot.finish();
@@ -74,9 +74,25 @@ async function main() {
   engine.start(); ui.reenter(); boot.done(); // the title comes in as the loading screen goes up, whether or not it had to wait
 
   const ndc = (e) => [(e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2];
-  addEventListener('pointermove', (e) => game.pointerMove(...ndc(e)));
-  canvas.addEventListener('pointerdown', (e) => { audio.unlock(); game.pointerMove(...ndc(e)); });
-  canvas.addEventListener('pointerup', (e) => game.tap(...ndc(e)));
+  const cancel = (e) => {
+    if (e.isPrimary === false) return;
+    game.pointerCancel();
+  };
+  addEventListener('pointermove', (e) => {
+    if (!e.isPrimary) return;
+    game.pointerMove(...ndc(e), e.target === canvas);
+  });
+  canvas.addEventListener('pointerdown', (e) => {
+    if (!e.isPrimary || e.button !== 0 || game.paused) return;
+    audio.unlock();
+    game.pointerDown(e.pointerId, ...ndc(e));
+  });
+  canvas.addEventListener('pointerup', (e) => {
+    if (e.isPrimary && e.button === 0) game.pointerUp(e.pointerId, ...ndc(e));
+  });
+  canvas.addEventListener('pointercancel', cancel);
+  canvas.addEventListener('pointerleave', cancel);
+  addEventListener('blur', cancel);
   addEventListener('keydown', (e) => { audio.unlock(); if (e.ctrlKey || e.metaKey || e.altKey) return; if (!e.repeat || e.key.startsWith('Arrow')) game.key(e); }); // changing tabs with Cmd+1 isn't choosing the first urinal
   addEventListener('contextmenu', (e) => { if (!e.target.closest?.('input')) e.preventDefault(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden && game.phase === 'choose' && game.autoPause !== false) game.pause(); });

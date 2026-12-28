@@ -3,10 +3,10 @@ import * as THREE from 'three';
 import { LEVELS, ENDLESS, endlessRound, carriageSign } from './levels.js';
 import { generate, judge, makeRng, awkwardness, inCloud, isAvailable, whyWorse } from './rules.js';
 import { buildStage, SLOT } from '../world/stage.js';
-import { buildPuddle } from '../world/puddle.js';
+import { buildPuddle, inPuddle } from '../world/puddle.js';
 import { OUTLINE } from '../world/urinal.js';
 import { VENUES } from '../world/venues.js';
-import { ringTexture } from '../world/kit.js';
+import { reservedTexture } from '../world/kit.js';
 import { Character, randomLook, agitate, setRim, dimRim, tidyWardrobe } from '../world/character.js';
 import { ContactShadows } from '../world/shadows.js';
 import { PLAYER_HEAD } from '../world/faces.js';
@@ -18,7 +18,7 @@ const BACK = Math.PI; // facing the wall
 const TITLE = 1.14; // how far right of the middle he stands on the title, in the gap between two men
 const LANES = { out: 1.46, in: 2.1 }; // how far from the wall people walk, so that those on their way out don't meet those on their way in
 const WAYS = [[2.1, 1], [2.1, 1.2], [2.6, 1], [2.1, 0.82], [2.6, 1.2], [1.5, 1.25], [1.5, 0.8], [2.6, 0.82], [2.1, 1.45], [2.6, 1.45], [2.1, 0.66], [2.6, 0.66], [1.5, 0.62], [2.1, 0.52]]; // for him: which lane, and how much faster than usual
-const RIM = { office: [0xbfe2ff, 0.4], bar: [0xff6fb0, 0.5], airport: [0xdcebff, 0.45], stadium: [0xfff1c4, 0.4], casino: [0xffc46a, 0.5], orbital: [0x6fe4ff, 0.6], express: [0xffd9a8, 0.45] };
+const RIM = { office: [0xbfe2ff, 0.4], bar: [0xff6fb0, 0.5], airport: [0xdcebff, 0.45], stadium: [0xfff1c4, 0.4], casino: [0xffc46a, 0.5], orbital: [0x6fe4ff, 0.6] };
 
 const HEADS = { perfect: ['Textbook', 'Immaculate', 'Well spaced', 'A true gentleman', 'Flawless', 'Perfect form'], fine: ['Acceptable', 'It’ll do', 'Close enough'], bad: ['Violation', 'Oh no', 'Awkward', 'Not like this', 'Bold choice'] };
 const WHY = {
@@ -34,7 +34,7 @@ const WHY = {
   cloud: ['You walked straight into the smoke.'],
   door: ['Too near the door. Everyone who walks in meets you first.'],
 };
-const RULE_OF = { adjacent: 'gap', adjacentWall: 'divider', stance: 'stance', oneGap: 'gap', puddle: 'puddle', junior: 'junior', cloud: 'cloud', door: 'door' };
+const RULE_OF = { room: 'gap', spare: 'gap', between: 'gap', adjacent: 'gap', adjacentWall: 'divider', stance: 'stance', oneGap: 'gap', puddle: 'puddle', junior: 'junior', cloud: 'cloud', door: 'door' };
 const RANKS = [[0, 'Bathroom menace'], [800, 'Nervous first-timer'], [2500, 'Respectful citizen'], [5000, 'Seasoned regular'], [8500, 'Master of the buffer'], [12500, 'Porcelain grandmaster']];
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 
@@ -44,16 +44,22 @@ export class Game {
     this.scope = new Scope(); this.chars = []; this.phase = 'idle'; this.hover = -1; this.pointer = new THREE.Vector2(0, 0); this.paused = false; this.power = 1; this.powerT = 1; this.rng = makeRng((Math.random() * 1e9) | 0);
     this.player = new Character(null, { player: true }); engine.scene.add(this.player.root); this.player.root.visible = false;
     this.ghost = new Character(null, { player: true, ghost: true }); this.ghost.set('pee'); this.ghost.setGhost(0); engine.scene.add(this.ghost.root); engine.noReflect.add(this.ghost.root);
-    this.mark = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.9), new THREE.MeshBasicMaterial({ map: ringTexture(), transparent: true, depthWrite: false, color: 0xff4a30, polygonOffset: true, polygonOffsetFactor: -5 })); this.mark.rotation.x = -Math.PI / 2; this.mark.visible = false; engine.scene.add(this.mark); engine.noReflect.add(this.mark);
+    this.mark = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 1.08), new THREE.MeshBasicMaterial({ map: reservedTexture(), transparent: true, opacity: 0.97, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -5 })); this.mark.rotation.x = -Math.PI / 2; this.mark.visible = false; engine.scene.add(this.mark); engine.noReflect.add(this.mark);
     this.shadows = new ContactShadows(engine); this.accident = null; this.torchAt = V(0, 1, 0); this.footT = 0;
   }
 
   // ------------------------------------------------------------ scene setup
-  teardown() { this.chars.forEach((c) => c.dispose()); this.chars = []; tidyWardrobe(); this.fx.clear(); this.ui.clearLabels(); this.ui.hideVerdict(); this.mark.visible = false; if (this.accident) { this.accident.removeFromParent(); this.engine.noReflect.delete(this.accident); this.accident = null; } this.stage?.dispose(); this.stage = null; }
+  teardown() { this.chars.forEach((c) => c.dispose()); this.chars = []; tidyWardrobe(); this.fx.clear(); this.wading = null; this.ui.clearLabels(); this.ui.hideVerdict(); this.mark.visible = false; if (this.accident) { this.accident.removeFromParent(); this.engine.noReflect.delete(this.accident); this.accident = null; } this.stage?.dispose(); this.stage = null; }
 
   mount(venueName, puzzle) {
+    this.press = null;
+    this.engine.fx.uTitleScale.value = this.phase === 'title' ? 1 : 0;
     this.teardown();
-    const st = (this.stage = buildStage(this.engine, this.rig, this.venues, venueName, puzzle)); this.puzzle = puzzle; setRim(...RIM[venueName]); this.ui.theme(venueName);
+    const st = (this.stage = buildStage(this.engine, this.rig, this.venues, venueName, puzzle));
+    this.puzzle = puzzle;
+    if (st.mood) setRim(st.mood.tint, 0.79);
+    else setRim(...RIM[venueName]);
+    this.ui.theme(venueName);
     const crowd = st.venue.crowd?.(st.mood); this.cam.sway = st.mood?.sway ?? 0; this.audio.rush = st.mood?.rush ?? 0; this.audio.room(venueName);
     this.power = this.powerT = 1; st.setPower(1); this.rig.torch.intensity = 0;
     const used = new Set();
@@ -66,7 +72,9 @@ export class Game {
       }
       if (o.kind === 'smoker') look.headphones = false;
       if (o.kind === 'stance') look = agitate(look);
-      const c = new Character(look); c.slot = i; c.kind = o.kind; c.at = st.standAt(i); this.engine.scene.add(c.root); this.chars.push(c);
+      const c = new Character(look);
+      if (!puzzle.quiet) c.fitUnder(1.9);
+      c.slot = i; c.kind = o.kind; c.at = st.standAt(i); this.engine.scene.add(c.root); this.chars.push(c);
       if (o.kind === 'incoming') { c.place(V(st.doorX - st.dir * 0.9, 0, LANES.in), -st.dir * Math.PI / 2); c.set('idle'); } else c.place(c.at, BACK);
       if (o.kind === 'normal') c.set('pee');
       if (o.kind === 'stance') c.set('stance');
@@ -86,9 +94,20 @@ export class Game {
     const p = generate({ n: 6, occ: 3, door: 'right' }, this.rng), men = p.slots.map((s) => s.occupant).filter(Boolean); for (const s of p.slots) s.occupant = null; for (const k of [2, 4, 5]) p.slots[k].occupant = men.pop() ?? null; p.quiet = true; // nobody behind the name, and nobody right behind him
     const st = this.mount(venue, p); this.audio.play('title', venue);
     this.player.root.visible = true; this.player.urgent = false; this.player.mood = 'calm'; this.player.stop(); this.player.lookTarget = null; this.player.urge = 0.55; this.player.place(V(st.cx + TITLE, 0, 2.5), 0.2); this.player.yawTarget = null; this.player.set('dance');
-    // The wider the window, the further to the right he stands, clear of the buttons, and so he does on the smallest phones held sideways, which the buttons nearly fill. On an upright one he's between them and the name, a little lower where there's less height for them all.
-    this.cam.show(() => { const port = this.cam.portrait(), o = { k: 1.4, parallax: 0.8, cut: true, focus: V(st.cx + TITLE, 1.2, 2.5), blur: 0.45 }; return port ? [[st.cx + 3.0, 1.28, 7.6], [st.cx - 0.02, 0.97 + 0.2 * clamp((this.cam.aspect - 0.47) / 0.08), 1.2], { ...o, fov: 48 }] : [[st.cx + 2.9, 1.2, 6.9], [st.cx - 0.25 - clamp((this.cam.aspect - 1.5) * 2.1, 0, 1.9) - clamp((660 - innerWidth) / 92, 0, 2) * 0.63, 1.17, 1.0], { ...o, fov: 32 }]; });
     this.ui.title(this.save, { play: () => this.start(this.save.unlocked % LEVELS.length), endless: () => this.start('endless'), venues: () => this.ui.venues(this.save, (i) => this.start(i)), ...(this.scores.online && { board: () => this.ui.board(() => this.scores.top()) }), book: () => this.ui.handbook(new Set(this.save.known), () => {}), settings: () => this.openSettings(() => {}), mute: () => { this.toggleMute(); this.toTitleButtons(); } });
+    this.cam.show(() => {
+      const x = st.cx + TITLE, o = { k: 1.4, cut: true, focus: V(x, 1.2, 2.5), blur: 0.45 };
+      if (this.cam.portrait()) {
+        // Keep both his head and his shoes in the gap between the words and the buttons.
+        const [above, below] = this.ui.titleGap(), fov = 48, lens = Math.tan(fov * Math.PI / 360);
+        const d = clamp(1.05 / (lens * (below - above)), 5.15, 10);
+        const y = 0.89 + (below + above - 1) * lens * d;
+        return [[x + d * 0.34, 1.26, 2.5 + d * 0.94], [x - d * this.cam.aspect * 0.18, y, 2.5], { ...o, parallax: 0.45, fov }];
+      }
+      // Clear the controls on wide screens and on small phones held sideways.
+      const off = clamp((this.cam.aspect - 1.5) * 2.1, 0, 1.9) + clamp((800 - innerWidth) / 160, 0, 1.5) * 0.68;
+      return [[st.cx + 2.9, 1.2, 6.9], [st.cx - 0.36 - off, 1.14, 1], { ...o, parallax: 0.76, fov: 32 }];
+    });
     this.dark().then(() => this.irisOpen(V(st.cx + TITLE, 1.2, 2.5)));
     const wander = () => this.scope.after(3 + Math.random() * 4, () => { const c = pick(this.chars); c.lookTarget = this.player.headWorld(); c.mood = 'judge'; this.scope.after(2.2, () => { c.lookTarget = null; c.mood = 'calm'; wander(); }); }); wander();
   }
@@ -103,7 +122,7 @@ export class Game {
   /** Drops to slow motion for `sec` real seconds, then eases back to speed. */
   slowmo(sec, scale = 0.25) { if (!this.cam.calm) { this.slow = sec; this.engine.timeScale = scale; } }
   /** Comic-book speed lines closing in on a point in the room. */
-  impact(p, k = 1) { if (this.cam.calm) return; const f = this.engine.fx, q = this.engine.project(p); f.uLinesAt.value.set(clamp(q.x / innerWidth), clamp(1 - q.y / innerHeight)); this.linesFrom = p; this.lines = k; }
+  impact(p, k = 1) { if (!this.cam.calm) { this.linesFrom = p; this.lines = k; } }
   /** Somebody glances over, then goes back to minding his own business. */
   glance(c, sec = 1.1, mood = 'calm') { if (!c || c.state === 'walk') return; c.lookTarget = this.player.headWorld(); c.mood = mood; c.glanceUntil = c.t + sec; }
 
@@ -169,17 +188,20 @@ export class Game {
     const r = this.run, p = generate(spec, this.rng, this.lastBest); this.lastBest = p.best; p.carriage = spec.carriage; const st = this.mount(venue, p), P = this.player;
     this.showPlace(); this.ui.inPlay([]); this.ui.bladder(0, spec.time);
     P.root.visible = true; P.urgent = false; P.mood = 'calm'; P.lookTarget = null; P.urge = 0.15; P.yawTarget = null; P.stop(); P.place(st.doorIn, 0); P.set('idle'); this.hover = -1; this.choice = null; this.danger = this.shame = 0;
-    this.cam.show(() => [[st.doorX - st.dir * 1.5, 1.55, 4.4], [st.doorX + st.dir * 0.1, 1.15, 0], { k: 3, cut: true }]);
+    this.cam.show(() => [[st.doorX - st.dir * 1.5, 1.55, 4.4], [st.doorX + st.dir * 0.1, 1.1, 0], { k: 3, cut: true, focus: P.root.position, blur: 0.24 }]);
     this.phase = 'busy'; await this.dark();
     if (spec.rule && !this.save.known.includes(spec.rule)) { this.engine.fx.uIris.value = 99; this.engine.fx.uDim.value = 0; await this.ui.ruleCard(spec.rule); this.save.known.push(spec.rule); this.persist(); }
     const total = r.endless ? 0 : LEVELS[r.level].rounds.length, half = !r.endless && r.round * 2 === total, mend = half && r.lives < 3; if (mend) r.lives++; // half way through a washroom, one Dignity back
     this.ui.showHud(true); this.scope.after(0.5, () => this.ui.callout(r.endless ? (r.record && r.round === r.record ? 'New best' : `Round ${r.round + 1}`) : r.round === total - 1 ? 'Last round' : half ? `Halfway${mend ? '<small>One Dignity back</small>' : ''}` : `Round ${r.round + 1}`));
     if (mend) this.scope.after(1.0, () => { this.ui.lives(r.lives, true); this.audio.fx('star', 2); }); // once the sign is on screen to see him get up
-    this.irisOpen(V(st.doorX, 1.1, 0)); st.openDoor(true); this.audio.fx('door');
+    // The opening follows the figure behind the door. Clear his face before he crosses the sill.
+    this.irisOpen(V(st.doorX, 1.04, -0.66), 0.61); st.openDoor(true); this.audio.fx('door');
     const heads = [...this.chars].filter((c) => c.kind !== 'leaver' && c.kind !== 'incoming').sort((a, b) => Math.abs(a.root.position.x - st.doorX) - Math.abs(b.root.position.x - st.doorX)); heads.slice(0, 2).forEach((c, n) => this.scope.after(0.75 + n * 0.4, () => this.glance(c, 0.9 + n * 0.3)));
     const spot = this.cam.waitSpot(st); for (const c of this.chars) if (c.kind === 'incoming') c.place(V(st.dir * Math.min(st.dir * st.doorX - 0.9, st.dir * spot.x - 0.75), 0, LANES.in), -st.dir * Math.PI / 2); // clear of where he'll be waiting
     const walkIn = P.walk([st.doorOut, spot], clamp((2.4 + spot.distanceTo(st.doorOut)) / 1.75, 2.5, 5.6), this.waitYaw()); this.rig.reach(spot.z); // further to go on an upright screen, so he jogs
-    await this.scope.wait(0.55); this.cam.wide(st, { k: 2.6 }); await walkIn; this.takePlace(); st.openDoor(false); this.scope.after(0.25, () => this.audio.fx('shut'));
+    await this.scope.wait(0.48);
+    this.cam.wide(st, { k: 2.85, low: 0.14, focus: P.root.position, blur: 0.17 });
+    await walkIn; this.takePlace(); this.cam.wide(st); st.openDoor(false); this.scope.after(0.25, () => this.audio.fx('shut'));
     this.ui.inPlay(this.rulesInPlay(p, spec));
 
     // ---- go
@@ -189,7 +211,7 @@ export class Game {
     }
     st.showFeet = true; P.set('dance'); this.phase = 'choose'; this.ui.choosing(true, this.tip(st)); this.clock = 0; this.limit = spec.time; this.blackout = spec.blackout ? { next: Math.min(2.4, spec.time * 0.4), on: true } : null; this.lastTick = 0;
     const i = await new Promise((res) => { this.resolvePick = res; }); P.lookTarget = null; for (const b of this.fx.bubbles) b.hide(); // who's coming and who's going has done its job
-    r.time += this.clock; r.rounds++; st.showFeet = false; st.setHover(-1); this.ui.choosing(false); this.blackout = null; this.powerT = 1; this.audio.tension = 0;
+    this.pointerAway(); r.time += this.clock; r.rounds++; st.showFeet = false; st.setHover(-1); this.ui.choosing(false); this.blackout = null; this.powerT = 1; this.audio.tension = 0;
     const res = i < 0 ? null : judge(p, i);
     if (res && res.verdict !== 'violation') await this.goWell(i, res, spec); else await this.goBadly(i, res, spec);
     const alive = r.lives > 0; this.ui.inPlay([]); this.ui.hideVerdict(); this.ui.clearLabels(true); await this.irisClose(P.headWorld()); return alive;
@@ -206,9 +228,14 @@ export class Game {
   }
   back() { this.venues.relight(); if (this.gone) { clearTimeout(this.gone); return; } this.ui.close(); if (this.paused) { this.hold(false); this.pause(); } }
   /** The window has changed shape, or the phone has been turned. */
-  resized() { this.cam.refit(); if (this.phase === 'choose') this.takePlace(); }
+  resized() {
+    this.pointerCancel();
+    this.cam.refit();
+    if (this.phase === 'choose') { this.takePlace(); this.ui.sizePreview(); }
+    if (this.ui.marks) this.ui.sizePins(this.cam.slotPx(this.stage));
+  }
 
-  /** Whether to suggest turning the phone. Once is enough. */
+  /** Whether to show the gesture hint. Once is enough. */
   tip(st) { if (this.save.turned || st.n < 8 || !this.cam.portrait() || !matchMedia('(pointer: coarse)').matches) return false; this.save.turned = true; this.persist(); return true; }
 
   rulesInPlay(p, spec) {
@@ -231,7 +258,9 @@ export class Game {
   /** The way to `goal`: straight there, unless somebody's coming or going, and then whichever way round and whatever pace suits. */
   wayTo(goal) {
     const from = this.player.root.position, side = Math.sign(goal.x - from.x), far = Math.abs(goal.x - from.x), on = (z, k) => [[...(far > 0.9 && Math.abs(z - from.z) > 0.2 ? [V(from.x + side * Math.min(0.6, far * 0.4), 0, z)] : []), V(goal.x, 0, z), goal], clamp((Math.hypot(goal.x - from.x, from.z - z) + 1.1) / 1.15, 2.6, 7.2) * k, BACK];
-    return this.clearWay(this.player, [[[V(goal.x, 0, 1.5), goal], on(1.5, 1)[1], BACK], ...WAYS.map((w) => on(...w))]);
+    // Straighten up a pace earlier to go through the gap by a warning sign.
+    const turn = this.stage.slots?.some((s) => s.wet && Math.abs(s.x - goal.x) < SLOT / 2) ? 1.94 : 1.5;
+    return this.clearWay(this.player, [[[V(goal.x, 0, turn), goal], on(turn, 1)[1], BACK], ...WAYS.map(([z, k]) => on(Math.max(z, turn), k))]);
   }
 
   /**
@@ -252,9 +281,42 @@ export class Game {
    * here, looking this way too, which gets both their faces in. From nearer the wall on an upright screen, which has less room to put them side by side.
    */
   shoulderShot(goal, sg, off, o = {}) {
-    const st = this.stage, port = this.cam.portrait(), a = port ? 0.84 : 0.66, fov = o.fov ?? (port ? 45 : 30), t = Math.tan((fov * Math.PI) / 360), far = Math.max(o.near ?? 3.5, (off * 0.55 * Math.cos(a) + 0.4) / (t * this.cam.aspect));
+    const st = this.stage, port = this.cam.portrait(), a = port ? 0.84 : 0.66, fov = o.fov ?? (port ? 45 : 30);
+    // The end wall can force us to look almost square on. Allow for the
+    // actual width of the pair there, including a little room for the flinch.
+    const lens = Math.tan(fov * Math.PI / 360) * this.cam.aspect;
+    const room = sg > 0 ? goal.x - st.left - 0.35 : st.right - 0.35 - goal.x;
+    const side = Math.min(Math.sin(a), room * lens / (off * 0.55 + 0.47));
+    const far = Math.max(o.near ?? 3.5, (off * 0.55 * Math.sqrt(1 - side * side) + 0.47) / lens);
     const x = clamp(goal.x - sg * Math.sin(a) * far, st.left + 0.35, st.right - 0.35), z = goal.z + Math.sqrt(far * far - (x - goal.x) ** 2); // no further than the end wall
-    return [[x, 1.5, z], [goal.x + sg * off * 0.45, o.at ?? (port ? 0.92 : 1.22), goal.z], { k: 6, focus: V(goal.x + sg * off * 0.25, 1.5, goal.z), blur: 0.6, ...o, fov }];
+    const focus = (v) => { this.player.headWorld(v); v.x += sg * off * 0.1; return v; };
+    return [[x, 1.5, z], [goal.x + sg * off * 0.45, o.at ?? (port ? 0.92 : 1.22), goal.z], { k: 6, focus, blur: 0.6, ...o, fov }];
+  }
+
+  /** The hinge is on the outside jamb. Watch from that end too, so that
+   * the open door reveals the hall and he turns towards us in one move. */
+  doorShot(goal, sg) {
+    const { doorX, left, right } = this.stage, port = this.cam.portrait();
+    const span = Math.abs(doorX - goal.x), fov = port ? 45 : 30;
+    const d = Math.max(3.18, (span * 0.5 + 0.68) / (Math.tan(fov * Math.PI / 360) * this.cam.aspect));
+    const x = clamp(doorX + sg * 0.3, left + 0.35, right - 0.35);
+    return [[x, 1.48, goal.z + d], [goal.x + sg * span * 0.48, port ? 0.92 : 1.22, goal.z * 0.5],
+      { k: 6, fov, roll: -sg * 0.045, focus: (v) => this.player.headWorld(v), blur: 0.34, across: 0.65 }];
+  }
+
+  /** Cut to the warning he missed just before the first foot hits.
+   * Keep the sign, the shoes and the edge of the water together. */
+  puddleShot(x) {
+    const { dir } = this.stage;
+    this.cam.show(() => {
+      const { aspect } = this.cam, tall = this.cam.portrait(), fov = tall ? 50 : 31;
+      // A tall frame includes his full stride. Raise the lens so the
+      // number clears his head, even when he springs back off the floor.
+      const half = tall ? 1.56 : innerHeight <= 520 ? 0.53 : 0.42;
+      const range = Math.max(half, 0.69 / aspect) / Math.tan(fov * Math.PI / 360);
+      return [[x + dir * 0.32, tall ? 1.89 : 0.49, 1 + range], [x - dir * 0.04, tall ? 1.18 : 0.21, 1],
+        { cut: true, fov, roll: dir * 0.046, focus: V(x, 0.16, 0.98), blur: 0.48, parallax: 0 }];
+    });
   }
 
   /** While `shame` darkens the room, it leaves alone these men (him, and whoever he went and stood by) and the floor for `reach` either side of `x` and a little way round. */
@@ -269,16 +331,49 @@ export class Game {
   /** The close-up's over: anybody who stopped for it goes on his way. */
   carryOn() { for (const c of this.chars) { c.waits = false; if (c.path) { if (c.path.stopAt != null) { c.lookTarget = null; c.mood = 'calm'; } c.path.go(); } } }
 
-  async approach(i, shot) {
+  async approach(i, shot, comparison = null, insert = false) {
     const P = this.player, st = this.stage, goal = st.standAt(i); P.urgent = true; this.audio.fx('pick'); this.clearShot(i, shot, P.way(...this.wayTo(goal)).length);
-    this.cam.show(() => { const { d, fov } = this.cam.wideFrame(st), port = this.cam.portrait(); return [[lerp(goal.x, st.cx, 0.35), 1.95, Math.max(5.4, d * 0.66)], [goal.x * 0.8 + st.cx * 0.2, port ? 0.7 : 1.1, 0], { k: 2.2, fov: port ? 58 : fov, parallax: 0.3 }]; });
-    await P.walk(...this.wayTo(goal)); P.urgent = false; this.audio.fx('step', 1.4);
+    this.fx.smoke = 0.13;
+    if (st.slots?.[i]?.wet) this.wading = { slot: st.slots[i], wet: [false, false], heard: false };
+    const walk = P.walk(...this.wayTo(goal));
+    if (comparison) {
+      // Use the first strides for the comparison, without delaying a pick.
+      const { ev, me, verdict } = comparison, best = ev.best.i;
+      const rule = RULE_OF[whyWorse(me, ev.best)];
+      const show = this.ui.compare(i, best, rule, verdict === 'fine');
+      const wide = Math.min(0.43, P.path.length * 0.58);
+      this.cam.wide(st, { low: 0.16, parallax: 0.36 }); // keep the front lane in frame
+      const at = (j) => this.engine.project(V(st.slots[j].x, st.overPlates, st.slots[j].plate.position.z));
+      st.setHeat(st.slots.map((q) => q.i === best ? '#18a957' : q.i === i ? '#ffc400' : null), null);
+      this.scope.tween(wide + 0.16, (k) => show(k, at, this.cam.slotPx(st)), ease.linear);
+      this.scope.after(wide, () => {
+        st.setHeat(null);
+        if (P.path) this.cam.approach(st, P, goal);
+      });
+      if (insert) this.scope.after(Math.max(wide + 0.13, P.path.length - 0.41), () => this.puddleShot(st.slots[i].x));
+    } else this.cam.approach(st, P, goal);
+    await walk; P.urgent = false; this.wading = null; this.audio.fx('step', 1.4);
+  }
+
+  /** Test the point rolling along each sole as it comes down. A foot
+   * that's still in the air over the puddle shouldn't set it off. */
+  footfalls() {
+    const { slot, wet } = this.wading, P = this.player;
+    if (P.root.position.z > 1.9 || Math.abs(P.root.position.x - slot.x) > 0.98) return;
+    for (const [i, f] of P.f.entries()) {
+      if (wet[i] || f.y > 0.014) continue;
+      const along = clamp(0.035 + 0.36 * f.p, -0.052, 0.115);
+      const p = P.root.localToWorld(V(f.x + along * Math.sin(f.r), 0, f.z + along * Math.cos(f.r)));
+      if (!inPuddle(slot.i, p.x - slot.x, p.z - 0.7)) continue;
+      wet[i] = true; this.stage.ripple(i, p); this.fx.spray.kick(p, i, this.fx.dp);
+      if (!this.wading.heard) { this.audio.fx('splash'); this.wading.heard = true; }
+    }
   }
 
   async goWell(i, res, spec) {
     const r = this.run, P = this.player, st = this.stage, perfect = res.verdict === 'perfect', goal = st.standAt(i), next = this.nextTo(i), sg = next ? Math.sign(next.slot - i) : Math.sign(st.cx - goal.x) || 1; this.phase = 'busy';
     const shot = () => this.shoulderShot(goal, sg, 0.3, { k: 3.6, near: 3.7, at: this.cam.portrait() ? 0.92 : 1.12, blur: 0.8 });
-    await this.approach(i, { cam: shot()[0], a: goal.x - 0.25, b: goal.x + 0.25 });
+    await this.approach(i, { cam: shot()[0], a: goal.x - 0.25, b: goal.x + 0.25 }, perfect ? null : res);
     const left = clamp(1 - this.clock / spec.time), speed = Math.round(left * 20) * 5; let gain, parts = null;
     if (perfect) { r.streak++; r.perfect++; r.best = Math.max(r.best, r.streak); const mult = this.mult(); gain = Math.round((100 + speed) * mult); parts = [['Perfect', 100], ['Speed', speed], ...(mult > 1 ? [['Streak', `×${mult}`]] : [])]; } else { r.streak = 0; gain = 40; }
     r.score += gain; r.results[r.round] = perfect ? 'perfect' : 'fine'; P.mood = 'bliss'; P.set('relief'); this.scope.after(0.25, () => { P.lookTarget = V(...shot()[0]); }); // round over his shoulder, to share it with you
@@ -286,19 +381,17 @@ export class Game {
     this.cam.show(shot);
     this.scope.after(0.85, () => { if (this.stage === st) { st.flush(i); this.audio.fx('flush'); } });
     if (perfect) {
-      this.engine.fx.uFlash.value = 0.1; this.cam.zoom(0.06); const far = shot()[0], back = V(goal.x - ((far[0] - goal.x) / (far[2] - goal.z)) * (goal.z - 0.5), 1.42, 0.5); this.fx.glory(back); this.fx.burst(back, 0xffd45a, 12); // behind his head, as the camera has it
+      this.engine.fx.uFlash.value = this.cam.calm ? 0 : 0.052; this.cam.zoom(0.055); const far = shot()[0], back = V(goal.x - ((far[0] - goal.x) / (far[2] - goal.z)) * (goal.z - 0.5), 1.42, 0.5); this.fx.glory(back); this.fx.burst(back, 0xffd45a, 12); // behind his head, as the camera has it
       this.scope.after(0.42, () => { for (const s of [-1, 1]) this.fx.confetti(V(goal.x + s * 0.42, 0.5, 0.56), [st.venue.sign.bg, '#ffc400', '#ffffff', '#18a957'], 56, s * 0.9, 0.5); }); // from either side, and from behind, so that it frames his face and doesn't cover it
       this.chars.filter((c) => c.kind === 'normal').sort((p, q) => Math.abs(p.slot - i) - Math.abs(q.slot - i)).slice(0, 2).forEach((c, n) => this.scope.after(0.7 + n * 0.25, () => { this.glance(c, 1.3); c.nod(); }));
     }
     this.showPlace(); await this.scope.wait(0.4); // him first, and then the sign
     this.scope.after(1.15, () => this.ui.setScore(r.score, false)); this.ui.streak(r.streak, this.mult());
     const s = res.me; let text;
-    if (perfect) text = s.buffer > 90 ? 'Nobody near you, and well away from the door.' : s.buffer >= 4 ? 'Loads of room, and nothing to complain about.' : s.buffer >= 2 ? 'The most breathing room on offer.' : 'A tight squeeze, but nothing better was open.'; else text = `Close. Number ${res.ev.best.i + 1} was slightly better.`;
+    if (perfect) text = s.buffer > 90 ? 'Nobody near you, and well away from the door.' : s.buffer >= 4 ? 'Loads of room, and nothing to complain about.' : s.buffer >= 2 ? 'The most breathing room on offer.' : 'A tight squeeze, but nothing better was open.'; else text = 'A respectable choice. Just shy of perfect.';
     this.ui.verdict({ kind: res.verdict, head: pick(HEADS[res.verdict]), text, gain, parts }, () => this.skip?.()); this.phase = 'result';
-    await this.skippable(1.3); this.carryOn(); this.cam.wide(st, { k: 3, low: this.lowBy(st) }); this.readout(res, i); await this.skippable(perfect ? 1.75 : 2.7); this.phase = 'busy';
+    await this.skippable(1.3); this.carryOn(); this.cam.wide(st, { k: 3, readout: true }); this.readout(res, i); await this.skippable(perfect ? 1.75 : 2.7); this.phase = 'busy';
   }
-  /** How far to tip the camera down so the verdict sits below the row. */
-  lowBy(st) { return this.cam.portrait() || innerHeight < 520 ? 0 : 0.022 * this.cam.wideFrame(st).d; }
   mult() { return Math.min(3, 1 + Math.max(0, this.run.streak - 1) * 0.25); }
 
   async goBadly(i, res, spec) {
@@ -310,42 +403,102 @@ export class Game {
       this.scope.tween(1.9, (k) => m.scale.set(0.01 + k * 1.05, 0.01 + k * 0.8, 1), ease.out); here.forEach((c, n) => this.scope.after(0.35 + n * 0.09, () => { c.lookTarget = P.headWorld(); c.mood = 'shock'; if (c.state === 'pee') c.set('stare'); }));
       head = 'Too late'; text = 'You ran out of time. Let us never speak of this.'; await this.scope.wait(0.7); this.audio.fx('trombone');
     } else {
-      const goal = st.standAt(i), near = this.staying(i), first = this.nextTo(i), sg = first ? Math.sign(first.slot - i) : Math.sign(st.cx - goal.x) || 1, off = first ? Math.abs(first.slot - i) * SLOT : 0.3;
-      const shot = () => this.shoulderShot(goal, sg, off, { roll: -sg * 0.045 });
-      await this.approach(i, { cam: shot()[0], a: goal.x, b: first ? st.slots[first.slot].x : goal.x, whom: first }); const top = res.me.reasons[0].key, said = whyWorse(res.me, res.ev.best), why = [said, top].find((k) => k === 'cloud' || k === 'puddle'); keys = [...new Set(res.me.reasons.filter((x) => x.c > 20).map((x) => RULE_OF[x.key]))]; if (!keys.length) keys = [RULE_OF[top]];
-      head = pick(HEADS.bad); text = `${pick(WHY[said])} Number ${res.ev.best.i + 1} was the one.`; // said: what the best spot spared you, not merely your biggest penalty. why: the gag to play
-      this.audio.dip(2.4); this.audio.fx('scratch'); this.cam.kick(0.05); this.engine.fx.uFlash.value = 0.1;
-      this.cam.show(shot); this.cam.zoom(0.1); this.spotlight([P, first], goal.x + sg * off * 0.5, off * 0.5, goal.z); this.slowmo(0.6, 0.22); this.impact(V(goal.x + sg * off * 0.4, 1.5, goal.z));
+      const top = res.me.reasons[0]?.key, said = whyWorse(res.me, res.ev.best);
+      const why = [said, top].find((k) => k === 'cloud' || k === 'puddle' || k === 'door');
+      const goal = st.standAt(i), near = this.staying(i), door = why === 'door', first = door ? null : this.nextTo(i);
+      const sg = door ? st.dir : first ? Math.sign(first.slot - i) : Math.sign(st.cx - goal.x) || 1;
+      const off = door ? Math.min(2.44, Math.abs(st.doorX - goal.x)) : first ? Math.abs(goal.x - st.slots[first.slot].x) : 0.3;
+      const insert = why === 'puddle' && !this.cam.calm;
+      const shot = () => door ? this.doorShot(goal, sg) : this.shoulderShot(goal, sg, off, { roll: -sg * 0.045, across: first ? 0.85 : 0, cut: insert });
+      await this.approach(i, { cam: shot()[0], a: goal.x, b: door ? st.doorX : first ? st.slots[first.slot].x : goal.x, whom: first }, res, insert);
+      keys = [...new Set([RULE_OF[said], ...res.me.reasons.filter((x) => x.c > 20).map((x) => RULE_OF[x.key])])];
+      head = pick(HEADS.bad); text = pick(WHY[said]);
+      this.audio.dip(2.4); this.audio.fx('scratch'); this.cam.kick(0.038); this.engine.fx.uFlash.value = this.cam.calm ? 0 : 0.045;
+      const reaction = () => {
+        this.cam.show(shot); this.cam.zoom(0.1);
+        this.impact(V(goal.x + sg * off * 0.4, 1.5, goal.z), insert ? 0.42 : 1);
+      };
+      if (why === 'puddle') this.scope.after(0.24, reaction); else reaction();
+      if (why === 'cloud') this.fx.smoke = 0.47;
+      if (door) {
+        st.ajar = 1; this.audio.fx('door');
+        this.scope.after(0.23, () => { P.lookTarget = V(...shot()[0]); });
+        this.scope.after(1.45, () => { st.ajar = 0; });
+        this.scope.after(1.76, () => this.audio.fx('shut'));
+      }
+      this.spotlight([P, first], goal.x + sg * off * 0.5, off * 0.5, goal.z); this.slowmo(0.6, 0.22);
       P.set(why === 'cloud' ? 'cough' : why === 'puddle' ? 'yikes' : 'shame'); P.mood = 'strain'; P.lookTarget = why === 'puddle' ? V(goal.x - sg * 0.9, 0.5, goal.z + 1.1) : V(...shot()[0]); // caught out, he looks round at you, or down at what he's standing in
-      if (why === 'cloud') for (const t of [0.3, 1.1]) this.scope.after(t, () => this.audio.fx('cough')); if (why === 'puddle') { this.audio.fx('splash'); this.fx.splash(V(goal.x, 0.05, goal.z), 34, 0xf0d860); }
+      if (door) P.lookTarget = V(st.doorX, 1.6, 0.4);
+      if (why === 'cloud') for (const t of [0.3, 1.1]) this.scope.after(t, () => this.audio.fx('cough'));
       near.forEach((c, n) => { if (Math.abs(c.slot - i) > 4) return; this.scope.after(0.22 + n * 0.16, () => { c.lookTarget = P.headWorld(); c.mood = n === 0 && why !== 'puddle' ? 'judge' : n % 2 ? 'shock' : 'judge'; if (c.state !== 'stance' && c.state !== 'walk') c.set('stare'); if (n < 2 && c.state !== 'stance') { alerts.push(this.fx.bubble('alert', c, 0.57, 0.4)); this.audio.fx('alert'); } }); });
       this.sweating = true; await this.scope.wait(0.75); this.audio.fx('trombone');
     }
     this.shame = 0.75; this.ui.lives(r.lives); this.ui.streak(0); this.showPlace(); this.audio.fx('stamp'); this.cam.kick(0.04);
-    this.ui.verdict({ kind: 'bad', head, text, broke: keys, button: 'Continue' }, () => { this.audio.fx('click'); this.skip?.(); }); this.phase = 'result'; this.minRead = 0.5;
-    const ev = res ?? judge(this.puzzle, this.puzzle.best); await this.skippable(1.9); this.shame = 0.25; for (const b of alerts) b.hide(); this.carryOn(); this.cam.wide(st, { k: 3, low: this.lowBy(st) }); this.readout(ev, i); st.setHover(this.puzzle.best, 1);
+    this.ui.verdict({ kind: 'bad', head, text, late, broke: keys, button: 'Continue' }, () => { this.audio.fx('click'); this.skip?.(); }); this.phase = 'result'; this.minRead = 0.5;
+    const ev = res ?? judge(this.puzzle, this.puzzle.best); await this.skippable(1.9); this.shame = 0.25; for (const b of alerts) b.hide(); this.carryOn(); this.cam.wide(st, { k: 3, readout: true }); this.readout(ev, i); st.setHover(this.puzzle.best, 1);
     await new Promise((f) => { this.skip = () => { this.skip = null; f(); }; }); this.sweating = false; this.shame = 0; this.phase = 'busy';
   }
 
   readout(res, you) {
-    const st = this.stage; this.audio.fx('coin'); const slots = res.ev.slots.map((s) => ({ ...s, pct: s.available ? awkwardness(s.cost) : 0 })), top = new THREE.Vector3(), y = st.overPlates; st.setHeat(slots.map((s) => (s.available ? heatColor(s.pct, s.i === res.ev.best.i) : null)), Math.max(0, you));
-    this.ui.showAwkwardness(slots, res.ev.best.i, you, (i) => this.engine.project(top.set(st.slots[i].x, y, 0.012)), this.cam.slotPx(st)); // just over the number plates, where they cover nothing on the wall
+    this.fx.smoke = 1;
+    if (you >= 0 && you !== res.ev.best.i) this.ui.recommendation(res.ev.best.i);
+    const st = this.stage; this.audio.fx('coin'); const slots = res.ev.slots.map((s) => ({ ...s, pct: s.available ? awkwardness(s.cost) : 0 })), top = new THREE.Vector3(); st.setHeat(slots.map((s) => (s.available ? heatColor(s.pct, s.i === res.ev.best.i) : null)), Math.max(0, you));
+    this.ui.showAwkwardness(slots, res.ev.best.i, you, (i) => this.engine.project(top.set(st.slots[i].x, st.overPlates, 0.012)), this.cam.slotPx(st)); // just over the number plates, where they cover nothing on the wall
   }
 
-  /** Him on one side of the picture, and room for a sign on the other (or below him, on an upright screen). */
-  besidePanel(st) { this.rig.spare(V(st.cx, 1.62, 2.65)); this.cam.show(() => { const o = { k: 2, cut: true, focus: V(st.cx, 1.2, 2.65), blur: 0.75 }; return this.cam.portrait() ? [[st.cx + 0.3, 1.3, 7.6], [st.cx, 0.35, 2.6], { ...o, fov: 46 }] : [[st.cx + 1.0, 1.3, 7.6], [st.cx + 1.25 + clamp((this.cam.aspect - 1.6) * 1.6, 0, 0.95), 1.15, 1], { ...o, fov: 32 }]; }); }
-
+  /** Frame the celebration in the space beside the scorecard (above it on a phone). */
+  besidePanel(st, group = false, cut = false) {
+    this.cam.show(() => {
+      const tall = this.cam.portrait(), sign = this.ui.modal?.side && this.ui.modal.v.querySelector('.sign');
+      if (group) this.placeCast(st);
+      const fov = tall ? 46 : 34, t = Math.tan(fov * Math.PI / 360), w = t * this.cam.aspect;
+      const o = { k: 2.2, cut, fov, focus: V(st.cx, 1.2, group && !tall ? 2.1 : 2.65), blur: group ? 0.32 : 0.75 };
+      if (tall) {
+        const free = sign ? clamp(sign.offsetTop / innerHeight, 0.19, 0.72) : 0.45;
+        // A wide tablet runs out of headroom before it runs out of width.
+        const room = (group ? 1.5 : 1.27) / (free * t);
+        const z = group ? Math.max(3.6 + room, 1.59 + 2.73 / w) : 2.65 + Math.max(4.8, room);
+        const y = group ? 2.97 : 1.52, d = z - (group ? 3.2 : 2.6), down = Math.atan2(y - 1.17, d) + Math.atan((1 - free) * t);
+        return [[st.cx + 0.12, y, z], [st.cx, y - d * Math.tan(down), z - d], o];
+      }
+      const free = sign ? clamp(sign.offsetLeft / innerWidth, 0.35, 0.8) : 0.57;
+      const z = group ? Math.max(7.3, 1.36 + 2.96 / (w * free)) : 7.6;
+      const at = group ? 1.55 : 2.65, dx = (z - at) * w * (1 - free);
+      return [[st.cx + Math.min(dx * 0.87, 3.52), 1.4, z], [st.cx + dx, 1.15, at], o];
+    });
+  }
   async clearVenue() {
     const r = this.run, L = LEVELS[r.level], good = r.results.filter((x) => x === 'perfect').length, bad = r.results.filter((x) => x === 'bad').length, stars = good === L.rounds.length ? 3 : good >= L.rounds.length * 0.6 && bad <= 1 ? 2 : 1, last = r.level === LEVELS.length - 1, healed = r.lives < 3 && !last, first = this.save.unlocked < LEVELS.length;
     if (healed) r.lives++; this.save.stars[r.level] = Math.max(this.save.stars[r.level] ?? 0, stars); this.save.unlocked = Math.max(this.save.unlocked, r.level + 1); this.save.best = Math.max(this.save.best, r.score); this.persist();
     this.engine.fx.uIris.value = 99; this.ui.lives(r.lives); const st = this.mount(L.venue, generate({ n: 5, occ: last ? 0 : 2, door: 'right' }, this.rng)), P = this.player; P.stop(); P.root.visible = true; P.lookTarget = null; P.mood = 'calm'; P.place(V(st.cx, 0, 2.6), 0.1); P.yawTarget = null; this.ui.showHud(false);
     if (last) await this.ovation(st); else {
-      P.set('cheer'); this.besidePanel(st); await this.dark(); this.phase = 'menu'; this.fx.confetti(V(st.cx, 2, 2.6), [st.venue.sign.bg, '#ffc400', '#ffffff'], 140); this.audio.fx('fanfare'); this.irisOpen(V(st.cx, 1.2, 2.6));
-      this.fx.burst(V(st.cx, 1.5, 2.3), 0xffc400, 22); await this.scope.wait(1.1);
+      P.set('cheer'); this.rig.spare(V(st.cx, 1.62, 2.65)); this.besidePanel(st, false, true); await this.dark(); this.phase = 'menu'; this.fx.confetti(V(st.cx, 2, 2.6), [st.venue.sign.bg, '#ffc400', '#ffffff'], 140); this.audio.fx('fanfare'); this.irisOpen(V(st.cx, 1.2, 2.6));
+      this.fx.burst(V(st.cx, 1.5, P.root.position.z - 0.3), 0xffc400, 22); await this.scope.wait(1.1);
     }
     this.ui.menu(last ? 'All six beaten' : `${L.name} cleared`, this.ui.results(r.results) + this.ui.summary([...(healed ? [['Dignity', 'One back']] : []), ...(last ? [['Stars', `${this.save.stars.reduce((q, s) => q + (s ?? 0), 0)} of ${LEVELS.length * 3}`]] : []), ['Score', r.score, true]]) + (last ? `<p class="rank">${first ? '<b>Endless unlocked</b>' : ''}One night train, no stops. It only gets harder.</p>` : ''),
       [last ? ['Play Endless', () => this.start('endless')] : [`On to ${LEVELS[r.level + 1].name}`, () => { this.ui.close(); r.level++; r.round = 0; r.results = []; this.phase = 'busy'; this.flow(); }], ['Back to title', () => this.leaveToTitle(), 'quiet']], { stars, side: true });
+    this.besidePanel(st, last);
     this.venues.prepare(last ? ENDLESS.venue : LEVELS[r.level + 1].venue); // while he reads it
+  }
+
+  /** A shallow arc for the wide shot, two staggered rows on a phone.
+   * A rotation is a cut. Preserve every pose and the timing of the applause. */
+  placeCast(st) {
+    const tall = this.cam.portrait();
+    if (st.twoRows === tall) return;
+    st.twoRows = tall;
+    const z = tall ? 3.6 : 2.6, P = this.player;
+    if (P.lookTarget) P.lookTarget.z += z - P.root.position.z;
+    P.root.position.z = z;
+    const spots = tall
+      ? [[-1.31, 2.47], [1.32, 2.38], [-2.1, 1.06], [2.1, 1.09], [-1.01, 1.03], [1.01, 1.01]]
+      : [[-0.943, 2.09], [0.93, 2], [-2.51, 1.14], [2.56, 1.17], [-1.727, 1.52], [1.695, 1.44]];
+    this.chars.forEach((c, i) => {
+      const [x, back] = spots[i];
+      c.root.position.x = st.cx + x; c.root.position.z = back;
+      c.root.rotation.y = Math.atan2(-x, z - back) * 0.5;
+      if (c.lookTarget) c.lookTarget = P.headWorld();
+    });
   }
 
   /**
@@ -353,37 +506,80 @@ export class Game {
    * clap. A tap goes straight to the cheering.
    */
   async ovation(st) {
-    const P = this.player, SPOTS = [[-0.8, 2.05], [0.84, 2.0], [-1.42, 1.45], [1.46, 1.4], [-0.58, 0.95], [0.62, 0.9]], TYPICAL = { office: (l) => l.tie, bar: (l) => l.fabric?.[0] === 'plaid', airport: (l) => l.hat, casino: (l) => l.hat, orbital: (l) => l.alien };
-    const cast = LEVELS.map(({ venue }, i) => {
+    const P = this.player, TYPICAL = { office: (l) => l.tie, bar: (l) => l.fabric?.[0] === 'plaid', airport: (l) => l.hat, casino: (l) => l.hat, orbital: (l) => l.alien };
+    const cast = LEVELS.map(({ venue }) => {
       let look; for (let k = 0; k < 40; k++) { look = randomLook(venue, this.rng); if (!TYPICAL[venue] || TYPICAL[venue](look)) break; }
-      const [x, z] = SPOTS[i], c = new Character({ ...look, headphones: false }); c.place(V(st.cx + x, 0, z), Math.atan2(-x, 2.6 - z) * 0.5); c.lookTarget = P.headWorld(); c.mood = 'judge'; c.roomy = !['cowboy', 'tophat', 'bucket'].includes(look.hat); // his arms clear his hat
-      this.engine.scene.add(c.root); this.chars.push(c); for (let k = 0; k < 40; k++) c.update(0.05); return c;
+      const c = new Character({ ...look, headphones: false, applaud: true });
+      c.role = venue; c.lookTarget = P.headWorld(); c.mood = 'judge'; c.roomy = venue === 'orbital' || venue === 'stadium' && look.hat !== 'bucket';
+      this.engine.scene.add(c.root); this.chars.push(c); return c;
     });
-    const [first, ...rest] = cast, colors = [...LEVELS.map((L) => VENUES[L.venue].sign.bg), '#ffc400', '#ffffff']; let cut = false, clapping = false; const beat = async (d) => { if (!cut) cut = await this.skippable(d); }, applaud = () => { if (!clapping) this.audio.fx('applause'); clapping = true; };
-    this.audio.clapping(); this.audio.dip(4.2); this.phase = 'finale'; P.set('idle'); P.urgent = true; P.urge = 0.62; this.rig.spare(V(st.cx, 1.62, 2.6));
-    this.cam.show(() => { const o = { k: 1.5, cut: true, focus: V(st.cx, 1.2, 2.4), blur: 0.35 }; return this.cam.portrait() ? [[st.cx + 0.2, 1.4, 11.2], [st.cx, 1.0, 1.8], { ...o, fov: 46 }] : [[st.cx + 0.3, 1.35, 7.1], [st.cx, 1.12, 1.6], { ...o, fov: 36 }]; });
+    this.placeCast(st);
+    for (const c of cast) for (let k = 0; k < 40; k++) c.update(0.05);
+    const [first, ...rest] = cast, colors = [...LEVELS.map((L) => VENUES[L.venue].sign.bg), '#ffc400', '#ffffff']; let cut = false;
+    const beat = async (d) => { if (!cut) cut = await this.skippable(d); };
+    this.audio.clapping(); this.audio.dip(4.2); this.phase = 'finale'; P.set('idle'); P.urgent = true; P.urge = 0.62; this.rig.spare(V(st.cx, 1.62, P.root.position.z));
+    const company = () => {
+      this.placeCast(st);
+      const tall = this.cam.portrait(), a = this.cam.aspect, fov = tall ? clamp(99 - 57 * a, 51, 76) : 36;
+      const w = a * Math.tan(fov * Math.PI / 360);
+      const z = tall ? Math.max(6.92, 1.05 + 2.72 / w) : Math.max(7.15, 1.32 + 3.14 / w);
+      return [[st.cx + (tall ? 0 : 0.16), tall ? 3 : 1.35, z], [st.cx, tall ? 1.2 : 1.12, 2], { cut: true, focus: V(st.cx, 1.4, tall ? 2.8 : 2.25), blur: tall ? 0.095 : 0.3, fov }];
+    };
+    this.cam.show(company);
     this.engine.warm(); await this.dark(); this.irisOpen(V(st.cx, 1.2, 2.6));
-    const glance = (s) => V(st.cx + s * 1.6, 1.5, 3.7); // out of the corner of his eye: turned right round to them, he'd have no face
-    await beat(1.2); P.lookTarget = glance(-1); await beat(0.75); P.lookTarget = glance(1); await beat(0.8); P.lookTarget = null;
-    first.tempo = 1.55; first.set('clap'); await beat(0.7); P.lookTarget = glance(-1); await beat(1.25);
-    if (!cut) { applaud(); rest.forEach((c, k) => this.scope.after(k * 0.2, () => { if (c.state !== 'idle') return; c.tempo = 3.7 + Math.random() * 0.9; c.mood = 'joy'; c.set('clap'); })); first.mood = 'joy'; first.tempo = 4; P.lookTarget = null; }
-    await beat(1.3); applaud();
-    P.lookTarget = null; P.urgent = false; P.set('cheer'); this.audio.fx('fanfare'); this.fx.burst(V(st.cx, 1.5, 2.3), 0xffc400, 22);
-    for (const [k, c] of cast.entries()) { c.mood = 'joy'; c.lookTarget = null; c.tempo = 4 + Math.random() * 0.8; if (c.state === 'idle') c.set('clap'); if (c.roomy && k) this.scope.after(0.1 + Math.random() * 0.5, () => c.set('cheer')); }
+    const glance = (s) => V(st.cx + s * 1.6, 1.5, P.root.position.z + 1.1);
+    await beat(1.2); P.lookTarget = glance(-1);
+    await beat(0.75); P.lookTarget = glance(1);
+    // The visitor from orbit checks the local etiquette.
+    const visitor = cast.find((c) => c.role === 'orbital');
+    visitor.lookTarget = cast.find((c) => c.role === 'bar').headWorld();
+    await beat(0.8); P.lookTarget = null; visitor.lookTarget = P.headWorld();
+    if (!cut) {
+      // Three slow claps. Keep both faces and the hands in the frame.
+      this.cam.show(() => {
+        this.placeCast(st);
+        const tall = this.cam.portrait(), a = this.cam.aspect;
+        const d = Math.max(4.8, 2.35 / a), h = Math.max(0.468, (tall ? 1.04 : 0.84) / a, tall ? 1.29 : 0);
+        const y = tall ? 1.01 : 1.5 - 0.55 * (h - 0.468);
+        return [[st.cx - 0.59, 1.44, d + P.root.position.z], [st.cx - (tall ? 0.61 : 0.45), y, P.root.position.z], {
+          cut: true, fov: 360 / Math.PI * Math.atan(h / d), focus: V(st.cx, 1.53, P.root.position.z + 0.08),
+          across: V(1, 0, tall ? 0.76 : 0.45), blur: 1, parallax: 0.08,
+        }];
+      });
+      first.tempo = 1.55; first.set('clap');
+      await beat(0.7); P.lookTarget = V(st.cx - 1.6, 1.12, P.root.position.z + 1.02); first.mood = 'calm';
+      await beat(0.49); first.nod(); first.mood = 'joy';
+      await beat(0.4); P.urgent = false;
+      await beat(0.36);
+      this.cam.show(company);
+    }
+    st.applauseUntil = this.engine.time + 5.3;
+    if (!cut) {
+      first.tempo = 4; P.lookTarget = null;
+      rest.forEach((c, k) => this.scope.after(k * 0.2, () => {
+        if (c.state !== 'idle') return;
+        c.tempo = 3.7 + Math.random() * 0.9; c.mood = 'joy'; c.set('clap');
+      }));
+    }
+    await beat(1.3);
+    P.lookTarget = null; P.urgent = false; P.set('cheer'); this.audio.fx('fanfare'); this.fx.burst(V(st.cx, 1.5, P.root.position.z - 0.3), 0xffc400, 22);
+    for (const [k, c] of cast.entries()) {
+      c.mood = 'joy'; c.tempo = 4 + Math.random() * 0.8; if (c.state === 'idle') c.set('clap');
+      const delay = 0.1 + Math.random() * 0.5;
+      this.scope.after(delay, () => { c.lookTarget = null; if (c.roomy) c.set('cheer'); else if (k) c.nod(); });
+    }
     for (let k = 0; k < 9; k++) this.scope.after(k * 0.42, () => this.fx.confetti(V(st.cx + (k % 2 ? 1.25 : -1.25), 1.9, 2.2), colors, k < 2 ? 70 : 34));
     await this.scope.wait(cut ? 0.9 : 1.7);
-    this.phase = 'menu'; this.cam.show(() => { // the sign covers more of a short screen, so there they stand further out of its way
-      const o = { k: 2.2, focus: V(st.cx, 1.2, 2.4), blur: 0.35 }, a = clamp((this.cam.aspect - 1.6) / 0.6), tight = innerHeight < 520 ? 1 : 0;
-      return this.cam.portrait() ? [[st.cx + 0.2, 1.5, 11.2], [st.cx, innerHeight < 720 ? -1.1 : -0.62, 2.6], { ...o, fov: 46 }] : [[st.cx + 1.3 + a + tight * 0.5, 1.4, 8.4], [st.cx + 1.4 + a * 1.1 + tight * 0.6, 1.1, 1.6], { ...o, fov: 34 + tight * 6 }];
-    });
+    this.phase = 'menu'; this.besidePanel(st, true);
     await this.scope.wait(0.35);
   }
 
   gameOver() {
     const r = this.run, at = r.round + 1, record = r.endless ? r.record > 0 && at > r.record : r.score > this.save.best; if (!r.endless) this.save.best = Math.max(this.save.best, r.score); this.persist();
     const rank = RANKS.filter(([s]) => r.score >= s).pop()[1], st = this.stage, P = this.player; this.engine.fx.uIris.value = 99; this.chars.forEach((c) => { if (c.kind !== 'leaver') { c.lookTarget = P.headWorld(); c.mood = 'judge'; } }); this.ui.showHud(false); this.phase = 'menu'; this.audio.fx('over'); this.audio.play('lost'); this.shame = 0.5;
-    P.stop(); P.lookTarget = null; P.place(V(st.cx, 0, 2.7), 0.15); P.yawTarget = null; P.set('facepalm'); this.mark.visible = false; this.besidePanel(st); this.irisOpen(V(st.cx, 1.2, 2.7));
+    P.stop(); P.lookTarget = null; P.place(V(st.cx, 0, 2.7), 0.15); P.yawTarget = null; P.set('facepalm'); this.mark.visible = false; this.rig.spare(V(st.cx, 1.62, 2.65));
     this.ending = { record, rank }; this.showEnding();
+    this.besidePanel(st, false, true); this.irisOpen(V(st.cx, 1.2, 2.7));
   }
   /** The sign at the end of a run. Shown again after a look at the scoreboard. */
   showEnding() {
@@ -406,21 +602,56 @@ export class Game {
     if (!isAvailable(this.puzzle, i)) { this.audio.fx('blocked'); this.cam.kick(0.02); const c = this.chars.find((q) => q.slot === i && q.kind !== 'leaver'); if (c && c.state !== 'walk') { c.lookTarget = this.player.headWorld(); c.mood = 'judge'; this.scope.after(0.9, () => { if (this.phase === 'choose') { c.lookTarget = null; c.mood = 'calm'; } }); } return; }
     this.phase = 'busy'; this.resolvePick(i);
   }
-  setHover(i) { if (this.phase !== 'choose' || this.paused) return; if (i !== this.hover) { this.hover = i; if (i >= 0) this.audio.fx('hover'); } const ok = i >= 0 && isAvailable(this.puzzle, i); this.stage.setHover(ok ? i : -1); this.engine.canvas.style.cursor = ok ? 'pointer' : i >= 0 ? 'not-allowed' : ''; }
-  pointerMove(nx, ny) { this.pointer.set(nx, ny); this.cam.mx = nx; this.cam.my = ny; this.usePointer = true; if (this.phase === 'choose') this.setHover(this.stage.pick(this.pointer, this.engine.camera)); else this.engine.canvas.style.cursor = ''; }
+  setHover(i, sound = true) {
+    if (this.phase !== 'choose' || this.paused || i === this.hover) return;
+    this.hover = i;
+    if (sound && i >= 0) this.audio.fx('hover');
+    const ok = i >= 0 && isAvailable(this.puzzle, i);
+    this.stage.setHover(ok ? i : -1);
+    this.engine.canvas.style.cursor = ok ? 'pointer' : i >= 0 ? 'not-allowed' : '';
+  }
+  pointerAway() {
+    if (this.usePointer) {
+      this.usePointer = undefined;
+      this.setHover(-1);
+    }
+    this.engine.canvas.style.cursor = '';
+  }
+  pointerMove(nx, ny, view = true) {
+    this.cam.mx = nx; this.cam.my = ny;
+    if (!view || this.phase !== 'choose' || this.paused) { this.pointerAway(); return; }
+    this.pointer.set(nx, ny); this.usePointer = true;
+    this.setHover(this.stage.pick(this.pointer, this.engine.camera));
+  }
   advance() { if (this.skip && (this.phase !== 'result' || !(this.minRead > 0))) { this.skip(); return true; } return false; }
-  tap(nx, ny) { this.pointerMove(nx, ny); if (this.phase === 'choose') this.choose(this.hover); else if (this.phase === 'arrive' || this.phase === 'result' || this.phase === 'finale') this.advance(); }
+  // Slide along the row to preview, release to confirm. A new room, a pause
+  // or a rotation can put a different choice under the same fingertip.
+  pointerDown(id, nx, ny) {
+    this.press = { id, phase: this.phase };
+    this.pointerMove(nx, ny);
+  }
+  pointerCancel() { this.press = null; this.pointerAway(); }
+  pointerUp(id, nx, ny) {
+    if (id !== this.press?.id) return;
+    const { phase } = this.press;
+    this.press = null;
+    if (phase !== this.phase || this.paused) return;
+    this.pointerMove(nx, ny);
+    if (phase === 'choose') this.choose(this.hover);
+    else if (phase === 'arrive' || phase === 'result' || phase === 'finale') this.advance();
+  }
 
   key(e) {
     const k = e.key.length > 1 ? e.key : e.key.toLowerCase(); if (this.ui.modal) { if (k === 'Escape' || ((k === ' ' || k === 'Enter') && !document.activeElement?.closest?.('.veil'))) { e.preventDefault(); this.ui.modal.onKey?.(); } return; }
     if (k === 'm') { this.toggleMute(); this.toTitleButtons(); return; }
     if (k === 'f') { if (full.can()) full.set(!full.on); return; }
     if (this.phase === 'title') { if ((k === 'Enter' || k === ' ') && !document.activeElement?.matches?.('.title :focus-visible')) { e.preventDefault(); this.ui.play(); } return; } // straight in, unless he's tabbed to something else
+    if ((k === 'Enter' || k === ' ') && document.activeElement?.matches('.hud :focus-visible')) return;
     if (k === 'Escape' || k === 'p') { e.preventDefault(); this.pause(); return; }
     if (this.phase === 'choose') {
       if (/^[0-9]$/.test(k)) this.choose(k === '0' ? 9 : +k - 1);
       const d = k === 'ArrowLeft' || k === 'a' ? -1 : k === 'ArrowRight' || k === 'd' ? 1 : 0;
-      if (d) { e.preventDefault(); this.usePointer = false; let i = this.hover < 0 ? (d > 0 ? -1 : this.stage.n) : this.hover; do i += d; while (i >= 0 && i < this.stage.n && !isAvailable(this.puzzle, i)); if (i >= 0 && i < this.stage.n) this.setHover(i); }
+      if (d) { e.preventDefault(); if (document.activeElement?.closest('.hud')) document.activeElement.blur(); this.usePointer = false; let i = this.hover < 0 ? (d > 0 ? -1 : this.stage.n) : this.hover; do i += d; while (i >= 0 && i < this.stage.n && !isAvailable(this.puzzle, i)); if (i >= 0 && i < this.stage.n) this.setHover(i); }
       if (k === 'Enter' || k === ' ') { e.preventDefault(); if (document.activeElement?.closest?.('#ui')) document.activeElement.blur(); this.choose(this.hover); }
     } else if ((k === 'Enter' || k === ' ') && this.advance()) e.preventDefault();
   }
@@ -430,7 +661,7 @@ export class Game {
     if ((c.spit = (c.spit ?? 0) - dt) <= 0) { c.spit = c.rage > 0.5 ? 0.14 : 0.36; this.fx.curse(c); }
     const loud = c.rage > 0.5; if (loud && !c.loud && this.phase !== 'title' && this.phase !== 'menu') this.audio.fx('mutter'); c.loud = loud;
   }
-  hold(on) { this.paused = on; this.audio.muffle(on); }
+  hold(on) { if (on) this.pointerCancel(); this.paused = on; this.audio.muffle(on); }
   pause() {
     if (this.ui.modal || this.phase === 'title' || this.phase === 'menu') return; this.hold(true);
     const back = () => { this.ui.close(); this.hold(false); };
@@ -438,14 +669,52 @@ export class Game {
   }
 
   // ---------------------------------------------------------------- update
-  update(dtRaw, t, real = dtRaw) {
-    const dt = this.paused ? 0 : dtRaw, f = this.engine.fx, e = this.engine;
+  /** A live detail opposite the waiting player on a tall phone. The crop
+   * stays inside the image at the end slots. Project the number separately
+   * so type stays sharp and identifies the pick even behind a passer-by. */
+  preview(dt) {
+    const e = this.engine, st = this.stage, width = innerWidth, height = innerHeight;
+    const slot = st.slots[this.hover], pitch = this.cam.slotPx(st);
+    if (!slot || pitch >= 90) {
+      this.previewTime = 0; this.ui.aim(null); return;
+    }
+    const at = e.project(slot.plate.position);
+    this.previewTime = (this.previewTime ?? 0) + dt;
+    if (this.cam.portrait() && pitch < 54 && this.previewTime > 0.085) {
+      const h = Math.min(width * 0.62, this.ui.detailHeight, 274);
+      const w = Math.min(0.53 * width, h, 235);
+      const feet = e.project(slot.feet.position);
+      const top = at.y - pitch * (0.98 - slot.hover * 0.034), bottom = feet.y + pitch * 0.33;
+      const zoom = Math.min(2.45, h / (bottom - top));
+      if (zoom > 1.32) {
+        const cx = width * 0.5 - st.dir * ((width - w) * 0.5 - 17);
+        const cy = height * 0.5 + 28 + h / 2;
+        // Let the image slide with the finger, even when the nearest
+        // number is occupied. Snapping the crop to each slot makes it jump.
+        const x = this.usePointer ? (this.pointer.x + 1) * width / 2 : (at.x + feet.x) / 2;
+        const pad = (w / 2 + 1) / zoom, sourceX = clamp(x, pad, width - pad), sourceY = (top + bottom) / 2;
+        e.fx.uWindow.value.set(cx / width, 1 - cy / height, w / (2 * height), h / (2 * height));
+        e.fx.uInspect.value.set(sourceX / width, 1 - sourceY / height, zoom, 1 / height);
+        this.ui.aim({ x: cx + (at.x - sourceX) * zoom, y: cy + (at.y - sourceY) * zoom }, this.hover, true, !slot.available);
+        return;
+      }
+    }
+    this.ui.aim(slot.available && this.previewTime > 0.085 ? at : null, this.hover);
+  }
+
+  update(dt, t, real = dt) {
+    // A resize can still require a redraw under the menu.
+    if (this.paused) { this.engine.fx.uWindow.value.w = 0; this.ui.aim(null); this.cam.update(0, t); this.ui.track(); this.ui.update(0, this.clock); return; }
+    const f = this.engine.fx, e = this.engine;
     if (this.slow > 0) this.slow -= real; else e.timeScale = e.timeScale > 0.98 ? 1 : damp(e.timeScale, 1, 5, real);
-    if (this.lines > 0.001 || f.uLines.value > 0.001) { this.lines = damp(this.lines ?? 0, 0, 1.7, real); f.uLines.value = this.lines < 0.02 ? 0 : this.lines; if (this.linesFrom) { const q = e.project(this.linesFrom); f.uLinesAt.value.set(clamp(q.x / innerWidth), clamp(1 - q.y / innerHeight)); } }
     this.minRead = Math.max(0, (this.minRead ?? 0) - dt);
     this.scope.update(dt); if (!this.stage) return; this.stage.update(dt);
-    if (this.phase === 'choose' && !this.paused) {
-      this.clock += dt; const k = this.clock / this.limit; this.ui.bladder(Math.min(1, k), this.limit - this.clock); this.player.urge = 0.12 + k * 0.88; this.player.mood = k > 0.7 ? 'strain' : 'calm'; this.audio.tension = k > 0.6 ? (k - 0.6) * 2.5 : 0; this.danger = clamp((k - 0.62) / 0.38) * (0.55 + 0.45 * Math.sin(t * (6 + k * 7)));
+    if (this.phase === 'choose') {
+      this.clock += dt; const k = this.clock / this.limit; this.ui.bladder(Math.min(1, k), this.limit - this.clock); this.player.urge = 0.12 + k * 0.88; this.player.mood = k > 0.7 ? 'strain' : 'calm'; this.audio.tension = k > 0.6 ? (k - 0.6) * 2.5 : 0;
+      // Integrate 6 to 13 radians/sec over this decision. Multiplying a changing frequency
+      // by the age of the whole game made the warning flash ever faster in later rounds.
+      const pulse = this.cam.calm ? 0.6 : 0.55 + 0.45 * Math.sin(this.clock * (6 + 3.5 * k));
+      this.danger = clamp((k - 0.62) / 0.38) * pulse;
       const left = this.limit - this.clock, gap = left < 1.6 ? 0.2 : left < 3.2 ? 0.4 : 1; if (left < 5 && this.clock - this.lastTick > gap) { this.lastTick = this.clock; this.audio.fx('tick', clamp(1 - left / 5)); if (left < 3.2 && !(left < 1.6 && (this.beat = !this.beat))) this.audio.fx('heart'); if (left < 3) this.fx.sweat(this.player.headWorld()); }
       const b = this.blackout; if (b && this.clock > b.next) { b.on = !b.on; this.powerT = b.on ? 1 : 0; this.audio.fx(b.on ? 'buzz' : 'power'); b.next = this.clock + (b.on ? 0.5 : 2.7); }
       if (k >= 1) { this.phase = 'busy'; this.resolvePick(-1); }
@@ -453,24 +722,81 @@ export class Game {
     if (this.sweating && Math.random() < dt * 3) this.fx.sweat(this.player.headWorld());
 
     // lights
-    const prev = this.power; this.power = this.powerT > this.power ? (Math.random() < 0.25 && this.power < 0.9 ? this.power * 0.6 : damp(this.power, 1, 16, dt)) : damp(this.power, this.powerT, 20, dt); if (Math.abs(prev - this.power) > 1e-4) { this.stage.setPower(this.power); dimRim(this.power); }
+    const prev = this.power;
+    this.power = damp(prev, this.powerT, this.cam.calm ? 10 : this.powerT ? 16 : 20, dt);
+    if (Math.abs(this.powerT - this.power) < 0.0001) this.power = this.powerT;
+    if (this.power !== prev) { this.stage.setPower(this.power); dimRim(this.power); }
     const torch = this.rig.torch, dark = 1 - this.power; if (dark > 0.02 || torch.intensity > 0) {
       const ray = new THREE.Raycaster(); if (this.usePointer !== false) { ray.setFromCamera(this.pointer, this.engine.camera); const hit = ray.ray.intersectPlane(new THREE.Plane(V(0, 0, 1), -0.3), V(0, 0, 0)); if (hit) { hit.y = Math.max(0.4, hit.y); this.torchAt.lerp(hit, 1 - Math.exp(-16 * dt)); } } else if (this.hover >= 0) this.torchAt.lerp(V(this.stage.slots[this.hover].x, 1.05, 0.3), 1 - Math.exp(-10 * dt));
       const c = this.engine.camera.position, d = c.distanceTo(this.torchAt); torch.position.set(c.x, c.y - 0.4, c.z); torch.target.position.copy(this.torchAt); torch.angle = Math.atan(1.12 / d); torch.distance = d + 8; torch.intensity = dark * (16 + d * 3.2);
     }
-    if (this.mark.visible) { const p = 0.5 + 0.5 * Math.sin(t * 6); this.mark.material.opacity = 0.55 + p * 0.45; this.mark.scale.setScalar(0.94 + p * 0.1); if (this.phase !== 'choose') this.mark.visible = false; }
+    if (this.phase !== 'choose') this.mark.visible = false;
 
     // where he'd be standing
     const on = this.phase === 'choose' && this.hover >= 0 && isAvailable(this.puzzle, this.hover), g = this.ghost, st = this.stage;
     if (on && (this.ghostAt !== this.hover || !g.root.visible)) { this.ghostAt = this.hover; g.place(st.standAt(this.hover), BACK); g.setGhost(0.02); }
-    g.setGhost(damp(g.ghostK ?? 0, on ? (0.52 + 0.08 * Math.sin(t * 5)) * (0.25 + 0.75 * this.power) : 0, on ? 14 : 22, dt)); if (g.root.visible) g.update(dt);
-    if (this.phase === 'choose') this.player.lookTarget = on ? V(st.slots[this.hover].x, 1.1, 0.2) : null;
+    g.setGhost(damp(g.ghostK ?? 0, on ? (0.64 + (this.cam.calm ? 0 : 0.035 * Math.sin(t * 4))) * (0.25 + 0.75 * this.power) : 0, on ? 14 : 22, dt)); if (g.root.visible) g.update(dt);
+    if (this.phase === 'choose') {
+      // A glance over his shoulder if we're taking our time. As soon as a
+      // space is indicated, his eyes lead his head back to that spot.
+      const left = this.limit - this.clock;
+      const appeal = !this.cam.calm && this.power > 0.9 &&
+        ((this.clock > 2.25 && this.clock < 3.53 && this.limit > 6) || (left < 1.98 && left > 0.36));
+      this.player.lookTarget = on ? V(st.slots[this.hover].x, 1.1, 0.2) : appeal ? e.camera.position : null;
+    }
     for (const c of this.chars) if (c.glanceUntil && c.t > c.glanceUntil) { c.glanceUntil = 0; if (this.phase !== 'result' || c.state === 'pee' || c.state === 'stance' || c.state === 'smoke') { c.lookTarget = null; c.mood = 'calm'; } }
 
     // feet
     const lean = -this.cam.lean(t); for (const c of [...this.chars, this.player, g]) c.leanBy(lean);
-    for (const c of [...this.chars, this.player]) { if (!c.root.visible) continue; c.update(dt); if (c.wild && dt > 0) this.mutter(c, dt); if (c.state === 'clap' && c.tempo < 2) { const n = Math.floor(c.claps); if (n > (c.clapN ?? 0)) { c.clapN = n; this.audio.fx('clap'); } } if (c.state === 'walk') { const n = Math.floor(c.phase / Math.PI); if (n !== c.stepN) { c.stepN = n; this.audio.fx('step', c === this.player ? 1 : 0.35); } } }
-    this.shadows.update([...this.chars, this.player]); this.fx.update(dt, t, this.power, [...this.chars, this.player]); this.cam.update(dt, t); this.ui.track(); this.ui.update(dtRaw, t);
+    const lift = this.phase === 'choose' ? this.cam.waitLift(this.player.root.position) : 0;
+    this.player.headLift = damp(this.player.headLift, lift, 14, dt);
+    for (const c of [...this.chars, this.player]) {
+      if (!c.root.visible) continue;
+      c.update(dt);
+      if (c.wild && dt > 0) this.mutter(c, dt);
+      if (c.state === 'clap') {
+        // Strike when those two hands actually meet. The pilot takes a
+        // moment to get started, and some of the cast stop to cheer.
+        const n = Math.floor(c.claps);
+        if (n > (c.clapN ?? 0)) {
+          c.clapN = n;
+          if (c.tempo < 2) this.audio.fx('clap');
+          else if (t < st.applauseUntil) this.audio.fx('applause', clamp((c.root.position.x - st.cx) / 3.5, -1, 1), clamp((st.applauseUntil - t) / 1.9));
+        }
+      }
+      if (c.state === 'walk') {
+        const n = Math.floor(c.phase / Math.PI);
+        if (n !== c.stepN) { c.stepN = n; this.audio.fx('step', c === this.player ? 1 : 0.35); }
+      }
+    }
+    if (this.wading) this.footfalls();
+    // Use the same pose for the impact lines and the speech bubbles.
+    // On a cut the previous camera can be looking at the floor.
+    this.cam.update(dt, t);
+    if (this.lines > 0.001 || f.uLines.value > 0.001) {
+      this.lines = damp(this.lines ?? 0, 0, 1.7, real);
+      f.uLines.value = this.lines < 0.02 ? 0 : this.lines;
+      if (this.linesFrom) {
+        const q = e.project(this.linesFrom);
+        f.uLinesAt.value.set(clamp(q.x / innerWidth), clamp(1 - q.y / innerHeight));
+      }
+    }
+    this.shadows.update([...this.chars, this.player]); this.fx.update(dt, t, this.power, [...this.chars, this.player]);
+    if (f.uTitleScale.value && f.uIris.value < 90) {
+      // Follow the expression on the front of the sphere on the way in
+      // and out. Scale the sign with the projected radius on phones too.
+      const depth = -this.player.headWorld().applyMatrix4(e.camera.matrixWorldInverse).z;
+      const radius = PLAYER_HEAD * e.camera.projectionMatrix.elements[5] / (2 * depth);
+      f.uTitleScale.value = clamp(radius / 0.092, 0.5, 1.21);
+      this.irisAt(this.player.ball.localToWorld(V(0, 0.009, 0.215)));
+    }
+    // The camera drifts even with a still mouse. Keep the indicated spot
+    // under the pointer, without replaying the hover sound at every crossing.
+    if (this.phase === 'choose' && this.usePointer) this.setHover(st.pick(this.pointer, e.camera), false);
+    f.uWindow.value.w = 0;
+    if (this.phase === 'choose') this.preview(dt);
+    else this.previewTime = 0;
+    this.ui.track(); this.ui.update(dt, this.clock);
     if (this.phase === 'title' && this.cam.portrait()) { const h = this.player.headWorld(), a = e.project(h), b = e.project(h.setY(h.y + PLAYER_HEAD)); this.ui.halo(a.x, a.y, Math.hypot(b.x - a.x, b.y - a.y)); }
     f.uDanger.value = Math.max(0, this.danger ?? 0); f.uShame.value = damp(f.uShame.value, this.shame ?? 0, 5, dt); if (f.uShame.value > 0.002) this.keepLit(); f.uFlash.value = damp(f.uFlash.value, 0, 7, dt);
   }

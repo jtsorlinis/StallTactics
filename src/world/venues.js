@@ -1,8 +1,8 @@
 // The venues: palette, surfaces, fixtures, dressing and lighting.
 import * as THREE from 'three';
-import { tiles, plaster, brick, block, panels, damask, concrete, shuttered, planks, canvasTexture, later } from '../core/textures.js';
+import { tiles, plaster, brick, block, panels, damask, concrete, shuttered, planks, veneer, canvasTexture, later } from '../core/textures.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { box, cyl, ball, plane, tube, std, glow, drawMan, FONT, glowTexture, ringGlow, ADD, OVER } from './kit.js';
+import { box, cyl, ball, plane, tube, std, glow, drawMan, FONT, signTexture, glowTexture, ringGlow, ADD, OVER } from './kit.js';
 import { festoon, lettering, neon, pint } from './neon.js';
 import { cached } from '../core/sdf.js';
 import { adrift, ashStand, banner, basin, battens, bin, brushed, chandelier, coffer, cornice, cups, dryer, fit, keg, litter, painting, pendant, picture, plant, sconce, scrubbed, suitcase, towels } from './fittings.js';
@@ -45,7 +45,33 @@ export function many(g, mat, w, h, d, at, { r = 0.01, geo = null } = {}) {
 const REACH = 17.5; // how far out from the wall a ceiling is dressed: as much of it as any camera sees. An upright phone stands a long way back from a long row
 
 // ----------------------------------------------------------------- dressing
+// Ribbed privacy glass. The lights behind this row are outside the building.
+function clerestory(g, c) {
+  const glass = signTexture('ribbed', 1024, 256, (ctx, w, h) => {
+    const sky = ctx.createLinearGradient(0, 0, 0, h);
+    sky.addColorStop(0, '#93c6ef'); sky.addColorStop(0.50, '#e6f2ff'); sky.addColorStop(0.89, '#ffefd9'); sky.addColorStop(1, '#becedf');
+    ctx.fillStyle = sky; ctx.fillRect(0, 0, w, h);
+    ctx.filter = 'blur(10px)';
+    for (let j = 0; j < 12; j++) {
+      ctx.fillStyle = 'rgba(52, 101, 123, .38)';
+      ctx.fillRect(j * 91, h * (0.78 + 0.13 * Math.sin(j * 21.37)), 70, h);
+    }
+    ctx.filter = 'none';
+    for (let i = 0; i < w; i += 6) {
+      ctx.fillStyle = 'rgba(58,108,149,.16)'; ctx.fillRect(i, 0, 2, h);
+      ctx.fillStyle = 'rgba(255,255,255,.52)'; ctx.fillRect(i + 2, 0, 1, h);
+    }
+  });
+  const f = c.s.trim, x = c.left;
+  box(g, std(0x647581, 0.3), 0.04, 1.046, 3.686, x + 0.017, 2.59, 2.34, { cast: false });
+  plane(g, new THREE.MeshBasicMaterial({ color: new THREE.Color(2.38, 2.53, 2.78), map: glass }), 3.6, 0.97, x + 0.039, 2.59, 2.34).rotation.y = Math.PI / 2;
+  many(g, f, 0.075, 1.022, 0.046, [0, 1, 2, 3, 4].map(i => [x + 0.043, 2.59, 0.54 + 0.9 * i]));
+  many(g, f, 0.079, 0.038, 3.67, [-1, 0, 1].map(i => [x + 0.044, 2.59 + i * 0.485, 2.34]));
+  box(g, f, 0.15, 0.045, 3.77, x + 0.075, 2.075, 2.34, { cast: false, r: 0.007 });
+}
+
 function poster(g, draw, w, h, x, y, { frame = 0x1b1b1d, px = 512, z = 0.02, tilt = 0 } = {}) {
+  g.shade?.wall(x, y, w + 0.045, h + 0.045, 0.014, 0.069);
   const tex = canvasTexture(px, Math.round(px * h / w), draw);
   const p = new THREE.Group();
   box(p, std(frame, 0.45), w + 0.06, h + 0.06, 0.03, 0, 0, 0, { r: 0.006 });
@@ -58,10 +84,11 @@ function poster(g, draw, w, h, x, y, { frame = 0x1b1b1d, px = 512, z = 0.02, til
 function employee(c, w, h) {
   const disc = (x, y, rx, ry, fill, a = 0) => { c.fillStyle = fill; c.beginPath(); c.ellipse(x, y, rx, ry, a, 0, 7); c.fill(); }, shade = (x, y, r0, r1, ...stops) => { const g = c.createRadialGradient(x, y, r0, x, y, r1); stops.forEach(([at, col]) => g.addColorStop(at, col)); return g; }, shape = (fill, ...p) => { c.fillStyle = fill; c.beginPath(); p.forEach(([x, y], i) => c[i ? 'lineTo' : 'moveTo'](x, y)); c.closePath(); c.fill(); };
   c.fillStyle = '#f5f0e3'; c.fillRect(0, 0, w, h); c.fillStyle = '#173a6b'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = `900 82px ${FONT}`; c.fillText('EMPLOYEE', w / 2, 66); c.font = `900 50px ${FONT}`; c.fillText('OF THE MONTH', w / 2, 124);
-  const X = w / 2, Y = 320, R = 112, L = 44, T = 160, B = 556; c.save(); c.beginPath(); c.rect(L, T, w - 2 * L, B - T); c.clip(); c.fillStyle = shade(X - 30, Y - 10, 30, 330, [0, '#c4e0ee'], [0.5, '#7fb2d0'], [1, '#35658f']); c.fillRect(0, T, w, B - T);
+  const X = w / 2, Y = 300, R = 112, L = 44, T = 160, B = 556; c.save(); c.beginPath(); c.rect(L, T, w - 2 * L, B - T); c.clip(); c.fillStyle = shade(X - 30, Y - 10, 30, 330, [0, '#c4e0ee'], [0.5, '#7fb2d0'], [1, '#35658f']); c.fillRect(0, T, w, B - T);
   c.fillStyle = shade(X - 60, B - 80, 20, 250, [0, '#ffcf1f'], [0.6, '#f5ad06'], [1, '#cf7d02']); c.beginPath(); c.moveTo(X - 178, B); c.bezierCurveTo(X - 172, B - 78, X - 120, B - 96, X - 52, B - 106); c.lineTo(X + 52, B - 106); c.bezierCurveTo(X + 120, B - 96, X + 172, B - 78, X + 178, B); c.fill();
-  c.fillStyle = '#d98f02'; c.fillRect(X - 33, Y + 80, 66, 60); c.save(); c.beginPath(); c.moveTo(X - 15, B - 100); c.lineTo(X + 15, B - 100); c.lineTo(X + 34, B); c.lineTo(X - 34, B); c.clip(); c.fillStyle = '#1c3a86'; c.fillRect(X - 40, B - 110, 80, 120); for (let i = 0; i < 6; i++) { c.save(); c.translate(X, B - 104 + i * 25); c.rotate(-0.55); c.fillStyle = i % 2 ? '#e8b43a' : '#eef2f7'; c.fillRect(-60, 0, 120, 7); c.restore(); } c.restore();
-  shape('#16306f', [X - 19, B - 122], [X + 19, B - 122], [X + 12, B - 94], [X - 12, B - 94]); shape('#fbfaf6', [X - 38, B - 128], [X - 3, B - 112], [X - 30, B - 78], [X - 64, B - 104]); shape('#ece9e0', [X + 38, B - 128], [X + 3, B - 112], [X + 30, B - 78], [X + 64, B - 104]);
+  shape('#e5ded2', [X - 38, B - 124], [X + 38, B - 124], [X + 38, B - 100], [X - 38, B - 100]);
+  c.save(); c.beginPath(); c.moveTo(X - 15, B - 100); c.lineTo(X + 15, B - 100); c.lineTo(X + 34, B); c.lineTo(X - 34, B); c.clip(); c.fillStyle = '#1c3a86'; c.fillRect(X - 40, B - 110, 80, 120); for (let i = 0; i < 6; i++) { c.save(); c.translate(X, B - 104 + i * 25); c.rotate(-0.55); c.fillStyle = i % 2 ? '#e8b43a' : '#eef2f7'; c.fillRect(-60, 0, 120, 7); c.restore(); } c.restore();
+  shape('#16306f', [X - 19, B - 122], [X + 19, B - 122], [X + 12, B - 94], [X - 12, B - 94]); shape('#fbfaf6', [X - 38, B - 124], [X - 3, B - 112], [X - 30, B - 78], [X - 64, B - 104]); shape('#ece9e0', [X + 38, B - 124], [X + 3, B - 112], [X + 30, B - 78], [X + 64, B - 104]);
   disc(X, Y, R, R, shade(X - 34, Y - 44, 6, R * 1.62, [0, '#ffe55c'], [0.42, '#ffcb14'], [0.78, '#f6a406'], [1, '#d97a02'])); for (const s of [-1, 1]) disc(X + s * 62, Y + 24, 30, 24, shade(X + s * 62, Y + 24, 0, 30, [0, 'rgba(245,86,20,.55)'], [1, 'rgba(245,86,20,0)'])); disc(X - 42, Y - 62, 24, 13, 'rgba(255,255,255,.85)', -0.6); disc(X - 2, Y - 84, 8, 5, 'rgba(255,255,255,.8)', -0.1);
   c.strokeStyle = c.fillStyle = '#140b08'; c.lineCap = 'round'; c.lineWidth = 8; for (const s of [-1, 1]) { disc(X + s * 34, Y - 8, 12, 18, '#140b08'); disc(X + s * 34 - 4, Y - 15, 5, 6, '#fff'); disc(X + s * 34 + 4, Y + 1, 2.4, 3, '#fff'); c.beginPath(); c.moveTo(X + s * 20, Y - 42); c.quadraticCurveTo(X + s * 36, Y - 56, X + s * 54, Y - 44); c.stroke(); }
   const grin = () => { c.beginPath(); c.moveTo(X - 36, Y + 34); c.quadraticCurveTo(X, Y + 48, X + 36, Y + 34); c.quadraticCurveTo(X + 26, Y + 76, X, Y + 76); c.quadraticCurveTo(X - 26, Y + 76, X - 36, Y + 34); c.closePath(); }; c.fillStyle = '#5a1212'; grin(); c.fill(); c.save(); c.clip(); c.fillStyle = '#fff'; c.fillRect(X - 40, Y + 30, 80, 22); disc(X, Y + 80, 22, 16, '#ec5a4c'); c.restore(); c.lineWidth = 6; c.lineJoin = 'round'; grin(); c.stroke(); c.restore();
@@ -81,6 +108,7 @@ function departures(g, c, x, y) {
   const blank = std(0x05070b, 0.3, 0, { emissive: 0x0d1522, emissiveIntensity: 1.05 }), gone = plane(g, blank, 0.5, 0.115, x + W * 0.329, y - H * 0.4, z + 0.0292); c.emit(blank); gone.visible = false; if (!calm) c.tick((_, t) => { gone.visible = t % 1.5 > 1.05; }); // the last call blinks
 }
 function clock(g, x, y, c, rim = 0x22262c) {
+  g.shade?.wall(x, y, 0.398, 0.398, 0.2, 0.059);
   cyl(g, std(rim, 0.4), 0.2, 0.2, 0.05, x, y, 0.03, { seg: 40 }).rotation.x = Math.PI / 2;
   const tex = canvasTexture(256, 256, (c) => {
     c.fillStyle = '#fbfaf5'; c.fillRect(0, 0, 256, 256); c.translate(128, 128); c.fillStyle = '#16191f';
@@ -137,19 +165,23 @@ export const VENUES = {
   office: {
     sign: { bg: '#1c4fa1', fg: '#ffffff' }, accent: '#ffc400', model: 'classic', flush: 'valve', divider: 'porcelain', hall: 0xffe9c4,
     split: 2.0, bpm: 'office', doorStyle: 'flush',
-    light: { hemi: [0xe6f4ff, 0xc9b899, 0.66], key: [0xfff3df, 3.0], env: 0.55, points: [{ color: 0xfff1d8, i: 2.4, x: 0.5, y: 2.7, z: 2.8 }], down: { color: 0xffe6bf, i: 10, every: 1.2, z: 0.31, focus: 2.6, edge: 1 } },
-    env: { room: 0x9fb4ba, floor: 0xb5aa98, panels: [[0xffffff, 7, 5, 1.2, 0, 2.8, 2], [0xffffff, 5, 1.4, 3, -5, 0.6, 3], [0xfff0d6, 3, 3, 2, 5, 1, 3]] },
+    light: { hemi: [0xd9eaff, 0xf1d4b1, 0.64], key: [0xffe5bf, 4.0], keyFrom: [-5.5, 3.85, 4.3], window: 1, env: 0.47,
+      points: [{ color: 0xe8f5ff, i: 2.45, x: 0.53, y: 2.84, z: 2.75 }, { color: 0xc4e3ff, i: 3.4, x: 0.055, y: 2.65, z: 1.65, dist: 5 }, { color: 0xffeedb, i: 3.9, x: 0.76, y: 2.35, z: 4.25 }, { color: 0xbfeaff, i: 1.7, x: 0.855, y: 2.94, z: 0.71, dist: 4.5 }],
+      down: { color: 0xffefd9, i: 10.8, every: 1.2, z: 0.31, focus: 2.6, edge: 1 } },
+    glaze: [0xd7edff, 0.118],
+    env: { room: 0x95aab5, floor: 0xc3b9ae, panels: [[0xffffff, 8, 4, 1, 0, 2.8, 2], [0xe4f7ff, 8, 1.34, 2, -5, 1.35, 3], [0xfff0d6, 3.8, 2.4, 1.6, 5, 1, 3]] },
     grade: { sat: 1.12, contrast: 1.05, shadow: 0x03070c, high: 0xfffdf8, vignette: 0.2, expose: 0.8 },
     surfaces: () => ({
       low: surf(tiles({ w: 0.16, color: 0x2389a0, grout: 0xdfe9e8, gap: 0.0028, bevel: 0.01, depth: 0.0032, vary: 0.1, rough: 0.12, wobble: 0.0022, meters: 1.92 })),
       high: surf(plaster({ color: 0xf3ecdd })),
       floor: surf(tiles({ w: 0.6, color: 0xe6ded0, grout: 0xb3aa9b, gap: 0.0022, bevel: 0.003, depth: 0.0012, vary: 0.02, rough: 0.22, stone: [[0xd3c7b4, 0.34], [0xf3ede2, 0.2], [0xc4b49b, 0.19], [0xacbdba, 0.12], [0xd7b797, 0.09], [0x9a958c, 0.06]], meters: 2.4 })),
       ceil: surf(tiles({ w: 0.6, color: 0xf3f2ec, grout: 0xc9c9c2, gap: 0.006, bevel: 0.004, rough: 0.9, vary: 0.015, meters: 2.4, px: 512 }), { emissive: 0xf3efe2, emissiveIntensity: 0.16 }),
-      trim: std(0xf7f5ee, 0.4), door: std(0xd8a262, 0.48), frame: std(0xf7f5ee, 0.4),
+      trim: std(0xf7f5ee, 0.4), door: surf(veneer()), frame: std(0xf7f5ee, 0.4),
       porcelain: porcelain(), chrome: chrome(), cake: std(0x2f7fe0, 0.6), divider: std(0xd8a262, 0.45), dividerRail: std(0xf7f5ee, 0.3),
     }),
     dress(g, c) {
       cans(g, c, VENUES.office, 0xfff0d0);
+      clerestory(g, c);
       for (const x of spread(c.left, c.right, 2.4)) {
         for (const z of [1.5, 3.9]) { box(g, c.s.trim, 1.26, 0.03, 0.66, x, c.H - 0.005, z, { cast: false }); c.emitMesh(box(g, glow(0xf4fbff, z < 2 ? 3.4 : 2.2), 1.18, 0.02, 0.58, x, c.H - 0.018, z, { cast: false })); }
       }
@@ -160,8 +192,8 @@ export const VENUES = {
         drawMan(x, w * 0.2, h * 0.52, h * 0.42, '#173a6b'); drawMan(x, w * 0.8, h * 0.52, h * 0.42, '#173a6b');
         x.fillStyle = '#173a6b'; x.textAlign = 'center'; x.font = `900 ${w * 0.15}px ${FONT}`; x.fillText('TEAMWORK', w / 2, h * 0.17);
         x.font = `700 ${w * 0.066}px ${FONT}`; x.fillText('starts with personal space', w / 2, h * 0.9);
-      }, 0.66, 0.84, c.mid(-0.17), 2.62, { frame: 0xf7f5ee });
-      clock(g, c.mid(0.2), 2.62, c); poster(g, employee, 0.5, 0.65, -c.dir * c.mid(0.44), 2.62, { frame: 0x6a4327 });
+      }, 0.6, 0.76, c.mid(-0.17), 2.686, { frame: 0xf7f5ee });
+      clock(g, c.mid(0.2), 2.67, c); poster(g, employee, 0.5, 0.65, -c.dir * c.mid(0.44), 2.68, { frame: 0x6a4327 });
     },
   },
 
@@ -247,7 +279,7 @@ export const VENUES = {
       low: surf(block({ color: 0xc02a30, color2: 0xa81f27, rough: 0.36 })), high: surf(block({ color: 0xeee8d8, color2: 0xe0d8c4, rough: 0.5 })),
       floor, ceil: overhead(0xb4b2a4, 0.13, floor), rib: surf(boards, { emissive: 0xffffff, emissiveMap: boards.map, emissiveIntensity: 0.16 }),
       trim: std(0x1c2b4a, 0.45), door: std(0x1c3f7c, 0.42), frame: std(0x1c2b4a, 0.4),
-      porcelain: scrubbed(0xc6ccd0, 0.44), chrome: chrome(0xcfd5d8, 0.22), cake: std(0xffd23b, 0.6), divider: std(0x1f4a94, 0.38), dividerRail: std(0xf4f1e6, 0.35),
+      porcelain: scrubbed(0xc6cdd8, 0.385, { anisotropy: 0.46, metalness: 0.87 }), chrome: chrome(0xcfd5d8, 0.22), cake: std(0xffd23b, 0.6), divider: std(0x1f4a94, 0.38), dividerRail: std(0xf4f1e6, 0.35),
     }; },
     dress(g, c) {
       const near = c.rig.points[1], falter = (f) => { near.intensity = near.userData.base * (0.02 + 0.98 * c.rig.power) * (0.45 + 0.55 * f); };
@@ -260,7 +292,7 @@ export const VENUES = {
       // the water main, slung from the ceiling, and the pipe that feeds the sprinklers
       const bay = W / bays, bracket = weathered(0xaab0ad, 0.5, 0.6), scarlet = weathered(0xd8402f, 0.42, 0.05), collar = weathered(0xc93a2c, 0.42, 0.05), wall = [c.left, c.right], from = (o, step = 1) => ribs.slice(0, -1).filter((_, i) => i % step === 0).map((x) => x + bay * o);
       pipe(g, weathered(0xa3aaa7, 0.46, 0.6), bracket, wall, c.H - 0.31, 0.2, 0.055, { joint: 'flange', joints: from(0.24, 2), hold: 'rod', holds: from(0.5), far: 0.31 }); pipe(g, scarlet, collar, wall, c.H - 0.47, 0.1, 0.032, { joint: 'clamp', joints: from(0.7), holds: from(0.36) }); sprinklers(g, collar, chrome(0xd9c08a, 0.3), from(0.04).slice(1), c.H - 0.47, 0.1, 0.032);
-      const cloth = (txt, bg, fg, x, w) => banner(g, txt, (k, W, H) => { k.fillStyle = bg; k.fillRect(0, 0, W, H); k.fillStyle = fg; k.fillRect(0, 30, W, 11); k.fillRect(0, H - 41, W, 11); k.textAlign = 'center'; k.textBaseline = 'middle'; k.font = `italic 900 ${txt.length > 10 ? 108 : 132}px ${FONT}`; k.fillText(txt, W / 2, H / 2 + 11); }, w, x, 2.34, w > 2 ? 5 : 4);
+      const cloth = (txt, bg, fg, x, w) => banner(g, txt, (k, W, H) => { k.fillStyle = bg; k.fillRect(0, 0, W, H); k.fillStyle = fg; k.fillRect(0, 30, W, 11); k.fillRect(0, H - 41, W, 11); k.textAlign = 'center'; k.textBaseline = 'middle'; k.font = `italic 900 ${txt.length > 10 ? 108 : 132}px ${FONT}`; k.fillText(txt, W / 2, H / 2 + 11); }, w, x, 2.55, w > 2 ? 5 : 4);
       cloth('HOLD THE LINE', '#16315f', '#ffd23b', c.mid(-0.16), 2.2); cloth('HALF TIME', '#ffd23b', '#16315f', c.mid(0.26), 1.7);
       bin(g, std(0x2c5fae, 0.45), c.far(0.66), 0.42);
       cups(g, [[c.far(0.36), 0.3], [c.far(0.26), 0.78, 2.5], [c.far(0.0), 0.52, 0.55]]);
@@ -275,7 +307,7 @@ export const VENUES = {
     env: { room: 0x50301f, floor: 0x3b1a17, panels: [[0xffd591, 11, 1.4, 1.4, 0, 2.7, 2], [0xffc266, 8, 0.7, 1.6, -4, 0.8, 3], [0xffc266, 8, 0.7, 1.6, 4, 0.8, 3], [0xfff0d0, 3, 5, 1, 0, 1, 5]] },
     grade: { sat: 1.15, contrast: 1.08, shadow: 0x0b0304, high: 0xfff8ea, vignette: 0.3, expose: 0.92 },
     surfaces: () => { const high = surf(damask({ color: 0x4f0c19, color2: 0x7c2f27 })); return {
-      low: shuffled(surf(tiles({ w: 0.8, h: 1.0, color: 0x17130f, grout: 0x8a6a2c, gap: 0.0022, bevel: 0.002, depth: 0.001, vary: 0.1, rough: 0.12, marble: true, vein: 0xb98f45, veinAmt: 0.75, veinSharp: 70, meters: 4 })), 0.8, 1, 4),
+      low: shuffled(surf(tiles({ w: 0.8, h: 1.0, color: 0x201f20, grout: 0x795e36, gap: 0.0022, bevel: 0.002, depth: 0.001, vary: 0.12, rough: 0.16, marble: true, breccia: true, vein: 0xbc924e, meters: 4 })), 0.8, 1, 4),
       high,
       floor: surf(tiles({ w: 0.5, color: 0xdacdb5, color2: 0x561720, pattern: 'checker', grout: 0xb08a3e, gap: 0.0022, bevel: 0.001, depth: 0.0006, vary: 0.04, rough: 0.1, marble: true, vein: 0xb39b7c, veinAmt: 0.5, veinSharp: 22, meters: 2 })),
       ceil: overhead(0xc89a86, 0.24, high), beam: overhead(0x48200f, 0.15, null, { roughness: 0.5 }), gilt: std(0xc8953c, 0.46, 1, { envMapIntensity: 1.25, emissive: 0x6b4210, emissiveIntensity: 0.3 }), trim: std(0xe0b04c, 0.24, 1, { envMapIntensity: 1.5 }), skirt: std(0xb98a38, 0.5, 0.95, { envMapIntensity: 1.2 }), door: std(0x3a1710, 0.32), frame: std(0xe0b04c, 0.24, 1, { envMapIntensity: 1.5 }),
@@ -291,9 +323,9 @@ export const VENUES = {
       fit(g, cornice(W), gilt, mid, c.H - deep, 0, { cast: false }); for (const [x, q] of [[c.left, 1], [c.right, -1]]) fit(g, cornice(REACH), gilt, x, c.H - deep, REACH / 2, { cast: false }).rotation.y = (q * Math.PI) / 2;
       for (const x of [c.mid(-0.31), c.mid(0.31)]) { sconce(g, c, gold, x, 2.56); halo(g, 0xffb866, 0.34, x, 2.63, 0.22, 1.3, c); }
       // The founders. They sat for these in the game itself, and were painted over in strokes from broad to fine.
-      for (const [who, x] of [[gent, -0.12], [king, 0.12]]) painting(g, gilt, beads, picture(who), 0.5, 0.654, c.mid(x), 2.585);
+      for (const [who, x] of [[gent, -0.12], [king, 0.12]]) painting(g, gilt, beads, picture(who), 0.5, 0.654, c.mid(x), 2.65);
       const [, glass, low] = chandelier(g, c, gilt, c.mid(0), c.H, lip + span / 2); c.emit(glass.material); halo(g, 0xffc27a, 0.42, c.mid(0), c.H + low + 0.17, lip + span / 2, 1.5, c).material.depthTest = false; // it's in the eye, not in the air, so a beam doesn't cut it off
-      const brass = brushed(0xe0b04c, 0.25); ashStand(g, brass, c.far(0.66), 0.44); plant(g, c.far(0.05), 0.5, 1.1, { kind: 'palm', pot: brass, metal: true });
+      const brass = brushed(0xe0b04c, 0.25); ashStand(g, brass, c.far(0.66), 0.44); plant(g, c.far(0.05), 0.5, 1.07, { kind: 'palm', pot: brass, metal: true, beside: c.far(0.66) });
     },
   },
 
@@ -308,14 +340,20 @@ export const VENUES = {
       high,
       floor: surf(panels({ w: 1, h: 1, color: 0x475468, color2: 0x3f4b5e, seam: 0x0b111c, rough: 0.3, tread: true, wear: 0.4, metal: 0.4, meters: 2, bump: 0.7 })), ceil: overhead(0x5f7391, 0.26, high), rib: overhead(0x8ea2bd, 0.2, null, { roughness: 0.62 }),
       trim: std(0xe4ebf2, 0.35), door: std(0xd7dfe8, 0.3, 0.2), frame: std(0x26344d, 0.35, 0.5),
-      porcelain: porcelain(0xffffff, { roughness: 0.1 }), chrome: chrome(0xcfe0ee, 0.15), halo: glow(0x4fe3ff, 2.6), haloSpill: new THREE.MeshBasicMaterial({ color: new THREE.Color(0x2fc4ff).multiplyScalar(0.42), map: ringGlow(), ...ADD }), cake: glow(0x6ff2ff, 1.4),
+      porcelain: porcelain(0xffffff, { roughness: 0.1 }), chrome: chrome(0xcfe0ee, 0.15), halo: glow(0x4fe3ff, 2.6), haloSpill: new THREE.MeshBasicMaterial({ color: new THREE.Color(0x2fc4ff).multiplyScalar(0.42), map: ringGlow(), ...ADD }), cake: std(0x31bdde, 0.31, 0.08, { emissive: 0x1594b8, emissiveIntensity: 0.58 }),
       divider: new THREE.MeshPhysicalMaterial({ color: 0x54dcff, emissive: 0x1aa7d8, emissiveIntensity: 0.75, roughness: 0.15, opacity: 0.6, clearcoat: 1, ...OVER }), dividerRail: glow(0x7fefff, 2.2), dividerChannel: std(0xd3dde8, 0.35, 0.4),
     }; },
     dress(g, c) {
       c.emit(c.s.halo); c.emit(c.s.haloSpill); c.emit(c.s.divider); c.emit(c.s.dividerRail); c.emit(c.s.rib);
       overheads(g, c, [1.0, 3.2, 5.4, 7.6, 9.8, 12, 14.2, 16.4], spread(c.left, c.right, 1.9));
       // one long window, in a frame that has to hold the air in
-      const w = Math.min(c.right - c.left - 1.2, 7.4), cx = c.mid(0.02), n = Math.round(w / 1.5), pane = w / n, sky = orbit(cx, 2.66, pane, cx - w / 2); c.tick((_, t) => { sky.uniforms.t.value = t % 7200; });
+      const w = Math.min(c.right - c.left - 1.2, 7.4), cx = c.mid(0.02), n = Math.round(w / 1.5), pane = w / n, sky = orbit(cx, 2.66, pane, cx - w / 2);
+      const earthshine = new THREE.Color();
+      c.tick((_, t) => {
+        sky.uniforms.t.value = t % 7200;
+        earthshine.set(0x8dcaff).multiplyScalar(calm ? 1.2 : 1.2 + 0.12 * Math.sin(t * 0.18));
+        c.rig.throughGlass(cx - (w - pane) / 2, pane, n, 2.66, earthshine);
+      });
       const win = plane(g, sky, w, 0.86, cx, 2.66, 0.034); win.receiveShadow = false; const shell = fit(g, porthole(w, n), std(0x39404d, 0.4, 0.3), cx, 2.66, 0.03), seal = fit(g, porthole(w, n, true), std(0x0a0d13, 0.75), cx, 2.66, 0.03, { cast: false }); shell.receiveShadow = seal.receiveShadow = true;
       many(g, std(0xb6c1cf, 0.42, 0.7), 0, 0, 0, Array.from({ length: n * 2 + 1 }, (_, i) => [-1, 1].map((q) => [cx - w / 2 + (pane * i) / 2, 2.66 + q * 0.47, 0.1])).flat(), { geo: cached('bolt', () => new THREE.SphereGeometry(0.015, 14, 8, 0, Math.PI * 2, 0, 1.15).rotateX(Math.PI / 2).translate(0, 0, -0.006)) });
       for (const [a, b] of c.runs) { c.emitMesh(box(g, glow(0x56e2ff, 2.6), b - a, 0.02, 0.03, (a + b) / 2, 0.1, 0.035, { cast: false })); spill(g, c, 0x2fd0ff, 0.62, a, b, { open: a > c.left ? -1 : 1 }); }

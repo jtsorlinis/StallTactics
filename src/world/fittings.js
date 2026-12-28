@@ -7,6 +7,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { canvasTexture } from '../core/textures.js';
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { hookLights } from './lights.js';
+import { canopy, petioles, veins } from './monstera.js';
 
 const { sin, cos, abs, max, min, PI, exp, sqrt, atan2 } = Math;
 
@@ -18,9 +19,10 @@ export const brushed = (color = 0xb9c0c5, roughness = 0.46, o = {}) => { const m
 /** Sheet steel, scrubbed up and down with something coarse: what it mirrors is smeared out sideways, and close to the strokes show. The geometry's uv is in metres, with v going up. */
 export const scrubbed = (color, roughness, o = {}) => {
   const m = new THREE.MeshPhysicalMaterial({ color, roughness, metalness: 1, anisotropy: 0.65, anisotropyRotation: 0, envMapIntensity: 1.35, ...o });
+  m.defines.SQUARED = ''; // the vertical coordinate is constant across a flat top
   m.onBeforeCompile = (s) => {
     hookLights(s); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nfloat rub1(float x, float y){ vec2 p = vec2(x, y), i = floor(p), f = p - i; f *= f * (3. - 2. * f); vec4 h = fract(sin(vec4(dot(i, vec2(127.1, 311.7)), dot(i + vec2(1., 0.), vec2(127.1, 311.7)), dot(i + vec2(0., 1.), vec2(127.1, 311.7)), dot(i + 1., vec2(127.1, 311.7)))) * 43758.5); return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y); }')
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n float fine = 1. - smoothstep(.0008, .004, fwidth(vUv.x)), rub = mix(.5, rub1(vUv.x * 620., vUv.y * 9.), fine) * .5 + rub1(vUv.x * 95., vUv.y * 3.) * .5; roughnessFactor = clamp(roughnessFactor + (rub - .5) * .26, .08, 1.); diffuseColor.rgb *= .88 + .24 * rub;')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n float fine = 1. - smoothstep(.0008, .004, fwidth(vUv.x)), rub = mix(.5, rub1(vUv.x * 620., vUv.y * 13.), fine) * .65 + rub1(vUv.x * 85., vUv.y * 6.) * .35; roughnessFactor = clamp(roughnessFactor + (rub - .5) * .14, .08, 1.); diffuseColor.rgb *= .944 + .112 * rub;')
       .replace('#include <opaque_fragment>', 'vec3 spot = reflectedLight.directSpecular; outgoingLight += spot * (.75 / (1. + 1.1 * max(spot.r, max(spot.g, spot.b))) - 1.); // so a lamp right over it is a sheen, not a glare\n#include <opaque_fragment>');
   }; m.customProgramCacheKey = () => 'scrubbed'; return m;
 };
@@ -123,6 +125,7 @@ export const dado = (len) => cached(`dado${len.toFixed(2)}`, () => run([[0, -0.0
 
 /** A hand dryer with a proper spout, a sensor under the lip and instructions nobody has ever read. */
 export function dryer(g, mat, dark, x, y) {
+  g.shade?.wall(x, y, 0.33, 0.35, 0.056, 0.092);
   const d = new THREE.Group(); d.position.set(x, y, 0); g.add(d);
   fit(d, cached('dryer', () => meshSDF((x, y, z) => {
     const t = y / 0.17, q = z - 0.012 * t; let s = sBox(x * (1 + 0.05 * -t), y, q, 0, 0, 0.075, 0.148, 0.168, 0.105, 0.052);
@@ -161,6 +164,7 @@ const scrunch = () => cached('paper-ball', () => { // creased rather than lumpy:
 export function litter(g, x, z, y = 0.034, k = 1) { const m = fit(g, scrunch(), std(0xf4f1ea, 0.92), x, y * k, z); m.scale.setScalar(k); m.rotation.set(x * 7, z * 5, x * 3); return m; }
 /** An open bin with a rolled rim, its bag folded over the edge, and what people have left in it. */
 export function bin(g, mat, x, z, { liner = 0xcdd1d1, base = null, h = 0.58, full = true } = {}) {
+  g.shade?.base(x, z, 0.305);
   const b = new THREE.Group(); b.position.set(x, 0, z); g.add(b);
   fit(b, cached(`bin${h}`, () => turned([[0, 0.012], [0.146, 0.012, 0.006], [0.15, 0.05, 0.004], [0.147, 0.056, 0.003], [0.176, h - 0.03, 0.004], [0.184, h - 0.022, 0.007], [0.184, h - 0.004, 0.008], [0.166, h - 0.004, 0.006], [0.15, h * 0.35]], { around: 48 })), mat);
   fit(b, cached('bin-foot', () => turned([[0, 0], [0.152, 0], [0.152, 0.02, 0.005], [0, 0.02]], { around: 40 })), base ?? std(0x17191c, 0.6));
@@ -180,6 +184,7 @@ export function bin(g, mat, x, z, { liner = 0xcdd1d1, base = null, h = 0.58, ful
 // --------------------------------------------------------------- suitcases
 /** A hard case on four wheels, grooved front and back, with its handle left up and a tag on it from the last place it was. (x, z) is the middle of what it stands on. */
 export function suitcase(g, color, x, z, turn, { code = 'LOO', w = 0.42, h = 0.56, d = 0.25 } = {}) {
+  g.shade?.stamp(x, -z, w * 1.14, d * 1.35, 0.1, 0.19, 0.47);
   const b = new THREE.Group(), foot = 0.066, top = foot + h, mid = foot + h / 2, key = `${w},${h},${d}`; b.position.set(x, 0, z); b.rotation.y = turn; g.add(b);
   const shell = std(color, 0.34), dark = std(0x191c21, 0.48), metal = std(0xc6cdd3, 0.26, 1, { envMapIntensity: 1.2 });
   fit(b, cached(`case${key}`, () => { // one section, grooves and all, taken right round the case, and two flat sides
@@ -225,14 +230,24 @@ function mirrorGlass(c, s, { split, lamps = null, warm = 0xffffff, haze = 0.0, t
         d.y += tilt * length(d.xz); d = normalize(d); float tx = d.x > 0. ? (B.y - w.x) / d.x : (B.x - w.x) / min(d.x, -1e-4), ty = d.y > 0. ? (B.z - w.y) / d.y : -w.y / min(d.y, -1e-4), t = min(tx, ty); vec3 q = w + d * t, c; vec2 gx = dFdx(q.zy), gy = dFdy(q.zy);
         if (tx < ty) c = (q.y < B.w ? textureGrad(lo, q.zy / M.x, gx / M.x, gy / M.x).rgb : textureGrad(hi, q.zy / M.y, gx / M.y, gy / M.y).rgb) * (.55 + .5 * smoothstep(0., B.z, q.y)), c = mix(c, rail * .8 * (1. - .5 * smoothstep(B.w, B.w - .03, q.y)), (1. - smoothstep(.028, .034, abs(q.y - B.w)))); else if (d.y < 0.) c = textureLod(fl, vec2(q.x, B.x - q.z) / M.z, 1.5 + t * .25).rgb * .9;
         else { c = cc; if (L.x > 0.) { vec2 k = abs(fract(vec2((q.x - B.x) / L.x, q.z / L.y)) - .5) * vec2(L.x, L.y); c += warm * 3. * smoothstep(L.z + .03, L.z, k.x) * smoothstep(L.w + .03, L.w, k.y); } }
-        c *= warm * 1.05 * (.16 + .84 * exp(-max(q.z - 2., 0.) * .13)) * lit; c = mix(c, vec3(.5, .56, .58) * lit, haze + .05); float s = (vUv.x * size.x + vUv.y * size.y * .55) / (size.x + size.y * .55); c += .07 * lit * (smoothstep(.3, .33, s) * (1. - smoothstep(.49, .52, s)) + smoothstep(.56, .57, s) * (1. - smoothstep(.61, .62, s))) ; c = mix(c, vec3(.72, .8, .82) * lit, .5 * rim); gl_FragColor = vec4(c, 1.); }`,
+        if (tx < ty && d.x < 0. && L.x > 0.) {
+          vec2 off = q.yz - vec2(2.59, 2.34);
+          vec2 area = 1. - smoothstep(vec2(.5, 1.82), vec2(.51, 1.83), abs(off));
+          vec2 bars = abs(fract(off / vec2(.485, .9) + .5) - .5) * vec2(.485, .9);
+          float pane = smoothstep(.015, .032, min(bars.x, bars.y));
+          c = mix(c, mix(rail * .79, vec3(1.76, 2.01, 2.5), pane), area.x * area.y);
+        }
+        c *= warm * 1.05 * (.16 + .84 * exp(-max(q.z - 2., 0.) * .13)) * lit; c = mix(c, vec3(.5, .56, .58) * lit, haze + .05); float s = (vUv.x * size.x + vUv.y * size.y * .55) / (size.x + size.y * .55); c += .055 * lit * (smoothstep(.3, .33, s) * (1. - smoothstep(.49, .52, s)) + smoothstep(.56, .57, s) * (1. - smoothstep(.61, .62, s))) ; c = mix(c, vec3(.72, .8, .82) * lit, .5 * rim); gl_FragColor = vec4(c, 1.); }`,
   });
   c.onPower((p) => { mat.uniforms.lit.value = 0.03 + 0.97 * p; }); return mat;
 }
-const basinGeo = () => cached('basin', () => meshSDF((x, y, z) => {
+const basinGeo = () => cached('basin', () => paint(meshSDF((x, y, z) => {
   let d = smin(sBox(x, y, z, 0, 0.8, 0.2, 0.25, 0.055, 0.215, 0.05), ellipsoid(x, y, z, 0, 0.76, 0.2, 0.19, 0.13, 0.17), 0.06);
   d = smax(d, -ellipsoid(x, y, z, 0, 0.875, 0.235, 0.2, 0.135, 0.145), 0.022); return max(d, -z + 0.002);
-}, [-0.27, 0.6, -0.01, 0.27, 0.88, 0.44], 0.0125));
+}, [-0.27, 0.6, -0.01, 0.27, 0.88, 0.44], 0.0125), (x, y, z) => {
+  const k = 1 - 0.4 * exp(-30 * z) - 0.22 * exp(-52 * (x * x + (z - 0.235) ** 2) - 520 * (y - 0.74) ** 2);
+  return [k * k, k, 1 - (1 - k) * 0.63];
+}));
 const tapGeo = () => cached('tap', () => welded([
   [turned([[0, 0], [0.026, 0], [0.026, 0.008, 0.003], [0.017, 0.016, 0.006], [0.0165, 0.11, 0.004], [0.02, 0.118, 0.004], [0.02, 0.14, 0.008], [0, 0.144]], { around: 24 }), 0, 0.855, 0.07],
   [swept([[0.075, 0.945], [0.2, 0.958, 0.02], [0.2, 0.925]], bar(0.024, 0.017, 0.008), { seg: 8 })],
@@ -244,26 +259,26 @@ const trapGeo = () => cached('trap', () => welded([
 ]));
 /** A wash basin with its tap and trap, a soap dispenser and a mirror over it. */
 export function basin(g, c, s, x, { split, glass = {}, frame = s.chrome, soap = null, w = 0.52, h = 0.74, y = 1.48, round = 0.03 } = {}) {
+  g.shade?.wall(x, y, w + 0.024, h + 0.024, round, 0.045);
+  g.shade?.wall(x, 0.77, 0.41, 0.144, 0.047, 0.111);
+  g.shade?.stamp(x, -0.2, 0.52, 0.57, 0.2, 0.46, 0.34);
+  const side = c.dir * (w / 2 + 0.115);
+  if (soap) g.shade?.wall(x + side, 1.22, 0.102, 0.18);
   const b = new THREE.Group(); b.position.x = x; g.add(b); fit(b, basinGeo(), s.porcelain); fit(b, tapGeo(), s.chrome); fit(b, trapGeo(), s.chrome); fit(b, cached('plug', () => turned([[0, 0], [0.022, 0], [0.022, 0.004, 0.002], [0, 0.004]], { around: 20 })), s.chrome, 0, 0.742, 0.235, { cast: false });
   const pane = plane(b, mirrorGlass(c, s, { split, size: [w, h], ...glass }), w, h, 0, y, 0.022); pane.receiveShadow = false;
   fit(b, cached(`mirror${w},${h},${round}`, () => { const k = 0.004, q = swept([[-w / 2 - k, -h / 2 - k, round], [-w / 2 - k, h / 2 + k, round], [w / 2 + k, h / 2 + k, round], [w / 2 + k, -h / 2 - k, round]], [[-0.026, -0.013, 0.004], [0, -0.013], [0, 0.012], [-0.022, 0.012, 0.003], [-0.026, 0.006, 0.003]], { closed: true, seg: 6 }); q.rotateY(PI / 2); return q; }), frame, 0, y, 0);
-  if (soap) { box(b, soap, 0.085, 0.16, 0.08, w / 2 + 0.115, 1.22, 0.042, { r: 0.018 }); box(b, std(0x23292e, 0.4), 0.05, 0.022, 0.05, w / 2 + 0.115, 1.137, 0.06, { r: 0.008, cast: false }); }
+  if (soap) {
+    const nozzle = std(0x23292e, 0.4);
+    box(b, soap, 0.102, 0.18, 0.08, side, 1.22, 0.042, { r: 0.021 });
+    box(b, nozzle, 0.054, 0.024, 0.05, side, 1.127, 0.06, { r: 0.008, cast: false });
+    box(b, nozzle, 0.015, 0.083, 0.011, side, 1.223, 0.078, { r: 0.005, cast: false });
+    box(b, std(0x27a4ae, 0.19), 0.011, 0.049, 0.004, side, 1.209, 0.082, { r: 0.002, cast: false });
+  }
   return b;
 }
 
 // ------------------------------------------------------------------ plants
 const rnd = (i, k = 0) => { const v = sin(i * 127.1 + k * 311.7) * 43758.5453; return v - Math.floor(v); };
-/** A leaf laid along +z from its stalk, cut in from the edges like a cheese plant's and folded a little down the middle. */
-const monstera = () => cached('monstera', () => {
-  const N = 58, M = 5, pos = [], col = [], idx = [], cuts = [0.2, 0.33, 0.45, 0.57, 0.69, 0.8];
-  for (const side of [-1, 1]) for (let i = 0; i <= N; i++) for (let j = 0; j <= M; j++) {
-    const s = i / N, t = j / M, wide = 0.56 * (sin(PI * s ** 0.62) ** 0.72) * (1 - 0.32 * s) + 0.0, cut = cuts.reduce((k, q, n) => max(k, exp(-(((s - q - (side > 0 ? 0.02 : 0)) / 0.0135) ** 2)) * (0.62 + 0.1 * rnd(n, side))), 0) * (s < 0.88 ? 1 : 0), w = wide * (1 - cut);
-    const lean = 0.95 - 0.75 * s, back = s < 0.12 ? (1 - s / 0.12) * 0.17 : 0, u = t * w, x = side * u * cos(lean * 0.55), z = s + u * sin(lean * 0.55) * 0.62 - back * t * 1.5, y = 0.2 * u - 0.55 * u * u - 0.26 * (z > 0 ? z * z : 0) + 0.012 * sin(s * 44 + side) * t;
-    pos.push(x, y, z); const vein = exp(-((t / 0.09) ** 2)) * 0.55 + 0.16 * max(0, cos((s * 8.6 - t * 0.9) * PI * 2)) ** 14, shade = 0.74 + 0.26 * (1 - t) - 0.1 * s; col.push(shade * (0.92 + vein * 0.9), shade * (1 + vein * 0.42), shade * (0.92 + vein * 0.5));
-    if (i < N && j < M) { const a = pos.length / 3 - 1, b = a + 1, d = a + M + 1, e = d + 1; if (side > 0) idx.push(a, d, b, b, d, e); else idx.push(a, b, d, b, e, d); }
-  }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((pos.length / 3) * 2), 2)); g.setIndex(idx); g.computeVertexNormals(); return g;
-});
 /** One arching frond of a parlour palm, with its leaflets in pairs down the stem. Each is folded along its rib, as they are, with the rib on top: a flat one all but vanishes when it's seen from the side, and with the rib underneath, the near half hides all but a hair of the far one. Either way a whole frond of them came apart into dashes. */
 const frond = () => cached('frond', () => {
   const pos = [], col = [], idx = [], stem = (t) => [0, 0.92 * t - 0.42 * t ** 2.4, 0.78 * t ** 1.7], quad = (P, Q) => { const n = pos.length / 3; pos.push(...P[0], ...P[1], ...Q[0], ...Q[1]); idx.push(n, n + 1, n + 2, n + 1, n + 3, n + 2); };
@@ -286,21 +301,45 @@ const foliage = (color, waxy = 1) => {
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nif (!gl_FrontFacing) { reflectedLight.directSpecular = vec3(0.0); reflectedLight.indirectSpecular = vec3(0.0); clearcoatSpecularDirect = vec3(0.0); clearcoatSpecularIndirect = vec3(0.0); }');
   }; m.customProgramCacheKey = () => 'foliage'; return m;
 };
-const soilGeo = () => cached('soil', () => { const g = new THREE.CircleGeometry(0.166, 26, 0, PI * 2).rotateX(-PI / 2); return g; });
+const soilGeo = () => cached('soil', () => {
+  const soil = new THREE.CircleGeometry(0.171, 48).rotateX(-PI / 2), stone = new THREE.IcosahedronGeometry(1);
+  const chips = Array.from({ length: 188 }, (_, i) => {
+    const a = i * 2.4, r = sqrt(rnd(i, 24)) * 0.153, l = 0.006 + rnd(i, 25) ** 2 * 0.016;
+    return [stone, r * cos(a), 0, r * sin(a), 0, a, 0, [l, 0.7 * l, 0.76 * l]];
+  });
+  const g = welded([[soil], ...chips]), bark = new THREE.Color();
+  const colors = new Float32Array(g.attributes.position.count * 3), base = soil.attributes.position.count;
+  for (let i = 0; i < colors.length / 3; i++) {
+    const k = Math.floor((i - base) / stone.attributes.position.count);
+    bark.set(k < 0 ? 0x26180d : k % 9 === 0 ? 0xc2a587 : 0x523523).multiplyScalar(0.47 + rnd(k, 26) * 0.68).toArray(colors, i * 3);
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  return g;
+});
+// The rear fronds grow upright and the ones with room to do so hang over the front.
+const fan = [
+  [0.78, -0.78, 1.14], [1.72, -0.95, 1.04], [3.24, -0.83, 0.83],
+  [-0.77, -0.81, 0.81], [2.29, -0.52, 0.93], [0.01, -0.51, 1.01],
+  [1.48, -0.46, 1.13], [-0.19, -0.25, 0.72], [0.8, -0.15, 1.02],
+  [1.38, -0.03, 1.01], [0.29, 0.13, 0.82], [0.83, 0.17, 0.75],
+];
 const potGeo = (kind) => cached(`pot-${kind}`, () => kind === 'brass' ? turned([[0, 0], [0.13, 0, 0.004], [0.135, 0.02, 0.008], [0.118, 0.045, 0.012], [0.172, 0.17, 0.09], [0.176, 0.27, 0.03], [0.166, 0.3, 0.01], [0.188, 0.322, 0.006], [0.188, 0.336, 0.006], [0.168, 0.336, 0.004], [0.16, 0.24]], { around: 48, seg: 8 }) : turned([[0, 0.004], [0.128, 0.004, 0.012], [0.178, 0.3, 0.004], [0.19, 0.306, 0.005], [0.193, 0.35, 0.008], [0.172, 0.35, 0.006], [0.166, 0.28]], { around: 48 }));
 /** A plant in a pot, a cheese plant or a palm. Its leaves are held up out of the way of whatever stands at `beside`. */
 export function plant(g, x, z, k = 1, { kind = 'monstera', pot = std(0xf0ede6, 0.42), metal = false, turn = 0, beside = null } = {}) {
-  const p = new THREE.Group(), leaf = kind === 'palm' ? foliage(0x2f6430, 0.15) : foliage(0x2c7c46), stalk = std(kind === 'palm' ? 0x7a6a3a : 0x4c8f4a, 0.55);
-  fit(p, potGeo(metal ? 'brass' : 'clay'), pot); fit(p, soilGeo(), std(0x2b1d14, 1), 0, 0.3, 0, { cast: false }); const top = 0.3;
-  if (kind === 'palm') for (let i = 0; i < 13; i++) { const f = fit(p, frond(), leaf, sin(i * 2.4) * 0.03, top, cos(i * 2.4) * 0.03); f.rotation.set(0, i * 2.4 + turn, 0); f.rotateX(-0.34 + (i % 4) * 0.16 + rnd(i) * 0.1); f.scale.setScalar(0.86 + rnd(i, 2) * 0.42 - (i % 4) * 0.05); }
-  else {
-    const side = beside === null ? 0 : Math.sign(beside - x), near = (a) => max(0, sin(a + turn) * side - 0.35) / 0.65; // how much of a leaf's way out is taken up by what stands there
-    const L = [[0.0, 0.62, 0.1, 1.12], [1.25, 0.5, 0.2, 1.05], [2.45, 0.55, 0.19, 1.08], [3.7, 0.46, 0.22, 0.98], [4.95, 0.58, 0.18, 1.06], [0.62, 0.34, 0.27, 0.92], [1.9, 0.3, 0.29, 0.86], [3.1, 0.28, 0.29, 0.86], [4.35, 0.33, 0.28, 0.92], [5.6, 0.3, 0.27, 0.9], [2.0, 0.72, 0.07, 0.86]].map(([a, y, r, s]) => { const k = near(a) * (y < 0.45 ? 1 : 0); return [a, y + 0.17 * k, r * (1 - 0.6 * k), s * (k > 0.3 ? 0.6 : 1)]; }); // the low ones on that side go up and over it, and are smaller
-    const tube = (a, y, r) => new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(new THREE.Vector3(sin(a) * 0.03, 0, cos(a) * 0.03), new THREE.Vector3(sin(a) * r * 0.35, y * 0.72, cos(a) * r * 0.35), new THREE.Vector3(sin(a) * r, y, cos(a) * r)), 10, 0.0068, 6);
-    fit(p, cached(`monstera-stalks${side},${turn}`, () => welded(L.map(([a, y, r]) => [tube(a, y, r)]))), stalk, 0, top, 0);
-    L.forEach(([a, y, r, s], i) => { const f = fit(p, monstera(), leaf, sin(a) * r, top + y, cos(a) * r); f.rotation.set(0, a + (rnd(i) - 0.5) * 0.5, 0); f.rotateX(0.3 + (0.75 - y) * 0.55 + rnd(i, 3) * 0.18 - near(a) * (0.6 + (0.75 - y) * 0.9)); f.rotateZ((rnd(i, 4) - 0.5) * 0.45); f.scale.setScalar(0.34 * s); }); p.rotation.y = turn;
+  g.shade?.base(x, z, 0.255 * k);
+  const p = new THREE.Group(), leaf = kind === 'palm' ? foliage(0x2f6430, 0.15) : foliage(0xffffff), stalk = std(kind === 'palm' ? 0x7a6a3a : 0x568137, 0.55);
+  fit(p, potGeo(metal ? 'brass' : 'clay'), pot); fit(p, soilGeo(), std(0xffffff, 1, 0, { vertexColors: true }), 0, 0.3, 0, { cast: false }); const top = 0.3;
+  if (kind === 'palm') for (const [a, tilt, length] of fan) {
+    const f = fit(p, frond(), leaf, sin(a) * 0.032, top, cos(a) * 0.032);
+    f.rotation.set(tilt, a + turn, 0, 'YXZ');
+    f.scale.set(0.9 * length, length, length);
+  } else {
+    leaf.map = veins();
+    fit(p, petioles(), stalk, 0, top);
+    fit(p, canopy(), leaf, 0, top);
+    p.rotation.y = turn;
   }
-  p.position.set(x, 0, z); p.scale.setScalar(k); g.add(p); return p;
+  p.position.set(x, 0, z); p.scale.setScalar(k); if (beside !== null && beside < x) p.scale.x *= -1; g.add(p); return p;
 }
 
 // --------------------------------------------------------- gilt and glamour
@@ -313,6 +352,7 @@ const hung = new Map();
 export const picture = (url) => { let t = hung.get(url); if (!t) { t = new THREE.TextureLoader().load(url); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.userData.shared = true; hung.set(url, t); } return t; };
 /** A carved picture frame, and a canvas in it. */
 export function painting(g, gilt, beads, map, w, h, x, y, tilt = 0) {
+  g.shade?.wall(x, y, w + 0.06, h + 0.06, 0.035, 0.07);
   const p = new THREE.Group(); p.position.set(x, y, 0.01); p.rotation.z = tilt; g.add(p);
   fit(p, loop(w, h, 'gilt', [[-0.02, -0.084, 0.004], [0.004, -0.084], [0.004, 0], [-0.007, 0, 0.001], [-0.013, -0.004, 0.002], [-0.013, -0.012, 0.003], [-0.018, -0.017, 0.003], [-0.013, -0.034, 0.014], [-0.032, -0.055, 0.007], [-0.036, -0.068, 0.006], [-0.028, -0.076, 0.003]]), gilt);
   const bead = cached('gilt-bead', () => new THREE.SphereGeometry(0.0052, 8, 6)), at = [], n = Math.round((w - 0.02) / 0.0165), k = Math.round((h - 0.02) / 0.0165); for (let i = 0; i <= n; i++) for (const q of [-1, 1]) at.push([(i / n - 0.5) * (w + 0.016), q * (h / 2 + 0.008), 0.0135]); for (let i = 1; i < k; i++) for (const q of [-1, 1]) at.push([q * (w / 2 + 0.008), (i / k - 0.5) * (h + 0.016), 0.0135]);
@@ -352,6 +392,7 @@ export function chandelier(g, c, metal, x, y, z, long = 0.24) {
 
 /** A standing ashtray, the kind in a hotel's lift lobby: a brass bowl of sand on a stem. */
 export function ashStand(g, brass, x, z) {
+  g.shade?.base(x, z, 0.25);
   const a = new THREE.Group(); a.position.set(x, 0, z); g.add(a);
   fit(a, cached('ash-stand', () => turned([[0, 0], [0.138, 0], [0.142, 0.014, 0.006], [0.122, 0.032, 0.012], [0.05, 0.05, 0.03], [0.022, 0.085, 0.03], [0.016, 0.2, 0.05], [0.034, 0.24, 0.014], [0.034, 0.258, 0.014], [0.016, 0.298, 0.02], [0.018, 0.42, 0.03], [0.05, 0.475, 0.03], [0.128, 0.512, 0.04], [0.156, 0.566, 0.012], [0.158, 0.582, 0.005], [0.143, 0.582, 0.004], [0.136, 0.552, 0.01], [0, 0.552]], { around: 48, seg: 6 })), brass);
   fit(a, cached('ash-sand', () => { const g2 = new THREE.PlaneGeometry(0.278, 0.278, 26, 26).rotateX(-PI / 2), p = g2.attributes.position; for (let i = 0; i < p.count; i++) { const X = p.getX(i), Z = p.getZ(i), r = hypot(X, Z), k = r > 0.139 ? 0.139 / r : 1; p.setXYZ(i, X * k, 0.006 * sin(X * 34 + 1) * cos(Z * 29) + 0.009 * exp(-(((X - 0.03) / 0.035) ** 2) - ((Z - 0.02) / 0.035) ** 2) - 0.004 * (r / 0.139) ** 4, Z * k); } g2.computeVertexNormals(); return g2; }), std(0xe4d6b8, 1), 0, 0.561, 0, { cast: false });
@@ -361,6 +402,7 @@ export function ashStand(g, brass, x, z) {
 }
 /** A box of paper towels, with one hanging out of it. */
 export function towels(g, mat, x, y) {
+  g.shade?.wall(x, y, 0.32, 0.38, 0.044, 0.075);
   const t = new THREE.Group(); t.position.set(x, y, 0); g.add(t); const dark = std(0x14181d, 0.35), art = signTexture('towels', 256, 128, (c, w, h) => { c.clearRect(0, 0, w, h); c.fillStyle = '#fff'; c.textAlign = 'center'; c.font = `900 62px ${FONT}`; c.fillText('PULL', w / 2, 60); c.beginPath(); c.moveTo(w / 2 - 26, 78); c.lineTo(w / 2 + 26, 78); c.lineTo(w / 2, 112); c.fill(); });
   fit(t, cached('towel-box', () => { const q = new RoundedBoxGeometry(0.3, 0.4, 0.15, 4, 0.032), p = q.attributes.position; for (let i = 0; i < p.count; i++) { const Y = p.getY(i); if (p.getZ(i) > 0) p.setZ(i, p.getZ(i) - 0.045 * max(0, -Y / 0.2) ** 2); } q.computeVertexNormals(); return q; }), mat, 0, 0, 0.076);
   box(t, std(0xcfd8e0, 0.4, 0.2), 0.304, 0.012, 0.118, 0, 0.11, 0.07, { r: 0.004, cast: false }); // where the lid shuts
@@ -450,6 +492,7 @@ const kegHoles = () => cached('keg-holes', () => {
 });
 /** A keg of beer, waiting to be changed. */
 export function keg(g, x, z, turn = 0) {
+  g.shade?.base(x, z, 0.37);
   const p = new THREE.Group(), label = canvasTexture(2048, 160, (c, w, h) => { c.fillStyle = '#8c1d22'; c.fillRect(0, 0, w, h); c.fillStyle = '#e9d9ae'; c.fillRect(0, 10, w, 7); c.fillRect(0, h - 17, w, 7); c.font = `900 84px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; for (let i = 0; i < 3; i++) { c.fillText('NO.1 BITTER', (w * (i + 0.5)) / 3, h / 2 + 5); for (const x of i ? [(w * i) / 3] : [0, w]) { c.beginPath(); c.arc(x, h / 2, 10, 0, 7); c.fill(); } } });
   label.wrapS = THREE.RepeatWrapping; label.repeat.set(-1, 1 / 0.092); p.position.set(x, 0, z); p.rotation.y = turn; g.add(p); fit(p, kegGeo(), brushed(0xb4bac0, 0.42)); fit(p, kegHoles(), std(0x0b0c0e, 0.85), 0, 0, 0, { cast: false });
   fit(p, cached('keg-band', () => turned([[0.2011, 0.239], [0.2011, 0.331]], { around: 64 })), std(0xffffff, 0.5, 0, { map: label }), 0, 0, 0, { cast: false }); fit(p, cached('keg-cap', () => turned([[0.049, 0.508], [0.049, 0.534, 0.005], [0.018, 0.536, 0.002], [0.016, 0.541, 0.002], [0, 0.541]], { around: 28 })), std(0xe0b62e, 0.42));

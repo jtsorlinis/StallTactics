@@ -38,16 +38,18 @@ const GRADE = {
     uDanger: { value: 0 }, uDangerColor: { value: srgb(0xff7a1a) },
     uShame: { value: 0 }, uFlash: { value: 0 }, uDim: { value: 0 },
     uSpot: { value: new THREE.Vector4() }, uMen: { value: [0, 1].map(() => new THREE.Vector2(99, 99)) }, uArms: { value: Array.from({ length: 8 }, () => new THREE.Vector3(99, 99, 99)) }, uWare: { value: Array.from({ length: 4 }, () => new THREE.Vector3(1, 1, 1)) }, uToWorld: { value: new THREE.Matrix4() }, tDepth: { value: null },
-    uIris: { value: 99 }, uIrisAt: { value: new THREE.Vector2(0.5, 0.5) }, uIrisColor: { value: srgb(0x0d1420) },
+    uTitleScale: { value: 0 }, uIris: { value: 99 }, uIrisAt: { value: new THREE.Vector2(0.5, 0.5) }, uIrisColor: { value: srgb(0x0d1420) },
     uRim: { value: srgb(0xffc400) },
+    uWindow: { value: new THREE.Vector4() }, uInspect: { value: new THREE.Vector4() },
     uLines: { value: 0 }, uLinesAt: { value: new THREE.Vector2(0.5, 0.5) },
   },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: /* glsl */`
     varying vec2 vUv;
     uniform sampler2D tDiffuse;
-    uniform float uTime, uAspect, uVignette, uSat, uContrast, uDanger, uShame, uFlash, uDim, uIris, uLines;
+    uniform float uTime, uAspect, uVignette, uSat, uContrast, uDanger, uShame, uFlash, uDim, uIris, uTitleScale, uLines;
     uniform vec3 uShadow, uHigh, uDangerColor, uIrisColor, uRim;
+    uniform vec4 uWindow, uInspect;
     uniform vec2 uIrisAt, uLinesAt, uMen[2]; uniform vec3 uArms[8], uWare[4]; uniform vec4 uSpot; uniform mat4 uToWorld; uniform sampler2D tDepth;
     // Whether what's here belongs to the two men the scene is about: whatever is close about either of them and out from the wall, their arms, which do reach that far, and the floor at their feet.
     // A hand is taken whole, thumb and all, by going well out from the arm and then leaving out the porcelain it's reaching over, whose shape is known.
@@ -62,16 +64,55 @@ const GRADE = {
     float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
     float rbox(vec2 p, vec2 b, float r){ vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
     // the washroom man, one unit tall with his chest at the origin
-    float man(vec2 p){
-      p.x = abs(p.x); float d = length(p - vec2(0.0, 0.35)) - 0.095;
+    float man(vec2 p, float zoom){
+      // As the icon rushes past, keep its head window over the face until it meets the shoulders.
+      p.x = abs(p.x); float d = length(p - vec2(0.0, 0.35 * min(1.0, 0.55 / zoom))) - 0.095;
       d = min(d, rbox(p - vec2(0.0, 0.02), vec2(0.115, 0.17), 0.05)); d = min(d, rbox(p - vec2(0.162, 0.0), vec2(0.037, 0.19), 0.037));
       d = min(d, rbox(p - vec2(0.1, 0.16), vec2(0.099, 0.03), 0.03)); return min(d, rbox(p - vec2(0.059, -0.33), vec2(0.052, 0.31), 0.045));
+    }
+    // On the title screen the pictogram grows from the face down.
+    // Keep the gaps in it open long enough to read the sign, then let
+    // the shoulders swallow the circle as the room comes through.
+    vec3 titleIris(vec2 at, vec3 room){
+      float s = max(1.27 * uIris, 0.001), w = s * uTitleScale;
+      float head = 0.37 * min(1.0, 0.508 / s);
+      vec2 p = vec2(abs(at.x), at.y) / w;
+      float d = length(p) - 0.132;
+      p.y += head;
+      d = min(d, rbox(p - vec2(0.0, -0.028), vec2(0.105, 0.218), 0.05));
+      d = min(d, rbox(p - vec2(0.164, 0.0), vec2(0.035, 0.184), 0.035));
+      d = min(d, rbox(p - vec2(0.1, 0.16), vec2(0.099, 0.03), 0.03));
+      d = min(d, rbox(p - vec2(0.058, -0.358), vec2(0.047, 0.277), 0.045));
+      d = (d - 0.047 * smoothstep(0.579, 1.1, s)) * w;
+      float px = max(fwidth(d) * 1.2, 1e-6);
+      float show = mix(smoothstep(0.56, 0.887, s), smoothstep(0.384, 0.508, s), smoothstep(0.192, 0.226, p.y));
+      float rim = 0.014 * uTitleScale * smoothstep(0.553, 0.91, s);
+      vec3 gold = uRim * (1.0 + 0.16 * p.y);
+      vec3 inset = mix(gold, room, show * (1.0 - smoothstep(-px, px, d)));
+      return mix(uIrisColor, inset, (1.0 - smoothstep(rim - px, rim + px, d)) * step(0.02, s));
     }
     void main(){
       vec2 c = vUv - 0.5;
       float r2 = dot(c, c);
       float ab = 0.0004 * r2 * 4.0 + uShame * 0.0024 * r2 * 4.0;
       vec3 col = vec3(texture2D(tDiffuse, vUv + c * ab).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - c * ab).b);
+      // Inspect a narrow row with a crop from this very frame. No second
+      // scene render and no canvas readback on a phone.
+      float rim = 99., shade = 1.;
+      if (uWindow.w > 0.) {
+        vec2 d = (vUv - uWindow.xy) * vec2(uAspect, 1.);
+        float px = uInspect.w;
+        rim = rbox(d, uWindow.zw, px * 16.) / px;
+        shade = .62 + .38 * smoothstep(0., 14., rbox(d + vec2(0., 5. * px), uWindow.zw, px * 19.) / px);
+        if (rim < 0.) {
+          vec2 p = uInspect.xy + (vUv - uWindow.xy) / uInspect.z;
+          vec2 texel = 1. / vec2(textureSize(tDiffuse, 0));
+          col = textureLod(tDiffuse, p, 0.).rgb;
+          vec3 near = textureLod(tDiffuse, p + vec2(texel.x,0.), 0.).rgb + textureLod(tDiffuse, p - vec2(texel.x,0.), 0.).rgb
+                    + textureLod(tDiffuse, p + vec2(0.,texel.y), 0.).rgb + textureLod(tDiffuse, p - vec2(0.,texel.y), 0.).rgb;
+          col = clamp(col + .16 * (4. * col - near), 0., 1.);
+        }
+      }
       float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
       // shame: the room goes cold and dark, and leaves the two of them in the light
       float away = 0.0; if (uShame > 0.002) { if (uSpot.z > 0.0) { vec2 e = fwidth(vUv) * 0.75; away = uShame * (1.0 - smoothstep(0.4, 1.0, 0.25 * (spot(vUv + e) + spot(vUv - e) + spot(vUv + vec2(e.x, -e.y)) + spot(vUv - vec2(e.x, -e.y))))); } else away = uShame * smoothstep(0.12, 0.5, length(c * vec2(0.8, 0.92))); }
@@ -80,12 +121,18 @@ const GRADE = {
       col = col * uHigh + uShadow * (1.0 - smoothstep(0.0, 0.55, l));
       col *= mix(vec3(1.0), vec3(0.6, 0.68, 0.86), away);
       float v = smoothstep(0.18, 0.86, length(c * vec2(1.0, 0.86)) * 1.28);
-      col *= 1.0 - v * (uVignette + away * 0.5);
+      col *= 1.0 - v * (uVignette + away * 0.5) * step(0., rim);
       col *= 1.0 - uDim;
       float edge = smoothstep(0.24, 0.74, length(c * vec2(1.0, 0.9)));
       col = mix(col, uDangerColor, edge * uDanger * 0.55);
       col += uFlash * vec3(1.0, 0.96, 0.86);
-      col += (hash(vUv * 913.0 + fract(uTime)) - 0.5) * 0.014;
+      if (rim < 5.) {
+        vec3 line = mix(uRim, uIrisColor, smoothstep(1.6, 2.5, rim));
+        col = mix(line, col * (rim > 0. ? shade : 1.), smoothstep(3.5, 4.5, rim) + 1. - smoothstep(-1., 0., rim));
+      } else col *= shade;
+      // Interleaved gradient noise anchored to the display. Dither a code value without making still walls crawl.
+      float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+      col += (dither - 0.5) / 255.0;
       if (uLines > 0.002) {
         // Two sets of wedges, broad and fine, that come to a point on the way in. They're drawn afresh fourteen times a second, as if by hand.
         vec2 q = (vUv - uLinesAt) * vec2(uAspect, 1.0); float r = length(q), t = floor(uTime * 14.0), turn = atan(q.y, q.x) / 6.2832 + 0.5, px = fwidth(vUv.y), ink = 0.0;
@@ -95,8 +142,10 @@ const GRADE = {
         }
         col = mix(col, vec3(0.015, 0.014, 0.022), ink * min(1.0, uLines * 1.25) * 0.92);
       }
-      if (uIris < 90.0) {
-        vec2 q = (vUv - uIrisAt) * vec2(uAspect, 1.0); float s = max(uIris, 0.001), d = (man(q / s) - 0.036 * smoothstep(0.5, 1.5, s)) * s, px = fwidth(d) * 1.2; // the gaps round his arms close as he comes near: they'd sweep across the picture as bars
+      if (uIris < 90.0 && uTitleScale > 0.0) {
+        col = titleIris((vUv - uIrisAt) * vec2(uAspect, 1.0), col);
+      } else if (uIris < 90.0) {
+        vec2 q = (vUv - uIrisAt) * vec2(uAspect, 1.0); float s = max(uIris, 0.001), d = (man(q / s, s) - 0.036 * smoothstep(0.5, 1.5, s)) * s, px = fwidth(d) * 1.2; // the gaps round his arms close as he comes near: they'd sweep across the picture as bars
         float ring = (1.0 - smoothstep(0.016 - px, 0.016 + px, d)) * step(0.02, uIris);
         col = mix(mix(uIrisColor, uRim, ring), col, (1.0 - smoothstep(-px, px, d)) * step(0.02, uIris));
       }
@@ -106,12 +155,12 @@ const GRADE = {
 
 // Depth of field for close-ups: a golden-angle gather sized by distance from the focal plane.
 const FOCUS = {
-  uniforms: { tDiffuse: { value: null }, tDepth: { value: null }, uNear: { value: 0.1 }, uFar: { value: 80 }, uFocus: { value: 5 }, uAmount: { value: 0 }, uMax: { value: 12 }, uTaps: { value: 41 }, uPx: { value: new THREE.Vector2() } },
+  uniforms: { tDiffuse: { value: null }, tDepth: { value: null }, uNear: { value: 0.1 }, uFar: { value: 80 }, uFocus: { value: 5 }, uTilt: { value: 0 }, uAmount: { value: 0 }, uMax: { value: 12 }, uTaps: { value: 41 }, uPx: { value: new THREE.Vector2() } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: /* glsl */`
-    varying vec2 vUv; uniform sampler2D tDiffuse, tDepth; uniform float uNear, uFar, uFocus, uAmount, uMax, uTaps; uniform vec2 uPx;
-    float dist(vec2 uv){ float z = texture2D(tDepth, uv).x * 2.0 - 1.0; return 2.0 * uNear * uFar / (uFar + uNear - z * (uFar - uNear)); }
-    float blur(float d){ return clamp((abs(d - uFocus) - 0.45) / d * 2.1, 0.0, 1.0) * uAmount * uMax; }
+    varying vec2 vUv; uniform sampler2D tDiffuse, tDepth; uniform float uNear, uFar, uFocus, uTilt, uAmount, uMax, uTaps; uniform vec2 uPx;
+    float dist(vec2 uv){ float z = textureLod(tDepth, uv, 0.0).x * 2.0 - 1.0; return 2.0 * uNear * uFar / (uFar + uNear - z * (uFar - uNear)); }
+    float blur(float d){ return clamp((abs(d * (1.0 - (vUv.x * 2.0 - 1.0) * uTilt) - uFocus) - 0.45) / d * 2.1, 0.0, 1.0) * uAmount * uMax; }
     // How much what's at n stands sharp in front of what's at d. The front of a head is nearer than its own rim too, but about as blurred, and then there's nothing to keep apart
     float before(float n, float d){ float a = blur(n), b = blur(d); return step(n + 0.12, d) * (1.0 - smoothstep(0.5, 2.5, a)) * smoothstep(0.1, 0.25, (b - a) / uMax); }
     void main(){
@@ -122,14 +171,14 @@ const FOCUS = {
       // The same pattern at every pixel. Turned a different way at each, it would leave a grain along everything it blurs
       for (int i = 1; i < 84; i++) {
         float f = float(i), r = sqrt(f / uTaps) * reach, a = f * 2.39996; if (f > uTaps) break; vec2 at = vec2(cos(a), sin(a)), uv = vUv + at * r * uPx;
-        float d = dist(uv), c = blur(d); if (d > d0) c = min(c, c0 * 1.3); float s = before(d, d0), k = smoothstep(r - 1.2, r + 1.2, c) * smoothstep(0.0, 1.5, c); k *= 1.0 - s; lean += at * s; sum += min(texture2D(tDiffuse, uv).rgb, vec3(9.0)) * k; w += k;
+        float d = dist(uv), c = blur(d); if (d > d0) c = min(c, c0 * 1.3); float s = before(d, d0), k = smoothstep(r - 1.2, r + 1.2, c) * smoothstep(0.0, 1.5, c); k *= 1.0 - s; lean += at * s; sum += min(textureLod(tDiffuse, uv, 0.0).rgb, vec3(9.0)) * k; w += k;
       }
       // With something nearer and sharper close by, once more without the pixels along its outline. They're partly him, though they lie as deep as the wall, and would leave a faint line of his colour a little way off him
       if (c0 > 0.5 && dot(lean, lean) > 0.01) {
         lean = normalize(lean) * uPx * 1.5; w = w0 * (1.0 - 0.98 * before(dist(vUv + lean), d0)); sum = here * w;
         for (int i = 1; i < 84; i++) {
           float f = float(i), r = sqrt(f / uTaps) * reach, a = f * 2.39996; if (f > uTaps) break; vec2 uv = vUv + vec2(cos(a), sin(a)) * r * uPx;
-          float d = dist(uv), c = blur(d); if (d > d0) c = min(c, c0 * 1.3); float k = smoothstep(r - 1.2, r + 1.2, c) * smoothstep(0.0, 1.5, c) * (1.0 - before(d, d0)) * (1.0 - before(dist(uv + lean), d)); sum += min(texture2D(tDiffuse, uv).rgb, vec3(9.0)) * k; w += k;
+          float d = dist(uv), c = blur(d); if (d > d0) c = min(c, c0 * 1.3); float k = smoothstep(r - 1.2, r + 1.2, c) * smoothstep(0.0, 1.5, c) * (1.0 - before(d, d0)) * (1.0 - before(dist(uv + lean), d)); sum += min(textureLod(tDiffuse, uv, 0.0).rgb, vec3(9.0)) * k; w += k;
         }
       }
       sum /= w;
@@ -174,6 +223,10 @@ export class Engine {
     Object.assign(this.ao.configuration, { aoRadius: 0.75, distanceFalloff: 0.9, intensity: 2.6, gammaCorrection: false, halfRes: true, depthAwareUpsampling: true, transparencyAware: false });
     this.ao.configuration.color = new THREE.Color(0x05070d);
     this.ao.setQualityMode('Medium');
+    // Both inputs have a single mip. The neighbour taps sit inside a loop which some
+    // D3D drivers can't take derivatives in, just as in the lens gather.
+    const blur = this.ao.standardDenoiseMaterial;
+    for (const map of ['tDiffuse', 'sceneDepth']) blur.fragmentShader = blur.fragmentShader.replace(`texture2D(${map}, uv + offset)`, `textureLod(${map}, uv + offset, 0.0)`);
     // The shading has to leave alone whatever smoke or glass hides. Left to itself it finds them by drawing everything see-through twice over, and takes lamplight for something solid,
     // which then shows as a shape with an edge. Here the picture's own alpha says how much of what's solid can still be seen (`OVER` and `ADD` in kit.js see to that), and costs nothing.
     // Lamps count as hidden too (lights.js, neon.js). Shaded by a tenth, a strip light drops out of the bloom, and since the shading is never quite the same twice, its glow came and went as the train rocked.
@@ -239,11 +292,16 @@ export class Engine {
     if (beauty.samples !== edges) { beauty.samples = edges; beauty.dispose(); }
     this.composer.setPixelRatio(d);
     this.composer.setSize(w, h);
-    this.mirrorRT.setSize(Math.round(w * d * this.q.mirror), Math.round(h * d * this.q.mirror));
+    this.mirrorRT.setSize(Math.max(1, Math.round(w * d * this.q.mirror)), Math.max(1, Math.round(h * d * this.q.mirror)));
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.fx.uAspect.value = w / h;
-    this.onResize(w, h);
+    // A change of render scale leaves both the framing and the spot
+    // under a held finger alone. A change of viewport invalidates both.
+    if (w !== this.viewWidth || h !== this.viewHeight) {
+      this.viewWidth = w; this.viewHeight = h;
+      this.onResize(w, h);
+    }
   }
 
   /** three.js throws a shader away with the last thing that used it, which here is at the end of every round, only to make it again for the next. So each has one more user put down for it. */
@@ -268,6 +326,10 @@ export class Engine {
   rehearse() {
     const r = this.renderer, undo = [], set = (o, k, v) => { const was = o[k]; o[k] = v; undo.push(() => { o[k] = was; }); };
     this.scene.traverse((o) => { if (o.isLight) return; if (!o.visible) set(o, 'visible', true); if (o.frustumCulled) set(o, 'frustumCulled', false); if (o.isInstancedMesh && !o.count) set(o, 'count', 1); });
+    // Rehearsal samples the floor before its first reflection. After a resize,
+    // let the target resize its depth texture before a sampler can upload it
+    // using the previous dimensions and leave the framebuffer incomplete.
+    r.initRenderTarget(this.mirrorRT);
     r.shadowMap.autoUpdate = true; r.setRenderTarget(this.stamp); r.render(this.scene, this.camera); r.setRenderTarget(null); for (const f of undo) f();
   }
 
@@ -349,9 +411,9 @@ export class Engine {
     let last = performance.now(), was = null;
     const tick = (now) => {
       requestAnimationFrame(tick);
-      const pace = this.pace(now), gap = now - last;
+      const pace = this.pace(now), resume = was === STILL && pace !== was, gap = resume ? 0 : now - last;
       if (pace !== was) { was = pace; this.frame = { n: 0, t: 0 }; } // never judge the machine on a deliberate slowdown
-      if (gap < pace.gap && !this.stale) return;
+      if (!resume && gap < pace.gap && !this.stale) return;
       last = now; this.stale = false;
       this.step(pace === STILL ? 0 : Math.min(gap / 1000, 0.05));
       if (pace === PLAY) this.watchQuality(gap / 1000);
@@ -363,7 +425,7 @@ export class Engine {
   aim() {
     const { uSpot, uToWorld, tDepth } = this.fx; uSpot.value.z = this.q.ao ? 1 : 0; if (this.q.ao && this.fx.uShame.value > 0.002) { tDepth.value = this.ao.beautyRenderTarget.depthTexture; uToWorld.value.multiplyMatrices(this.camera.matrixWorld, this.camera.projectionMatrixInverse); }
     const u = this.lens.uniforms, a = this.q.ao ? this.focus.amount : 0; this.lens.enabled = a > 0.02; if (!this.lens.enabled) return;
-    u.tDepth.value = this.ao.beautyRenderTarget.depthTexture; u.uFocus.value = this.focus.at; u.uAmount.value = a; u.uNear.value = this.camera.near; u.uFar.value = this.camera.far;
+    u.tDepth.value = this.ao.beautyRenderTarget.depthTexture; u.uFocus.value = this.focus.at; u.uTilt.value = this.focus.tilt ?? 0; u.uAmount.value = a; u.uNear.value = this.camera.near; u.uFar.value = this.camera.far;
     const s = this.renderer.getDrawingBufferSize(new THREE.Vector2()); u.uPx.value.set(1 / s.x, 1 / s.y); u.uMax.value = s.y * 0.0115; u.uTaps.value = Math.round(Math.min(80, Math.max(41, u.uMax.value * 3.3)));
   }
 

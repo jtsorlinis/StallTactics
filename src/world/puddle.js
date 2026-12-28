@@ -2,6 +2,10 @@
 // the second lays the shine on top. Its outline is a distance to the edge, worked out once, so it stays sharp however near you stand.
 import * as THREE from 'three';
 import { cached } from '../core/sdf.js';
+import { welded } from '../core/forge.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { fit } from './fittings.js';
+import { signTexture, std, FONT } from './kit.js';
 
 const { sin, cos, min, max, abs, sqrt, PI } = Math, hypot = (x, y) => sqrt(x * x + y * y);
 const N = 192, KINDS = 4, SIZE = 1.36; // samples across one, how many there are, and how wide the patch of floor is
@@ -27,6 +31,13 @@ let sheet; const outlines = () => {
   sheet = new THREE.DataTexture(out, N * KINDS, N, THREE.RGBAFormat, THREE.HalfFloatType); sheet.magFilter = sheet.minFilter = THREE.LinearFilter; sheet.userData.shared = true; sheet.needsUpdate = true; return sheet;
 };
 
+/** Test a rolling sole against the very same outline that the floor shows. */
+export function inPuddle(kind, x, z) {
+  const i = Math.floor((0.5 + 0.998 * x / SIZE) * N), j = Math.floor((0.5 - z / SIZE) * N);
+  if (i < 0 || j < 0 || i >= N || j >= N) return false;
+  return THREE.DataUtils.fromHalfFloat(outlines().image.data[(j * N * KINDS + (kind % KINDS) * N + i) * 4]) < -0.005;
+}
+
 // p: metres from the middle. The film is `lip` wide from its edge to where it lies flat.
 const SHAPE = /* glsl */`
   uniform sampler2D uEdge; uniform float uDrip; varying vec2 vPool;
@@ -37,9 +48,25 @@ const SHAPE = /* glsl */`
     tilt += p / max(r, .01) * sin(w * 2.4) * exp(-w * w) * exp(-age * 2.3) * .3 * deep; return e.rgb;
   }`;
 
+// The first step pushes a bright crest ahead of a shallower return wave.
+// Keep both sets of ripples running when the second foot lands.
+const RIPPLE = /* glsl */`
+  uniform vec3 uSteps[2];
+  vec2 disturbance(vec2 at, vec3 impact) {
+    float t = uDrip - impact.z;
+    if (t < 0. || t > .83) return vec2(0.);
+    vec2 d = at - impact.xy;
+    float r = length(d), u = (r - .054 - .84 * t) / (.026 + .026 * t);
+    float crest = u * exp(-u * u);
+    u = (u + 2.65) * .83;
+    return d / max(r, .01) * (crest - .56 * u * exp(-u * u)) * 1.45 * exp(-t * 3.6);
+  }
+`;
+
 /** The two coats every puddle in a venue shares. */
 export function puddleMaterials(engine) {
   const drip = { value: 0 }, edge = { value: outlines() };
+  const steps = { value: [new THREE.Vector3(), new THREE.Vector3()] };
   const stain = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.ZeroFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
     uniforms: { uEdge: edge, uDrip: drip },
@@ -52,19 +79,84 @@ export function puddleMaterials(engine) {
   const shine = engine.reflective(new THREE.MeshStandardMaterial({ color: 0x4d3604, roughness: 0.05, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, blending: THREE.AdditiveBlending, envMapIntensity: 1.2 }), { strength: 1.2, base: 0.1, haze: 0.12, distort: 0.35, power: 2.2, wet: true });
   const mirror = shine.onBeforeCompile;
   shine.onBeforeCompile = (s) => {
-    mirror(s); s.uniforms.uEdge = edge; s.uniforms.uDrip = drip;
+    mirror(s); s.uniforms.uEdge = edge; s.uniforms.uDrip = drip; s.uniforms.uSteps = steps;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vPool; varying vec3 vWet;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvPool = uv; vWet = (modelMatrix * vec4(transformed, 1.)).xyz;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vWet;\n${SHAPE}`)
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vWet;\n${SHAPE}\n${RIPPLE}`)
       .replace('#include <map_fragment>', 'float cover, deep; vec2 tilt; float rimAt = pool(cover, deep, tilt).r; if (cover < .004) discard; diffuseColor.a *= cover; diffuseColor.rgb *= .35 + .65 * deep;')
-      .replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(tilt.x * .8, 1., -tilt.y * .8, 0.)).xyz);')
+      .replace('#include <normal_fragment_maps>', `
+        vec2 wave = deep * (disturbance(vWet.xz, uSteps[0]) + disturbance(vWet.xz, uSteps[1]));
+        normal = normalize((viewMatrix * vec4(tilt.x * .8 + wave.x, 1., -tilt.y * .8 + wave.y, 0.)).xyz);
+      `)
       .replace('#include <opaque_fragment>', 'outgoingLight += (diffuseColor.rgb * 2.2 + .16) * reflectedLight.directDiffuse / max(diffuse.g, .001) * diffuse.g * (1. - smoothstep(.003, .014, abs(rimAt + .026))); // ...and gathered into a bright line beyond it\n vec4 edge = texture2D(uEdge, vPool); vec2 near = normalize(cameraPosition.xz - vWet.xz); float fine = fwidth(rimAt), faces = dot(vec2(edge.g, -edge.b), near), gleam = .55 + .45 * sin(vWet.x * 23. + 2. * sin(vWet.z * 17.)); // the lamps overhead, drawn out along the side of the lip that leans your way, and more faintly on the far one\n outgoingLight += (directionalLights[0].color * .34 + .08) * cover * (1.3 * smoothstep(.15, .75, faces) * smoothstep(.12, .75, gleam) * smoothstep(max(.011, fine * 1.5), max(.004, fine * .4), abs(rimAt + max(.017, fine * 1.6))) + .5 * smoothstep(.2, .8, -faces) * smoothstep(max(.009, fine * 1.2), 0., abs(rimAt + max(.03, fine * 2.4))));\n#include <opaque_fragment>');
   };
   shine.customProgramCacheKey = () => 'puddle';
-  return { puddleStain: stain, puddleShine: shine, puddleDrip: drip };
+  return { puddleStain: stain, puddleShine: shine, puddleDrip: drip, steps: steps.value };
 }
 
 /** One puddle, lying on the floor. There are four shapes. */
 export function buildPuddle(s, kind) {
   const g = new THREE.Group(), geo = cached(`puddle${kind % KINDS}`, () => { const q = new THREE.PlaneGeometry(SIZE, SIZE), uv = q.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, (uv.getX(i) * 0.998 + 0.001 + (kind % KINDS)) / KINDS); return q; });
   for (const [m, order] of [[s.puddleStain, -2], [s.puddleShine, -1]]) { const p = new THREE.Mesh(geo, m); p.renderOrder = order; p.receiveShadow = true; g.add(p); } g.rotation.x = -PI / 2; return g;
+}
+
+// The screen print is on the plastic itself. Both faces can be seen in the floor.
+const warning = () => signTexture('wet', 512, 864, (c, w, h) => {
+  const ink = '#161821', yellow = '#ffc606';
+  c.fillStyle = yellow; c.fillRect(0, 0, w, h);
+  c.fillStyle = ink; c.beginPath(); c.roundRect(89, 162, 334, 83, 9); c.fill();
+  c.fillStyle = yellow; c.textAlign = 'center'; c.font = `900 72px ${FONT}`; c.fillText('CAUTION', 256, 231, 308);
+  c.fillStyle = c.strokeStyle = ink; c.lineCap = c.lineJoin = 'round';
+  const line = (n, ...ps) => {
+    c.beginPath(); c.lineWidth = n; ps.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y)); c.stroke();
+  };
+  line(17, [256, 277], [415, 554], [97, 554], [256, 277]);
+  c.beginPath(); c.arc(244, 378, 18, 0, 2 * PI); c.fill();
+  line(30, [243, 412], [275, 471]);
+  line(17, [210, 462], [229, 415], [249, 418], [293, 409]);
+  line(19, [184, 511], [231, 484], [276, 471], [313, 448], [342, 492]);
+  line(8, [260, 500], [236, 512], [271, 511], [251, 528]);
+  line(5, [163, 526], [221, 526]); line(5, [290, 526], [352, 526]);
+  c.font = `900 105px ${FONT}`; c.fillText('WET', 256, 654);
+  c.font = `900 88px ${FONT}`; c.fillText('FLOOR', 256, 735);
+});
+
+function aFrame() {
+  const p = new THREE.Shape();
+  p.moveTo(-0.09, 0); p.lineTo(0.09, 0); p.quadraticCurveTo(0.112, 0, 0.115, -0.026);
+  p.lineTo(0.15, -0.528); p.lineTo(0.1, -0.528); p.lineTo(0.1, -0.519);
+  p.quadraticCurveTo(0.1, -0.49, 0.075, -0.49); p.lineTo(-0.075, -0.49);
+  p.quadraticCurveTo(-0.1, -0.49, -0.1, -0.519); p.lineTo(-0.1, -0.528);
+  p.lineTo(-0.15, -0.528); p.lineTo(-0.115, -0.026); p.quadraticCurveTo(-0.112, 0, -0.09, 0);
+  const hole = new THREE.Path();
+  hole.absarc(-0.047, -0.053, 0.025, PI / 2, PI * 1.5, false);
+  hole.absarc(0.047, -0.053, 0.025, -PI / 2, PI / 2, false); hole.closePath();
+  p.holes.push(hole);
+  const board = new THREE.ExtrudeGeometry(p, { depth: 0.007, bevelSize: 0.004, bevelThickness: 0.004, bevelSegments: 3, curveSegments: 8 });
+  const { position, normal, uv } = board.attributes;
+  for (let i = 0; i < uv.count; i++) {
+    if (normal.getZ(i) < 0.99) uv.setXY(i, 0.01, 0.01);
+    else uv.setXY(i, 0.5 + position.getX(i) / 0.32, 0.99 + position.getY(i) / 0.54);
+  }
+  const rib = new RoundedBoxGeometry(0.007, 0.41, 0.009, 2, 0.003);
+  // The rims and pivot are moulded from bare, unprinted material.
+  const pivot = new THREE.CylinderGeometry(0.015, 0.015, 0.065, 20);
+  for (const o of [rib, pivot]) o.attributes.uv.array.fill(0.01);
+  const face = welded([[board], ...[-1, 1].map(s => [rib, s * 0.126, -0.263, 0.011, 0, 0, s * 0.071])]);
+  const parts = [-1, 1].map(s => [face, 0, 0, s * 0.009, -0.27 * s, s === 1 ? 0 : PI]);
+  return welded([...parts, ...[-1, 0, 1].map(s => [pivot, 0.067 * s, -0.002, 0, 0, 0, PI / 2])]);
+}
+
+export function caution(g, x, z, dir) {
+  const a = new THREE.Group(), angle = 0.075 * dir, scale = 0.89;
+  a.position.set(x, 0.52 * scale, z); a.rotation.y = angle; a.scale.setScalar(scale); g.add(a);
+  fit(a, cached('wet-frame', aFrame), std(0xffffff, 0.34, 0, { map: warning() }));
+  fit(a, cached('wet-grips', () => {
+    const grip = new RoundedBoxGeometry(0.058, 0.015, 0.027, 1, 0.004), pin = new THREE.CylinderGeometry(0.007, 0.007, 0.21, 16);
+    return welded([[pin, 0, -0.002, 0, 0, 0, PI / 2], ...[-1, 1].flatMap(i => [-1, 1].map(j => [grip, i * 0.125, -0.512, j * 0.153]))]);
+  }), std(0x36312a, 0.72));
+  g.shade.stamp(x, -z, 0.32 * scale, 0.3 * scale, 0.07, 0.17, 0.41);
+  for (const i of [-1, 1]) for (const j of [-1, 1]) {
+    const dx = 0.125 * i * scale, dz = 0.153 * j * scale;
+    g.shade.stamp(x + dx * cos(angle) + dz * sin(angle), -z + dx * sin(angle) - dz * cos(angle), 0.068 * scale, 0.047 * scale, 0.023, 0.036, 0.68);
+  }
 }

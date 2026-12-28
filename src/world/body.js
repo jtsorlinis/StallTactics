@@ -198,8 +198,16 @@ export const sockGeo = () => cached('sock', () => {
   const shin = (x, y, z) => smin(capsule(x, y, z, 0, 0, 0, 0, RIG.thigh - 0.7, 0, 0.055, 0.04), ellipsoid(x, y, z, 0, RIG.thigh - 0.48, -0.016, 0.056, 0.11, 0.056), 0.04), tube = band(TRUNK, girth(shin, TRUNK, upto(9, -0.16, -0.36), 0.14, 24), (a) => -0.177 + 0.0025 * cos(a), SOCK, { around: 28 });
   return surfaces([{ ...tube, row: 6, tone: (a, v) => (SOCK[v][3] ? [0.08, 0.14, 0.27] : SOCK[v][2]) }]);
 });
-export const handGeo = () => cached('hand', () => meshSDF((x, y, z) => {
+export const handGeo = (open = false) => cached(open ? 'applauding' : 'hand', () => meshSDF((x, y, z) => {
   let d = smin(smax(ellipsoid(x, y, z, 0, -0.04, 0.003, 0.029, 0.048, 0.043), (hypot(x, z) - 0.0262 - 24 * min(0, y) ** 2) * 0.8, 0.012), capsule(x, y, z, 0, 0.02, 0, 0, -0.02, 0, 0.0262, 0.0262), 0.008); // it leaves the wrist as wide as the arm is there and only then spreads, so on a bare arm there's no line between them, even when it's bent
+  if (open) {
+    // Loose fingers on a flat palm. The thumb stays outside the striking surface.
+    for (let i = 0; i < 4; i++) {
+      const f = -0.026 + i * 0.0185, end = [-0.112, -0.127, -0.133, -0.125][i];
+      d = smin(d, capsule(x, y, z, 0, -0.071, f, 0.008, end, f * 1.32, 0.013, 0.0105), 0.007);
+    }
+    return smin(d, capsule(x, y, z, 0.002, -0.025, 0.03, 0.01, -0.075, 0.063, 0.0175, 0.0145), 0.018);
+  }
   for (let i = 0; i < 4; i++) { const fz = -0.026 + i * 0.0185, l = i === 0 ? 0.008 : i === 3 ? 0.005 : 0; d = smin(d, capsule(x, y, z, 0, -0.07, fz, 0.004, -0.098 + l, fz * 0.96, 0.013, 0.012), 0.007); d = smin(d, capsule(x, y, z, 0.004, -0.098 + l, fz * 0.96, 0.028, -0.109 + l, fz * 0.91, 0.012, 0.0105), 0.005); }
   return smin(d, capsule(x, y, z, 0.002, -0.025, 0.03, 0.018, -0.061, 0.057, 0.0175, 0.0145), 0.018);
-}, [-0.05, -0.14, -0.06, 0.05, 0.05, 0.08], 0.0075));
+}, [-0.05, -0.16, -0.06, 0.05, 0.05, 0.09], 0.0075));

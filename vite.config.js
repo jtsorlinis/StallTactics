@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { defineConfig } from 'vite';
 import { viteSingleFile } from 'vite-plugin-singlefile';
 
@@ -31,10 +31,31 @@ const licences = () => ({
   },
 });
 
+// A separate, optional edition for playing from disk with the recorded songs.
+// Keep them out of the module and the JS parser. An inert tag per song lets
+// the player read just the one it needs, with no file requests or server.
+const portable = () => ({
+  name: 'portable',
+  apply: (_, env) => env.mode === 'portable',
+  config: () => ({ build: { copyPublicDir: false }, define: { 'import.meta.env.VITE_SCORES_URL': '""' } }),
+  transformIndexHtml(html) {
+    const music = new URL('./public/music/', import.meta.url);
+    const tracks = readdirSync(music).filter(f => /^\d\d-[a-z0-9-]+\.m4a$/.test(f)).sort();
+    return {
+      html: html.replace(/<link rel="(?:manifest|apple-touch-icon)"[^>]*>/g, ''),
+      tags: tracks.map(file => ({
+        tag: 'script', attrs: { id: 'song-' + file.slice(0, -4), type: 'text/plain' },
+        children: 'data:audio/mp4;base64,' + readFileSync(new URL(file, music), 'base64'),
+        injectTo: 'body',
+      })),
+    };
+  },
+});
+
 // Everything (three.js, fonts, styles) is inlined so dist/index.html can be
 // opened by double-clicking it, with no server.
 export default defineConfig({
-  plugins: [licences(), viteSingleFile(), loaderFirst()],
+  plugins: [licences(), portable(), viteSingleFile(), loaderFirst()],
   server: { port: 5199 },
   build: { assetsInlineLimit: 1e8, chunkSizeWarningLimit: 4000, target: 'es2022' },
 });

@@ -26,7 +26,12 @@ export function surfaces(parts) {
     const face = K ? (u, v) => { const i = us.indexOf(u), j = vs.indexOf(v); return j < 0 ? [0, 0, 0] : cross(sub(near(j, i + 1), near(j, i - 1)), sub(near(j + 1, i), near(j - 1, i))); } : (u, v) => cross(sub(at(u + e, v), at(u - e, v)), sub(at(u, v + e), at(u, v - e)));
     if (core) { const u = us[us.length >> 1], v = vs[part.row ?? vs.length >> 1], p = at(u, v); flip = dot(face(u, v), sub(p, core(p))) < 0; }
     const S = flip ? -1 : 1; let up = 0; vs.forEach((v, j) => { let l = 0; us.forEach((u, i) => {
-      const p = K ? K[j][i] : at(u, v); let n = face(u, v), k = hypot(...n); if (k < 1e-10) { n = face(u, v + (v > (vs[0] + vs[vs.length - 1]) / 2 ? -0.02 : 0.02)); k = hypot(...n) || 1; } // where it comes to a point, look just beside it
+      const p = K ? K[j][i] : at(u, v); let n = face(u, v), k = hypot(...n);
+      if (k < 1e-10) { // At a pole, borrow the slope just beside it. A sampled surface only knows its actual rows.
+        const step = j < vs.length / 2 ? 1 : -1;
+        n = face(u, K ? vs[j + step] : v + step * 0.02);
+        k = hypot(...n) || 1;
+      }
       if (i) { const o = pos.length - 3; l += hypot(p[0] - pos[o], p[1] - pos[o + 1], p[2] - pos[o + 2]); } else if (j) { const o = (first + (j - 1) * us.length) * 3; up += hypot(p[0] - pos[o], p[1] - pos[o + 1], p[2] - pos[o + 2]); }
       pos.push(...p); nor.push((S * n[0]) / k, (S * n[1]) / k, (S * n[2]) / k); uv.push(...(map ? map(u, v) : [l, up])); fab.push(...(yarn ? yarn(u, v, p) : [l, up]), 1); own.push(swatch); const t = tone(u, v); if (t.length) col.push(...t); else col.push(t, t, t);
     }); });

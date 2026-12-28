@@ -1,6 +1,7 @@
 node_modules
 dist
 dist-offline
+dist-portable
 # Song sources (MP3s, lyric sheets). The music the game plays is in public/music.
 /music
 .wrangler

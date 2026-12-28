@@ -63,6 +63,34 @@ const bow = (Q, v, r, big = 1) => [...[-1, 1].flatMap((s) => [lace([[0, 0], [0.0
 const backstay = (Q, half, v0, v1, lift, o) => cut(Q, upto(10, -1, 1), upto(9), (u, w) => [PI + u * half * mix(1, 0.72, w), mix(v0, v1, w)], lift, o);
 const heeled = (thick, breast) => [(y, z) => { const arch = sm(breast - 0.004, breast + 0.004, z) * sm(0.088, 0.05, z); return max(y, 0) + arch * thick * max(0, 1 - y / 0.0125); }, [[breast + 0.004, breast - 0.004], [0.052, 0.086]]]; // the sole lifts between the heel and the ball of the foot
 
+// The hero runs right past the lens. Join the two edges of his sole with a
+// chevron tread, reversing the cuts between heel and ball. The outer rubber
+// stays on the ground and each row flexes with the same toe joint as the welt.
+function tread(Q, profile) {
+  const half = 56, side = sole(Q, profile, 2 * half);
+  side.vs.shift(); // replace the flat triangle fan
+  const rows = upto(half, 0, half).map((v) => {
+    const left = Q.edge(side.us[half + v], profile[0][0]);
+    const right = Q.edge(side.us[half - v], profile[0][0]);
+    const shape = sm(1, 7, v) * sm(55, 49, v) * (1 - 2 * sm(19, 31, v));
+    return { left, right, sweep: (right[0] - left[0]) * 0.12 * shape };
+  });
+  const cut = (u, v) => {
+    const a = abs(u), channel = sm(0.79, 0.87, a) * sm(0.95, 0.9, a);
+    const groove = v < 21 ? v % 3 === 2 : v > 27 ? v % 3 === 1 : true;
+    return max(channel, groove ? sm(0.91, 0.82, a) : 0) * sm(2, 5, v) * sm(54, 51, v);
+  };
+  const us = [-1, -0.945, -0.89, -0.8, -0.53, -0.22, -0.055, 0, 0.055, 0.22, 0.53, 0.8, 0.89, 0.945, 1];
+  return [side, {
+    us, vs: rows.map((_, i) => i), quick: true,
+    tone: (u, v) => mix(0.62 - 0.11 * abs(u), 0.17, cut(u, v)),
+    at: (u, v) => {
+      const { left, right, sweep } = rows[v], t = 0.5 + 0.5 * u;
+      return [mix(left[0], right[0], t), 0.0035 * cut(u, v), mix(left[1], right[1], t) + sweep * (1 - abs(u))];
+    },
+  }];
+}
+
 const PARTS = {
   sneaker: (Q) => {
     const rows = [0.44, 0.535, 0.63, 0.725, 0.82], bumper = (y, z, a) => (y > 0.021 ? y + 0.0125 * sm(0.78, 1, cos(a)) * ((y - 0.021) / 0.01) : y);
@@ -89,7 +117,7 @@ const PARTS = {
   hero: (Q) => ({ // as few lines as he has himself: a cap, three laces and a thick pale sole
     upper: [upper(Q), cut(Q, upto(18, -1, 1), upto(7), (u, w) => [u * 1.04, w * (0.36 - 0.1 * u * u)], 0.0018, { thick: 0.0034, tone: (u, w) => 1 - 0.3 * bump(w - 0.92, 0.035) }), tongue(Q, 0.018, 0.5, 0.05), facing(Q, 0.0085, 0.042, 0.46, 0.0032, { thick: 0.0036, tone: (u) => 1 - 0.24 * bump(u - 0.9, 0.05) }), collar(Q, 0.0058)],
     trim: [[0.55, 0.67, 0.79].map((v) => across(Q, 0.0165, v, v, 0.0034, 0.0068))],
-    sole: [sole(Q, [[-0.008, 0, 0.5], [-0.001, 0.0014, 0.8], [0.0032, 0.0065, 1], [0.0038, 0.0145, 1], [0.0036, 0.0225, 1], [0.0008, 0.0272, 1], [-0.007, 0.0274, 0.7]], 56)] }),
+    sole: tread(Q, [[-0.008, 0, 0.5], [-0.001, 0.0014, 0.8], [0.0032, 0.0065, 1], [0.0038, 0.0145, 1], [0.0036, 0.0225, 1], [0.0008, 0.0272, 1], [-0.007, 0.0274, 0.7]]) }),
   sandal: (Q) => {
     const strap = (z, half) => { const L = [-1, -0.92, 0, 0.92, 1].map((w) => Q.over(z + w * half)); return sheet(upto(22, -1, 1), [0, 1, 2, 3, 4], (u, w) => { const [a, v] = L[w](u); return Q.on(a, v, 0.0026); }, { lies: true, thick: 0.0048, core: Q.core, tone: (u, w) => (w === 0 || w === 4 ? 0.8 : 1) }); };
     return { upper: [upper(Q, 56, (a, v) => 1 - 0.07 * bump(v - 0.34, 0.02) * sm(0.7, 0.9, cos(a))), collar(Q, 0.003)],

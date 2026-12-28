@@ -2,7 +2,7 @@
 import { HUSH, ICON, RULES, diagram } from './icons.js';
 import { LEVELS } from '../game/levels.js';
 import { VENUES } from '../world/venues.js';
-import { clamp, ease, lerp } from '../core/tween.js';
+import { clamp, ease, lerp, smooth } from '../core/tween.js';
 import { NAME_MAX } from '../core/scores.js';
 import office from '../assets/venues/office.webp';
 import bar from '../assets/venues/bar.webp';
@@ -37,10 +37,11 @@ export class UI {
       <div class="gauge" role="img" aria-label="Bladder"><canvas></canvas></div>
       <div class="col right"><div class="score plate"><b>0</b><em class="off"></em></div>
         <div class="tools"><button class="tool" data-a="book" aria-label="Open the handbook">${ICON.book}</button><button class="tool" data-a="mute" aria-label="Mute sound">${ICON.sound}</button><button class="tool" data-a="pause" aria-label="Pause">${ICON.pause}</button></div></div>
-      <div class="inplay"></div><div class="turn" role="status">Turn your phone sideways for a closer look</div></div>`);
+      <div class="inplay"></div><div class="aim" aria-hidden="true"></div><div class="turn" role="status">Hold and slide to preview. Release to choose.</div></div>`);
     this.labels = el('<div class="labels"></div>');
     root.append(this.hud, this.labels); // the read-out's pins go over the plates: on a short window the two can meet
     this.q = (s) => this.hud.querySelector(s);
+    this.pointer = this.q('.aim');
     this.cv = this.q('canvas'); this.cx = this.cv.getContext('2d');
     this.hud.addEventListener('click', (e) => { const a = e.target.closest('[data-a]')?.dataset.a; if (a) { audio.fx('click'); this.onTool?.(a); } });
     root.addEventListener('pointerover', (e) => { const b = e.target.closest?.('button:not(:disabled)'); if (b && b !== this.over) audio.fx('hover'); this.over = b; });
@@ -48,7 +49,18 @@ export class UI {
 
   theme(name) { const s = VENUES[name].sign, r = document.documentElement.style; r.setProperty('--sign-bg', s.bg); r.setProperty('--sign-fg', s.fg); r.setProperty('--accent', VENUES[name].accent); const [star, edge] = starOn(name); r.setProperty('--star', star); r.setProperty('--star-edge', edge); }
   /** `long` is a row that an upright phone can only show small. */
-  choosing(on, long = false) { this.hud.classList.toggle('choosing', on); this.hud.classList.toggle('long', long); }
+  choosing(on, long = false) { this.hud.classList.toggle('choosing', on); this.hud.classList.toggle('long', long); if (!on) this.aim(null); else this.sizePreview(); }
+  sizePreview() { this.detailHeight = this.q('.inplay').offsetTop - innerHeight * 0.5 - 38; }
+  /** On a small row, confirm the target just above the fingertip. */
+  aim(p, i, close = false, blocked = false) {
+    const b = this.pointer;
+    if (!p) { if (b.textContent) b.textContent = ''; return; }
+    const label = String(i + 1);
+    b.classList.toggle('detail', close);
+    b.classList.toggle('blocked', blocked);
+    if (b.textContent !== label) b.textContent = label;
+    b.style.transform = `translate(${clamp(p.x, 24, innerWidth - 24).toFixed(1)}px,${p.y.toFixed(1)}px) translate(-50%, -100%)`;
+  }
   showHud(on) { this.hud.classList.toggle('on', on); if (!on) this.choosing(false); this.reach(); }
   /** Keeps Tab, and anything reading the page aloud, to what can be used now: the open sign if there is one, and never a HUD that's off screen. */
   reach() { const m = this.modal?.v; for (const n of this.root.children) n.inert = m ? n !== m : n.classList.contains('out') || (n === this.hud && !n.classList.contains('on')); }
@@ -56,11 +68,18 @@ export class UI {
   // ------------------------------------------------------------------- HUD
   place(name, total, idx, results, endless) {
     this.q('.place b').textContent = name;
-    const mark = { perfect: ICON.tick, fine: ICON.dash, bad: ICON.cross }, was = this.pips ?? '';
-    const html = endless ? `<span>Round ${idx + 1}</span>` : Array.from({ length: total }, (_, i) => `<i class="${results[i] ?? (i === idx ? 'now' : '')}">${mark[results[i]] ?? i + 1}</i>`).join('');
-    this.root.style.setProperty('--pip-rows', endless ? 1 : Math.ceil(total / 5)); // five to a row
-    if (html !== was) { this.pips = html; this.q('.pips').innerHTML = html; const just = !endless && results[idx] && this.q(`.pips i:nth-child(${idx + 1})`); if (just) just.classList.add('just'); }
-    this.q('.pips').setAttribute('aria-label', endless ? '' : `Round ${idx + 1} of ${total}`);
+    const chips = this.q('.pips'), number = idx + 1;
+    const caption = endless ? `Round ${number}` : `Round ${number} / ${total}`;
+    // Keep the run's history without a second set of numbers competing
+    // with the ones you can actually press.
+    const track = endless ? '' : Array.from({ length: total }, (_, i) =>
+      `<i class="${results[i] ?? (i === idx ? 'now' : '')}"></i>`).join('');
+    const html = `<span>${caption}</span>${track}`;
+    if (html !== this.pips) {
+      this.pips = html; chips.innerHTML = html;
+      if (!endless && results[idx]) chips.querySelectorAll('i')[idx].classList.add('just');
+    }
+    chips.setAttribute('aria-label', endless ? caption : `Round ${number} of ${total}`);
   }
   /** How much Dignity is left. `mend` makes a show of one coming back. */
   lives(n, mend = false) {
@@ -74,16 +93,17 @@ export class UI {
   muted(m) { const b = this.q('[data-a=mute]'); b.innerHTML = m ? ICON.mute : ICON.sound; b.setAttribute('aria-label', m ? 'Unmute sound' : 'Mute sound'); }
   bladder(k, secs) { this.fill = k; this.secs = secs; this.q('.gauge').classList.toggle('hot', k > 0.78 && k < 1); }
 
-  update(dt, time) {
+  update(dt, elapsed = 0) {
     if (Math.abs(this.shown - this.score) > 0.5) { this.shown += (this.score - this.shown) * (1 - Math.exp(-9 * dt)); this.q('.score b').textContent = fmt(this.shown); } else if (this.shown !== this.score) { this.shown = this.score; this.q('.score b').textContent = fmt(this.score); }
-    this.drawGauge(time);
+    this.drawGauge(still.matches ? 0.5 : elapsed);
   }
 
   /** The bladder: a tank filling behind a drop who feels exactly how you do. */
   drawGauge(time) {
-    const c = this.cx, cv = this.cv, s = cv.clientHeight / 80, d = Math.min(2, devicePixelRatio) * s, w = cv.clientWidth / s, h = 80; if (!w || !this.hud.classList.contains('choosing') && !this.gaugeDirty) return;
+    const c = this.cx, cv = this.cv, s = cv.clientHeight / 80, d = Math.min(3, devicePixelRatio) * s, w = cv.clientWidth / s, h = 80;
+    if (!w || !this.hud.classList.contains('choosing') && !this.gaugeDirty) return;
     this.gaugeDirty = this.hud.classList.contains('choosing');
-    if (cv.width !== Math.round(w * d)) { cv.width = Math.round(w * d); cv.height = Math.round(h * d); }
+    if (cv.width !== Math.round(w * d) || cv.height !== Math.round(h * d)) { cv.width = Math.round(w * d); cv.height = Math.round(h * d); }
     c.setTransform(d, 0, 0, d, 0, 0); c.clearRect(0, 0, w, h);
     const k = this.fill, mix = (a, b, t) => a.map((x, i) => Math.round(lerp(x, b[i], clamp(t)))), Y = [255, 208, 46], O = [255, 150, 28], R = [255, 72, 48], rgb = (k < 0.6 ? mix(Y, O, (k - 0.35) / 0.25) : mix(O, R, (k - 0.6) / 0.22)), hue = `rgb(${rgb})`;
     const rr = (x, y, ww, hh, r) => { c.beginPath(); c.roundRect(x, y, ww, hh, r); }, m = h / 2 + 3;
@@ -91,7 +111,15 @@ export class UI {
     rr(x0 - 6, y0 - 6, gw + 9, gh + 12, 25); c.fillStyle = '#0d1420'; c.fill(); rr(x0 - 2.5, y0 - 2.5, gw + 2, gh + 5, 21); c.strokeStyle = '#fff'; c.lineWidth = 2.5; c.stroke();
     const tx = x0 + 3, tw = gw - 9, ty = y0 + 3, th = gh - 6; rr(tx, ty, tw, th, 16); c.fillStyle = '#26314a'; c.fill(); c.save(); c.clip();
     const start = tx + 22, edge = start + (tw - 22) * k, amp = 1.5 + k * 3.5; c.fillStyle = hue; c.beginPath(); c.moveTo(tx - 4, ty - 2); for (let y = -2; y <= th + 2; y += 2) c.lineTo(edge + Math.sin(y * 0.22 + time * 6) * amp + Math.sin(y * 0.11 - time * 4) * amp * 0.6, ty + y); c.lineTo(tx - 4, ty + th + 2); c.fill();
-    c.fillStyle = 'rgba(255,255,255,.4)'; for (let i = 0; i < 12; i++) { const span = Math.max(1, edge - tx), bx = tx + ((i * 53 + time * (9 + i * 2 + k * 30)) % span), by = ty + th * (0.2 + ((i * 37) % 60) / 100) + Math.sin(time * 3 + i) * 2; if (bx < edge - 6) { c.beginPath(); c.arc(bx, by, 1.4 + (i % 3) * 0.9, 0, 7); c.fill(); } }
+    // Carry the bubbles with the filling tank. Wrapping in pixels as its width changed
+    // made them slide backwards and jump at the start of a new decision.
+    c.fillStyle = 'rgba(255,255,255,.4)';
+    for (let i = 0; i < 12; i++) {
+      const u = (i * 0.618 + time * (0.043 + i * 0.006 + k * 0.032)) % 1;
+      const bx = tx + u * (edge - tx), by = ty + th * (0.2 + ((i * 37) % 60) / 100) + Math.sin(time * 3 + i) * 2;
+      const radius = (1.4 + (i % 3) * 0.9) * clamp(Math.min(bx - tx - 6, edge - bx - 3) / 9);
+      if (radius > 0) { c.beginPath(); c.arc(bx, by, radius, 0, 7); c.fill(); }
+    }
     c.fillStyle = 'rgba(255,255,255,.25)'; rr(tx + 10, ty + 4, Math.max(0, edge - tx - 18), 5, 2.5); c.fill(); c.strokeStyle = 'rgba(255,255,255,.16)'; c.lineWidth = 2; for (let i = 1; i < 10; i++) { const x = start + ((tw - 22) * i) / 10; c.beginPath(); c.moveTo(x, ty + th); c.lineTo(x, ty + th - (i === 5 ? 11 : 7)); c.stroke(); } c.restore();
     // Each figure has a place of its own, so that none of them jumps about as they count down, and the point is big enough to see at a glance.
     if (this.secs != null) {
@@ -99,10 +127,10 @@ export class UI {
       const point = () => { c.beginPath(); c.arc(w - 40.5, m + 7.4, 2.9, 0, 7); }, figures = (how) => [...txt.replace('.', '')].reverse().forEach((n, i) => c[how](n, at(i), m + 2.5)); figures('strokeText'); point(); c.stroke(); figures('fillText'); point(); c.fill();
     }
     // the drop
-    const p = k > 0.5 ? Math.sin(time * (7 + k * 12)) : Math.sin(time * 2.2), sq = p * (0.025 + k * 0.05), jx = k > 0.78 ? Math.sin(time * 47) * 1.6 : 0; c.save(); c.translate(35 + jx, h - 8.5); c.scale(0.93 * (1 + sq), 0.93 * (1 - sq)); c.rotate(Math.sin(time * (2 + k * 8)) * (0.03 + k * 0.07));
+    const p = Math.sin(time * (2.2 + 5.6 * k * k)), sq = p * (0.025 + k * 0.05), jx = Math.sin(time * 33) * 1.4 * clamp((k - 0.78) * 12); c.save(); c.translate(35 + jx, h - 8.5); c.scale(0.93 * (1 + sq), 0.93 * (1 - sq)); c.rotate(Math.sin(time * (2 + k * 4)) * (0.03 + k * 0.07));
     const drop = (g) => { c.beginPath(); c.moveTo(1, -63 - g); c.bezierCurveTo(13, -46, 27 + g, -36, 27 + g, -21); c.bezierCurveTo(27 + g, -5 + g, 14, 2 + g, 0, 2 + g); c.bezierCurveTo(-14, 2 + g, -27 - g, -5 + g, -27 - g, -21); c.bezierCurveTo(-27 - g, -36, -12, -46, 1, -63 - g); c.closePath(); };
     drop(5.5); c.fillStyle = '#0d1420'; c.fill(); drop(2.5); c.fillStyle = '#fff'; c.fill(); drop(0); c.fillStyle = hue; c.fill(); c.save(); c.clip(); c.fillStyle = 'rgba(255,255,255,.4)'; c.beginPath(); c.ellipse(-13, -32, 4, 10, 0.5, 0, 7); c.fill(); c.fillStyle = 'rgba(160,40,0,.16)'; c.beginPath(); c.ellipse(3, 6, 34, 14, 0, 0, 7); c.fill(); c.restore();
-    const worry = clamp((k - 0.3) / 0.5), blink = time % 3.1 < 0.11 ? 0.1 : 1, ink = '#14100a'; c.fillStyle = c.strokeStyle = ink; c.lineCap = 'round'; c.lineWidth = 2.6;
+    const worry = clamp((k - 0.3) / 0.5), blink = (time + 1) % 3.1 < 0.11 ? 0.1 : 1, ink = '#14100a'; c.fillStyle = c.strokeStyle = ink; c.lineCap = 'round'; c.lineWidth = 2.6;
     if (k > 0.86) for (const s of [-1, 1]) { c.beginPath(); c.moveTo(s * 14, -27); c.lineTo(s * 6, -23); c.lineTo(s * 14, -19); c.stroke(); } else for (const s of [-1, 1]) { c.beginPath(); c.ellipse(s * 9, -23, 3.5 + worry * 0.8, (5 + worry * 1.4) * blink, 0, 0, 7); c.fill(); if (blink === 1) { c.fillStyle = '#fff'; c.beginPath(); c.arc(s * 9 - 1.2, -25, 1.5, 0, 7); c.fill(); c.fillStyle = ink; } if (worry > 0.15) { c.beginPath(); c.moveTo(s * 15, -33 + worry * 2); c.lineTo(s * 6, -33 - worry * 3.5); c.stroke(); } }
     c.beginPath(); if (k > 0.7) { c.moveTo(-8, -9); for (let i = 1; i <= 6; i++) c.lineTo(-8 + i * 2.67, -9 + (i % 2 ? -2.6 : 2.2) + Math.sin(time * 30) * 0.5); } else { const b = lerp(6, -4, worry); c.moveTo(-6.5, -10 - b * 0.3); c.quadraticCurveTo(0, -10 + b, 6.5, -10 - b * 0.3); } c.stroke(); c.restore();
   }
@@ -111,37 +139,125 @@ export class UI {
   callout(text) { this.c?.remove(); const n = (this.c = el(`<div class="callout" role="status"><b>${text}</b></div>`)); this.root.append(n); setTimeout(() => n.remove(), 1500); }
 
   // ------------------------------------------------------ result read-out
+  /** While both numbers are still in shot, pin the rule to the pick
+   * and the tick to the spot that would have done better. */
+  compare(you, best, rule, fine) {
+    const pair = [[you, rule, fine ? 'fine' : 'bad'], [best, 'tick', 'best']];
+    const items = pair.map(([i, icon, cls]) => {
+      const node = el(`<div class="compare ${cls}">${ICON[icon]}</div>`);
+      // The tween positions these on the next tick. Keep them out of the corner until then.
+      node.style.opacity = 0;
+      this.labels.append(node);
+      return { i, node };
+    });
+    return (k, project, slotPx) => {
+      const size = Math.max(18, Math.min(56, slotPx * 0.68, innerHeight * 0.078));
+      for (const { i, node } of items) {
+        if (k === 1) { node.remove(); continue; }
+        const p = project(i), up = clamp(k / 0.21);
+        node.style.width = size.toFixed(1) + 'px';
+        node.style.opacity = Math.min(1, up * 2, (1 - k) * 4.5);
+        node.style.transform = `translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px) translate(-50%, -100%) scale(${still.matches ? 1 : ease.outBack(up)})`;
+      }
+    };
+  }
+  recommendation(best) {
+    const p = this.v?.querySelector('.say p');
+    if (!p) return;
+    if (this.v.classList.contains('fine')) p.textContent = `Close. Number ${best + 1} was slightly better.`;
+    else p.textContent += ` Number ${best + 1} was the one.`;
+  }
   showAwkwardness(slots, best, you, project, slotPx) {
-    this.clearLabels(); this.hud.classList.add('pins'); const w = Math.min(68, Math.floor(slotPx - 3)), tight = w < 56; this.labels.style.cssText = `--w:${w}px;--f:${Math.max(11, w * 0.31).toFixed(1)}px`;
+    this.clearLabels(); this.hud.classList.add('pins'); this.pinsAt = performance.now();
     this.marks = slots.filter((s) => s.available).map((s) => {
       const pct = s.pct, c = heatColor(pct, s.i === best), i = Math.abs(s.i - (you < 0 ? best : you));
-      const n = el(`<div class="awk ${s.i === best ? 'best' : ''} ${s.i === you ? 'you' : ''} ${tight ? 'tight' : ''}" style="--c:${c};--t:${s.i !== best && pct < 55 ? '#14171c' : '#fff'};--i:${i}"><div>${s.i === best ? ICON.tick : ''}<b aria-label="${pct}%">0%</b></div></div>`);
-      this.labels.append(n); const b = n.querySelector('b'), t0 = performance.now() + i * 45; let shown = -1;
+      const n = el(`<div class="awk ${s.i === best ? 'best' : ''} ${s.i === you ? 'you' : ''}" style="--c:${c};--t:${s.i !== best && pct < 55 ? '#14171c' : '#fff'};--i:${i}"><div>${s.i === best ? ICON.tick : ''}<b aria-label="${pct}%">0%</b></div></div>`);
+      this.labels.append(n); const b = n.querySelector('b'), t0 = this.pinsAt + 150 + i * 45; let shown = -1;
       return { n, at: () => project(s.i), count: (now) => { const v = Math.round(pct * (still.matches ? 1 : ease.out(clamp((now - t0) / 520)))); if (v !== shown) { shown = v; b.textContent = `${v}%`; } } };
     });
     this.labels.prepend(el('<div class="legend">Awkwardness<i></i></div>')); // first, so a pin is never hidden behind it
-    const l = this.labels.firstElementChild; this.above = [{ x: innerWidth / 2, w: l.offsetWidth / 2 + 6, y: l.offsetTop + l.offsetHeight + 6 }, ...[...this.hud.querySelectorAll('.place, .lives, .score, .tools')].filter((n) => getComputedStyle(n).opacity > 0.1).map((n) => { const r = n.getBoundingClientRect(); return { x: r.x + r.width / 2, w: r.width / 2 + 4, y: r.bottom + 6 }; })].filter((k) => k.y < innerHeight / 2); // whatever is along the top
+    this.sizePins(slotPx);
     this.track();
   }
-  track() { const now = performance.now(); this.marks?.forEach((m) => { const p = m.at(), w = m.n.offsetWidth / 2, h = m.n.offsetHeight; for (const k of this.above) if (Math.abs(p.x - k.x) < k.w + w) p.y = Math.max(p.y, k.y + h); // clear of the key, the score and the buttons
-      m.n.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) translateY(-100%)`; m.count(now); }); }
+  /** Remeasure on rotation. The slot spacing and the space above the row can both change. */
+  sizePins(slotPx) {
+    const w = Math.floor(Math.min(68, clamp(innerHeight * 0.13 - 34, 36, 68), slotPx - 5));
+    this.labels.style.cssText = `--w:${w}px;--f:${Math.max(10.5, w * 0.31).toFixed(1)}px`;
+    for (const m of this.marks) m.n.classList.toggle('tight', w < 56);
+    const top = this.hud.querySelectorAll('.place, .lives, .score, .score em:not(.off), .tools');
+    const l = this.labels.firstElementChild;
+    this.above = [{ x: innerWidth / 2, w: l.offsetWidth / 2 + 6, y: l.offsetTop + l.offsetHeight + 6 }];
+    for (const n of top) {
+      const r = n.getBoundingClientRect();
+      if (r.bottom > innerHeight / 2 || getComputedStyle(n).getPropertyValue('--clear-pins')) continue;
+      this.above.push({ x: r.x + r.width / 2, w: r.width / 2 + 4, y: r.bottom + 6 });
+    }
+    for (const m of this.marks) { m.w = m.n.offsetWidth / 2; m.h = m.n.offsetHeight; }
+  }
+  track() {
+    if (!this.marks) return;
+    const now = performance.now();
+    // During the pullback a plate can pass both the legend and the
+    // score. Leave a slope at each edge so a pin can slide past a corner
+    // without jumping its full height in a single frame.
+    const settled = smooth(420, 640, now - this.pinsAt);
+    for (const m of this.marks) {
+      const p = m.at();
+      let y = Math.max(p.y, m.h + 7);
+      for (const k of this.above) {
+        const past = Math.max(0, Math.abs(p.x - k.x) - k.w - m.w);
+        y = Math.max(y, k.y + m.h - past);
+      }
+      // Bring each in with its plate. Even a cramped final layout must
+      // show the complete read-out once the camera has settled.
+      const side = Math.min(p.x, innerWidth - p.x) - m.w;
+      const clear = smooth(19, 4, y - p.y);
+      m.n.style.opacity = smooth(-2, 4, side) * Math.max(settled, clear);
+      m.n.style.transform = `translate(${p.x.toFixed(1)}px, ${y.toFixed(1)}px) translateY(-100%)`;
+      m.count(now);
+    }
+  }
   clearLabels(fade = false) { this.marks = null; this.hud.classList.remove('pins'); if (!fade) { this.labels.textContent = ''; return; } const old = this.labels; this.labels = el('<div class="labels"></div>'); old.after(this.labels); this.drop(old, 160); }
 
   /** What came of it: a stamp, and beside it what was wrong or how it scored. `broke` lists the rules he broke. */
-  verdict({ kind, head, text, gain, parts, broke = [], button }, onNext) {
+  verdict({ kind, head, text, gain, parts, broke = [], button, late }, onNext) {
     this.hideVerdict(); this.hud.classList.add('reading');
     const c = { perfect: ['#18a957', '#fff'], fine: ['#ffc400', '#14171c'], bad: ['#e5352b', '#fff'] }[kind];
     const sum = gain ? `<div class="tally">${(parts ?? []).map(([k, v], i) => `<span style="--i:${i}">${k}<b>${v}</b></span>`).join('')}<strong style="--i:${parts?.length ?? 0}">+${fmt(gain)}</strong></div>` : '';
-    this.v = el(`<div class="verdict ${kind}" role="status" style="--c:${c[0]};--t:${c[1]}"><div class="head"><h2>${head}</h2></div><div class="say">${broke.length ? `<div class="why">${broke.map((k, i) => `<i style="--i:${i}" role="img" aria-label="${RULES[k].title}">${ICON[k]}</i>`).join('')}</div>` : ''}<div><p>${text}</p>${sum}</div></div>${button ? `<button class="btn alt">${button}<kbd>Space</kbd></button>` : ''}</div>`);
+    this.v = el(`<div class="verdict ${kind}${late ? ' late' : ''}" role="status" style="--c:${c[0]};--t:${c[1]}"><div class="head"><h2>${head}</h2></div><div class="say">${broke.length ? `<div class="why">${broke.map((k, i) => `<i style="--i:${i}" role="img" aria-label="${RULES[k].title}">${ICON[k]}</i>`).join('')}</div>` : ''}<div><p>${text}</p>${sum}</div></div>${button ? `<button class="btn alt">${button}<kbd>Space</kbd></button>` : ''}</div>`);
     this.v.querySelector('button')?.addEventListener('click', onNext); this.root.append(this.v);
     if (gain) this.fly(gain);
   }
   /** Sends the points from the verdict up into the score plate. */
   fly(gain) {
-    const from = this.v.querySelector('.tally strong'), to = this.q('.score b'); if (still.matches || !from?.animate) { this.bump(); return; }
-    const n = el(`<div class="flyer">+${fmt(gain)}</div>`), v = this.v; setTimeout(() => {
-      if (this.v !== v) return; const a = from.getBoundingClientRect(), b = to.getBoundingClientRect(), x0 = a.left + a.width / 2, y0 = a.top + a.height / 2, x1 = b.left + b.width / 2, y1 = b.top + b.height / 2; this.root.append(n);
-      n.animate([{ transform: `translate(${x0}px, ${y0}px) scale(1)`, opacity: 0 }, { transform: `translate(${lerp(x0, x1, 0.2)}px, ${y0 - 50}px) scale(1.35)`, opacity: 1, offset: 0.25 }, { transform: `translate(${x1}px, ${y1}px) scale(.7)`, opacity: 1 }], { duration: 620, easing: 'cubic-bezier(.5, 0, .6, 1)' }).onfinish = () => { n.remove(); this.bump(); this.audio.fx('coin'); };
+    const v = this.v, from = v.querySelector('.tally strong'), to = this.q('.score b');
+    if (still.matches || !from?.animate) { this.bump(); return; }
+    setTimeout(() => {
+      if (this.v !== v) return;
+      // Lift off just above the verdict. On a narrow screen the words
+      // wrap above the tally and the player is framed in the middle.
+      const a = from.getBoundingClientRect(), b = to.getBoundingClientRect();
+      const top = v.getBoundingClientRect().top, tools = this.q('.tools').getBoundingClientRect();
+      const x0 = clamp(Math.max(a.left + a.width / 2, innerWidth * 0.67), 58, innerWidth - 58);
+      const x1 = b.left + b.width / 2, y1 = b.top + b.height / 2;
+      // On desktop, approach the score from the left of the buttons below it.
+      const end = tools.top < innerHeight / 2 && innerHeight > 520 ? tools.left - 42 : x1;
+      const n = el(`<div class="flyer" aria-hidden="true">+${fmt(gain)}</div>`);
+      this.root.append(n);
+      const frame = (offset, x, y, size, opacity) => ({
+        offset, opacity,
+        transform: `translate(${lerp(x0, end, x)}px, ${lerp(top - 19, y1, y)}px) scale(${size})`,
+      });
+      n.animate([
+        frame(0, 0, 0, 0.58, 0),
+        frame(0.15, 0.085, 0.044, 1.14, 1),
+        frame(0.32, 0.2, 0.16, 1.18, 1),
+        frame(0.69, 0.62, 0.69, 0.96, 1),
+        frame(0.9, 1, 0.96, 0.52, 0.09),
+        { offset: 1, transform: `translate(${x1}px, ${y1}px) scale(0.18)`, opacity: 0 },
+      ], { duration: 620, easing: 'cubic-bezier(.45, 0, .58, 1)', fill: 'both' }).onfinish = () => {
+        n.remove(); this.bump(); this.audio.fx('coin');
+      };
     }, 620);
   }
   hideVerdict() { const v = this.v; this.v = null; this.hud.classList.remove('reading'); if (v) this.drop(v, 180); }
@@ -184,7 +300,7 @@ export class UI {
 
   /** Level select: a photo of every washroom. */
   venues(save, pick, onClose) {
-    const n = this.sign('Pick a washroom', `<div class="cards">${LEVELS.map((l, i) => { const open = i <= save.unlocked; return `<button class="venue" data-v="${i}" ${open ? '' : 'disabled'} style="${vars(l.venue)};--i:${i}"><img src="${PHOTO[l.venue]}" alt="" draggable="false"><span class="plate"><b>${l.name}</b>${open ? stars(save.stars[i] ?? 0) : `<small>${ICON.lock}Clear ${LEVELS[i - 1].name} first</small>`}</span></button>`; }).join('')}</div>`, 'select', '<button class="btn alt small">Back</button>');
+    const n = this.sign('Pick a washroom', `<div class="cards">${LEVELS.map((l, i) => { const open = i <= save.unlocked; return `<button class="venue" data-v="${i}" ${open ? '' : 'disabled'} style="${vars(l.venue)};--i:${i}"><img src="${PHOTO[l.venue]}" alt="" draggable="false"><span class="plate"><b>${l.name}</b>${open ? stars(save.stars[i] ?? 0) : `<small>${ICON.lock}Beat ${LEVELS[i - 1].name}</small>`}</span></button>`; }).join('')}</div>`, 'select', '<button class="btn alt small">Back</button>');
     const c = () => { this.audio.fx('click'); this.close(); onClose?.(); }; this.open(n, { onKey: c }); n.querySelector('header button').onclick = c;
     n.querySelectorAll('[data-v]').forEach((b) => { b.onclick = () => { this.audio.fx('click'); this.close(); pick(+b.dataset.v); }; });
   }
@@ -261,6 +377,11 @@ export class UI {
       <div class="corner"><button class="tool" data-a="mute" aria-label="Mute or unmute sound">${save.muted ? ICON.mute : ICON.sound}</button></div></div>`);
     this.t.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; this.audio.unlock(); this.audio.fx('click'); on[b.dataset.a]?.(b); });
     this.root.append(this.t);
+  }
+  /** The vertical space left for him, before any slide-in transforms. */
+  titleGap() {
+    const lede = this.t?.querySelector('.lede'), go = this.t?.querySelector('.go');
+    return lede && go ? [(lede.offsetTop + lede.offsetHeight) / innerHeight, go.offsetTop / innerHeight] : [0.32, 0.71];
   }
   /** Where his head is on the title, and how big. Only written when it has moved enough to matter, since the whole shade is painted again. */
   halo(x, y, r) { const t = this.t, h = this.haloAt; if (!t || (h?.t === t && Math.max(Math.abs(h.x - x), Math.abs(h.y - y), Math.abs(h.r - r)) < r * 0.12)) return; this.haloAt = { t, x, y, r }; for (const [k, v] of [['--hx', x], ['--hy', y], ['--hr', r]]) t.style.setProperty(k, `${v.toFixed(1)}px`); }

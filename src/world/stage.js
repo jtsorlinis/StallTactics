@@ -2,8 +2,10 @@
 import * as THREE from 'three';
 import { VENUES, spread } from './venues.js';
 import { makeEnvironment } from './lights.js';
+import { ContactMap, roomMaterials } from './architecture.js';
 import { buildUrinal } from './urinal.js';
-import { buildPuddle, puddleMaterials } from './puddle.js';
+import { corridor } from './corridor.js';
+import { buildPuddle, puddleMaterials, caution } from './puddle.js';
 import { buildDoor, buildDivider, brushed, dado, drain, fit, skirting } from './fittings.js';
 import { box, plane, plateMaterial, numberPlate, std, glow, drawMan, footprints, ringTexture, glowTexture, poolTexture, spillTexture, disposeTree, drop, signTexture, slabs, FONT, ADD } from './kit.js';
 import { leak } from './neon.js';
@@ -11,12 +13,10 @@ import { bakeSome, bakeNone } from '../core/textures.js';
 import { damp } from '../core/tween.js';
 
 export const SLOT = 0.96;
-// Number plates: size, growth on hover, and the gap they need from the wall rail (0.045 tall) at full size.
-const PLATE = 0.19, PLATE_GROW = 1.35, PLATE_BIG = 1.5, PLATE_NUDGE = 1.12;
-/** How far a number plate reaches from its middle at its biggest. On an upright phone, which shows the row small, they're half as big again, and grow less when they're picked. */
-const plateReach = (big) => (PLATE * Math.max(PLATE_GROW, big * PLATE_NUDGE)) / 2;
-/** How high one hangs. It is never behind the wall rail. */
-const plateHeight = (junior, split, big) => { const y = junior ? 1.66 : 1.82, clear = plateReach(big) + 0.0225 + 0.012; return y < split - 0.1 ? Math.min(y, split - clear) : Math.max(y, split + clear); };
+// A row of enamel signs just clear of the hats. They stand proud of the
+// wall rail and enlarge a little more on a phone.
+const PLATE = 0.27;
+const plateReach = (big) => PLATE * (big + 0.48) / 2;
 const H = 3.25, DEPTH = 46, DOOR_W = 1.0, DOOR_H = 2.12;
 
 /** A venue's surfaces are baked once and kept until another venue replaces them. */
@@ -42,26 +42,20 @@ export class VenueCache {
     const shine = name === 'casino' || name === 'airport' || name === 'express' ? { strength: 0.85, base: 0.12 } : name === 'stadium' ? { strength: 0.85, base: 0.06, haze: 0.3 } : name === 'orbital' ? { strength: 0.9, base: 0.08, haze: 0.22 } : { strength: 0.8, base: 0.08, haze: 0.45 };
     this.engine.reflective(s.floor, { ...shine, walk: { office: [2, 0.4, 0.16, 0.5], bar: [1.5, 0.45, 0.5, 0.9], airport: [2, 0.4, 0.14, 0.35], stadium: [2, 0.2, 0.3, 0.5], casino: [1.7, 0.3, 0.42, 0.3], orbital: [2, 0.2, 0.3, 0.2] }[name] ?? [2, 0.3, 0.25, 0.5] });
     s.floor.envMapIntensity = 0.35;
+    s.porcelain.vertexColors = true;
     Object.assign(s, { model: v.model, flush: v.flush, black: std(0x0d0f12, 0.25), led: glow(0xff3020, 3), doorMetal: brushed(v.metal) });
     Object.assign(s, puddleMaterials(this.engine));
     for (const m of Object.values(s)) if (m?.isMaterial) m.userData.shared = true;
     this.name = name;
-    this.current = { v, s, envRT: makeEnvironment(this.engine.pmrem, v.env) };
+    this.current = { v, s, envRT: makeEnvironment(this.engine.pmrem, v.env), room: roomMaterials(s) };
     return this.current;
   }
   /** What shiny things reflect is drawn on the graphics card and kept only there, so it has to be drawn again if the card has been taken away. */
   relight() { const c = this.current; if (c) { c.envRT = makeEnvironment(this.engine.pmrem, c.v.env); this.engine.scene.environment = c.envRT.texture; } }
 }
 
-const wetFloorTexture = () => signTexture('wet', 256, 384, (c, w, h) => {
-  c.fillStyle = '#ffc400'; c.fillRect(0, 0, w, h);
-  c.fillStyle = '#15181d'; c.textAlign = 'center'; c.font = `900 50px ${FONT}`; c.fillText('CAUTION', w / 2, 66); c.fillText('WET', w / 2, h - 34);
-  c.save(); c.translate(w / 2 + 8, h / 2 + 14); c.rotate(0.62); drawMan(c, 0, 0, 178, '#15181d'); c.restore();
-  c.fillRect(44, h - 96, w - 88, 8);
-});
-
 export function buildStage(engine, rig, venues, venueName, puzzle) {
-  const { v, s, envRT } = venues.load(venueName), mood = v.mood?.(puzzle.carriage ?? 0) ?? null;
+  const { v, s, envRT, room } = venues.load(venueName), mood = v.mood?.(puzzle.carriage ?? 0) ?? null;
   const g = new THREE.Group();
   const n = puzzle.n, row = n * SLOT, dir = puzzle.doorSide === 'left' ? -1 : 1;
   const doorX = dir * (row / 2 + 1.0);
@@ -94,6 +88,9 @@ export function buildStage(engine, rig, venues, venueName, puzzle) {
   };
 
   // ---- shell
+  const shade = g.shade = new ContactMap(ctx, room);
+  const [glaze, strength] = v.glaze ?? [v.env.panels[0][0], 0.061];
+  ctx.onPower((p) => room.uGlaze.value.set(glaze).multiplyScalar(strength * p));
   const wall = (mat, y0, y1) => {
     const sh = new THREE.Shape(); const hole = y0 < DOOR_H;
     const a = doorX - DOOR_W / 2, b = doorX + DOOR_W / 2, top = Math.min(y1, DOOR_H), { slab } = mat.userData;
@@ -127,14 +124,11 @@ export function buildStage(engine, rig, venues, venueName, puzzle) {
   for (const [x, o] of [[left, 1], [right, -1]]) for (const [make, y] of [[skirting, 0], [dado, v.split]]) fit(g, make(DEPTH), y ? s.trim : s.skirt ?? s.trim, x, y, DEPTH / 2, { cast: false }).rotation.y = o * Math.PI / 2;
 
   // ---- door
+  shade.wall(doorX, DOOR_H / 2, DOOR_W + 0.17, DOOR_H + 0.17, 0.008, 0.064);
+  shade.wall(doorX, 2.44, 0.56, 0.25, 0.01, 0.066);
   const manTex = signTexture(`door${venueName}`, 256, 256, (c, w) => { c.fillStyle = v.sign.bg; c.beginPath(); c.roundRect(6, 6, w - 12, w - 12, 34); c.fill(); c.strokeStyle = v.sign.fg; c.lineWidth = 7; c.beginPath(); c.roundRect(20, 20, w - 40, w - 40, 24); c.stroke(); drawMan(c, w / 2, w / 2, 176, v.sign.fg); });
   const door = buildDoor(g, doorX, dir, s, { style: v.doorStyle, sign: plateMaterial(manTex), beyond: v.hall });
-  const hall = new THREE.Mesh(new THREE.BoxGeometry(DOOR_W + 0.6, DOOR_H + 0.1, 2.4), new THREE.ShaderMaterial({
-    side: THREE.BackSide, uniforms: { c: { value: new THREE.Color(v.hall) } },
-    vertexShader: 'varying vec3 p; void main(){ p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: 'varying vec3 p; uniform vec3 c; void main(){ float k = 0.55 + 0.7 * smoothstep(-1.2, 1.2, p.y) - 0.25 * smoothstep(0.2, -1.2, p.z); gl_FragColor = vec4(c * k, 1.0); }',
-  }));
-  hall.position.set(doorX, DOOR_H / 2 + 0.03, -1.24); g.add(hall);
+  const hall = corridor(g, venueName, doorX, dir, s.doorMetal);
   // The way out: a box of light with a printed face. It is brightest across the middle, where its tube is.
   const exitTex = signTexture('exit', 384, 160, (c, w, h) => {
     c.fillStyle = '#0a9a52'; c.fillRect(0, 0, w, h); const tube = c.createLinearGradient(0, 0, 0, h); tube.addColorStop(0, 'rgba(0,30,14,.5)'); tube.addColorStop(0.5, 'rgba(120,255,176,.24)'); tube.addColorStop(1, 'rgba(0,30,14,.55)'); c.fillStyle = tube; c.fillRect(0, 0, w, h);
@@ -147,11 +141,20 @@ export function buildStage(engine, rig, venues, venueName, puzzle) {
   spill.rotation.x = -Math.PI / 2; spill.receiveShadow = false; ctx.noReflect(spill);
 
   // ---- the row
-  const bigPlates = () => (engine.camera.aspect < 0.85 ? PLATE_BIG : 1);
+  const plateY = puzzle.quiet ? 1.805 : venueName === 'express' ? 2.09 : 2.1;
+  const back = puzzle.quiet ? 0 : ({ airport: 0.123, orbital: 0.115, express: 0.075 })[venueName] ?? 0.041;
+  const bigPlates = () => puzzle.quiet ? 0.77 : engine.camera.aspect <= 0.85 ? Math.min(1.83, Math.max(1.12, (n + 1.75) * 68 / innerWidth)) : 1;
+  const hangAt = (big) => plateY + Math.max(0, big - 1) * PLATE / 2;
+  const darkFeet = venueName === 'office' || venueName === 'airport';
+  const print = new THREE.Color(darkFeet ? 0x123465 : v.accent);
   const lit = new THREE.Color(v.accent).multiplyScalar(1.45), slots = puzzle.slots.map((slot, i) => {
     const x = (i - (n - 1) / 2) * SLOT;
     const u = buildUrinal(s, slot); u.position.x = x; g.add(u);
-    const plate = plane(g, plateMaterial(numberPlate(i + 1, v.sign)), PLATE, PLATE, x, plateHeight(slot.junior, v.split, bigPlates()), 0.012);
+    if (u.userData.hiddenWaste) ctx.noReflect(u.userData.hiddenWaste);
+    shade.fixture(x, slot.junior, s.model, s.flush === 'valve', slot.broken);
+    shade.wall(x, plateY, PLATE * 0.98, PLATE * 0.98, 0.033, 0.032);
+    const plate = numberPlate(i + 1, v.sign, PLATE, back);
+    plate.position.set(x, hangAt(bigPlates()), back + 0.001); g.add(plate); ctx.emit(plate.material);
     const feet = plane(g, new THREE.MeshBasicMaterial({ map: footprints(), transparent: true, opacity: 0, depthWrite: false, color: lit, polygonOffset: true, polygonOffsetFactor: -4 }), 0.44, 0.66, x, 0.008, 0.84);
     const ring = plane(g, new THREE.MeshBasicMaterial({ map: ringTexture(), transparent: true, opacity: 0, depthWrite: false, color: lit, polygonOffset: true, polygonOffsetFactor: -3 }), 0.84, 1.05, x, 0.007, 0.84); // drawn long, as markings on a road are, to look right from low down
     const halo = plane(g, new THREE.MeshBasicMaterial({ map: glowTexture(), color: v.accent, opacity: 0, ...ADD }), 1.5, 2.3, x, slot.junior ? 0.85 : 1.02, 0.014); // the light that comes up behind it
@@ -159,15 +162,18 @@ export function buildStage(engine, rig, venues, venueName, puzzle) {
     halo.visible = false; ctx.noReflect(halo); for (const f of [feet, ring, heat]) { f.rotation.x = -Math.PI / 2; f.receiveShadow = false; ctx.noReflect(f); }
     if (slot.puddle) {
       const p = buildPuddle(s, i); p.position.set(x, 0.005, 0.7); g.add(p); ctx.noReflect(p);
-      const a = new THREE.Group(); const wm = std(0xffffff, 0.45, 0, { map: wetFloorTexture() }), ym = std(0xffc400, 0.45);
-      for (const k of [-1, 1]) { const b = new THREE.Group(); box(b, ym, 0.25, 0.42, 0.014, 0, -0.21, 0, { r: 0.006 }); if (k > 0) plane(b, wm, 0.22, 0.34, 0, -0.2, 0.0085); b.position.y = 0.41; b.rotation.x = -k * 0.24; a.add(b); }
-      a.position.set(x + SLOT * 0.3, 0, 1.16); a.rotation.y = -0.25; g.add(a);
+      // Past the puddle as seen from the door. Leave room to turn in on
+      // the near side, and keep the other aisle clear for the next man.
+      caution(g, x - dir * 0.38, 1, dir);
     }
     return { i, x, group: u, plate, feet, ring, halo, wet: !!slot.puddle, junior: slot.junior, heat, heatK: 0, heatT: 0, heatWait: 0, wash: u.userData.wash, lever: u.userData.lever, washT: 9, hover: 0, targetHover: 0, available: true };
   });
   puzzle.dividers.forEach((on, i) => {
     if (!on) return;
     const x = (i + 1 - n / 2) * SLOT;
+    shade.wall(x, 0.95, 0.067, 1.27, 0.02, 0.1);
+    shade.base(x, 0.575, 0.105);
+    shade.stamp(x, -0.28, 0.17, 0.64, 0.08, 0.24, 0.28);
     const d = buildDivider(s.divider, s.dividerRail, { solid: v.divider !== 'holo', metal: s.chrome, glowing: s.dividerRail.isMeshBasicMaterial, channel: s.dividerChannel }); d.position.x = x; g.add(d);
   });
 
@@ -182,7 +188,8 @@ export function buildStage(engine, rig, venues, venueName, puzzle) {
   const f = engine.fx, gr = v.grade;
   f.uSat.value = gr.sat; f.uContrast.value = gr.contrast; f.uVignette.value = gr.vignette; engine.renderer.toneMappingExposure = gr.expose; engine.bloom.strength = gr.bloom ?? 0.24; f.uShadow.value.setHex(gr.shadow, THREE.LinearSRGBColorSpace); f.uHigh.value.setHex(gr.high, THREE.LinearSRGBColorSpace);
 
-  let doorOpen = 0, doorV = 0, doorTarget = 0, time = 0, hung = bigPlates();
+  let doorOpen = 0, doorV = 0, doorTarget = 0, time = 0;
+  for (const ripple of s.steps) ripple.z = -2;
   const ray = new THREE.Raycaster(), hit = new THREE.Vector3();
   const wallPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -0.42), floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 
@@ -191,37 +198,45 @@ export function buildStage(engine, rig, venues, venueName, puzzle) {
     frameLeft: Math.min(doorX + dir * 0.75, farWall + dir * 0.55), frameRight: Math.max(doorX + dir * 0.75, farWall + dir * 0.55),
     rowLeft: Math.min(doorX + dir * 0.54, -dir * (row / 2 + 0.24)), rowRight: Math.max(doorX + dir * 0.54, -dir * (row / 2 + 0.24)), // no more than an upright screen needs
     doorIn: new THREE.Vector3(doorX, 0, -1.5), doorOut: new THREE.Vector3(doorX, 0, 0.9),
-    standAt: (i) => new THREE.Vector3(slots[i].x, 0, puzzle.slots[i].junior ? 0.72 : 0.79),
+    standAt: (i) => new THREE.Vector3(slots[i].x + (slots[i].wet ? dir * 0.1 : 0), 0, slots[i].junior ? 0.72 : 0.79),
     openDoor(open) { doorTarget = open ? 1 : 0; },
+    ajar: 0,
+    ripple(foot, at) { s.steps[foot].set(at.x, at.z, time); },
     /** Just over the number plates. */
-    get overPlates() { return Math.max(...slots.map((q) => q.plate.position.y)) + plateReach(bigPlates()) + 0.007; },
+    get overPlates() { return hangAt(bigPlates()) + plateReach(bigPlates()) + 0.007; },
     setPower(p) { rig.setPower(p); powered.forEach((fn) => fn(p)); },
     setHover(i, strength = 1) { slots.forEach((q) => { q.targetHover = q.i === i ? strength : 0; }); },
     /** Colours the floor by awkwardness; `null` clears it. */
-    setHeat(list, from = 0) { slots.forEach((q) => { const c = list?.[q.i]; q.heatT = c ? 1 : 0; q.heatWait = c ? Math.abs(q.i - from) * 0.06 : 0; if (c) q.heat.material.color.set(c); }); },
+    setHeat(list, from = 0) { slots.forEach((q) => { const c = list?.[q.i]; q.heatT = c ? 1 : 0; q.heatWait = c && from !== null ? Math.abs(q.i - from) * 0.06 : 0; if (c) q.heat.material.color.set(c); }); },
     flush(i) { const q = slots[i]; if (q?.wash) q.washT = 0; },
     /** Which slot is under a pointer given in normalised device coordinates? */
     pick(ndc, camera) {
       ray.setFromCamera(ndc, camera);
       let p = ray.ray.intersectPlane(wallPlane, hit);
       if (p && p.y < 0) { p = ray.ray.intersectPlane(floorPlane, hit); if (p && p.z > 2.3) p = null; }
-      if (!p || p.y > 2.35) return -1;
+      if (!p || p.y > 2.57) return -1;
       const i = Math.floor(p.x / SLOT + n / 2);
       return i >= 0 && i < n ? i : -1;
     },
     update(dt) {
       time += dt;
       // hung on a spring: it swings a touch past open, and knocks against its frame on the way back
-      for (let left = Math.min(dt, 0.1); left > 1e-5; left -= 0.016) { const h = Math.min(left, 0.016); doorV += ((doorTarget - doorOpen) * 62 - doorV * 8.6) * h; doorOpen += doorV * h; if (doorOpen < 0) { doorOpen = 0; doorV *= -0.35; } }
-      s.puddleDrip.value = time; door.swing(doorOpen * 1.6); spill.material.opacity = Math.min(1, doorOpen) * 0.8;
-      const big = bigPlates(), was = hung; hung = big; // the phone may have been turned
+      const opening = Math.max(doorTarget, this.ajar);
+      for (let left = Math.min(dt, 0.1); left > 1e-5; left -= 0.016) { const h = Math.min(left, 0.016); doorV += ((opening - doorOpen) * 62 - doorV * 8.6) * h; doorOpen += doorV * h; if (doorOpen < 0) { doorOpen = 0; doorV *= -0.35; } }
+      s.puddleDrip.value = time; door.swing(doorOpen * 1.6); hall.visible = doorOpen > 0.001; spill.material.opacity = Math.min(1, doorOpen) * 0.8;
+      const big = bigPlates(), small = Math.max(0, big - 1); // the phone may have been turned
       for (const q of slots) {
         q.hover = damp(q.hover, q.targetHover, 16, dt);
         const pulse = 0.85 + 0.15 * Math.sin(time * 7);
-        q.feet.material.opacity = Math.max(q.available && !q.wet && this.showFeet ? 0.42 * Math.max(0, rig.power * 1.4 - 0.4) : 0, q.hover * 0.97); q.halo.visible = q.hover > 0.01; q.halo.material.opacity = q.hover * 0.85 * pulse;
+        q.feet.scale.set(1 + small * 0.22, 1 + small * 0.26, 1);
+        q.feet.material.color.copy(print).lerp(lit, q.hover);
+        q.feet.material.opacity = Math.max(q.available && !q.wet && this.showFeet ? (darkFeet ? 0.85 : 0.82) * Math.max(0, rig.power * 1.4 - 0.4) : 0, q.hover * 0.97);
+        q.halo.visible = q.hover > 0.01; q.halo.material.opacity = q.hover * 0.85 * pulse;
         q.ring.material.opacity = q.hover * pulse;
         q.ring.scale.setScalar(1.12 - q.hover * 0.12);
-        q.plate.scale.setScalar(big + q.hover * ((2 * plateReach(big)) / PLATE - big)); if (big !== was) q.plate.position.y = plateHeight(q.junior, v.split, big);
+        const scale = big + q.hover * 0.24;
+        q.plate.position.y = hangAt(scale);
+        q.plate.scale.set(scale, scale, 1);
         if ((q.heatWait -= dt) <= 0) q.heatK = damp(q.heatK, q.heatT, 8, dt); q.heat.material.opacity = q.heatK * 0.9;
         if (q.washT < 3) {
           q.washT += dt; const w = q.washT; q.wash.visible = w > 0.18 && w < 2.5; q.wash.material.uniforms.k.value = Math.max(0, w - 0.18) / 2.3; q.wash.material.uniforms.t.value = w; q.wash.material.uniforms.lit.value = 0.15 + 0.85 * rig.power;
@@ -232,6 +247,7 @@ export function buildStage(engine, rig, venues, venueName, puzzle) {
     },
     showFeet: false,
     dispose() {
+      shade.texture.dispose();
       engine.scene.remove(g);
       hiddenFromMirror.forEach((o) => engine.noReflect.delete(o));
       disposeTree(g);

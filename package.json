@@ -7,8 +7,9 @@
     "dev": "vite",
     "build": "vite build",
     "build:offline": "vite build --mode offline --outDir dist-offline",
+    "build:portable": "vite build --mode portable --outDir dist-portable",
     "preview": "vite preview",
-    "test": "node scripts/test-puzzles.mjs && node scripts/test-characters.mjs",
+    "test": "node scripts/test-puzzles.mjs && node scripts/test-characters.mjs && node scripts/test-camera.mjs",
     "deploy": "npm test && npm run build && gh-pages -d dist"
   },
   "dependencies": {

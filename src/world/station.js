@@ -14,7 +14,18 @@ const DEEP = 0.12, FACE = 0.11, LAMP = 5.2; // how far down a frame comes, how f
 const frame = (len) => cached(`frame${len.toFixed(2)}`, () => run([[-FACE, 0.018 - DEEP, 0.007], [-FACE - 0.018, 0.016 - DEEP, 0.003], [-FACE - 0.018, -DEEP, 0.003], [FACE + 0.018, -DEEP, 0.003], [FACE + 0.018, 0.016 - DEEP, 0.003], [FACE, 0.018 - DEEP, 0.007], [FACE, 0.03], [-FACE, 0.03]], len));
 /** One of the holes: the edge of it, turned out to keep the sheet stiff, and the dark behind. */
 const slot = (S, w, h) => { const r = h / 2, a = w / 2 - r; S.moveTo(-a, -r); S.lineTo(a, -r); S.absarc(a, 0, r, -PI / 2, PI / 2); S.lineTo(-a, r); S.absarc(-a, 0, r, PI / 2, PI * 1.5); return S; };
-const lip = () => cached('frame-lip', () => { const s = slot(new THREE.Shape(), 0.23, 0.076); s.holes.push(slot(new THREE.Path(), 0.206, 0.052)); return new THREE.ExtrudeGeometry(s, { depth: 0.004, bevelThickness: 0.005, bevelSize: 0.004, bevelSegments: 2, curveSegments: 7 }); });
+const lip = () => cached('frame-lip', () => {
+  const s = slot(new THREE.Shape(), 0.23, 0.076);
+  s.holes.push(slot(new THREE.Path(), 0.206, 0.052));
+  const rim = new THREE.ExtrudeGeometry(s, { depth: 0.004, bevelThickness: 0.005, bevelSize: 0.004, bevelSegments: 2, curveSegments: 7 });
+  // Hundreds of these run across the ceiling. Skip the triangles completely
+  // buried in the frame, keeping the bevel that meets it at grazing angles.
+  const p = rim.attributes.position, outside = [];
+  for (let i = 0; i < p.count; i += 3) {
+    if (max(p.getZ(i), p.getZ(i + 1), p.getZ(i + 2)) >= 0) outside.push(i, i + 1, i + 2);
+  }
+  return rim.setIndex(outside);
+});
 const dark = () => cached('frame-dark', () => paint(new THREE.ShapeGeometry(slot(new THREE.Shape(), 0.214, 0.06), 7), (x, y) => { const k = 0.3 + 0.7 * min(1, max(0, 0.5 - y / 0.05)); return [k, k, k]; }));
 
 const hull = () => cached('lamp-hull', () => run([[-0.09, -0.03, 0.009], [-0.044, -0.035, 0.002], [0.044, -0.035, 0.002], [0.09, -0.03, 0.009], [0.07, 0.034, 0.016], [-0.07, 0.034, 0.016]], LAMP).rotateY(PI / 2));

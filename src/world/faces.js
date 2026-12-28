@@ -19,20 +19,40 @@ export const patch = (key, f, w, h, y0, nx, ny) => cached(key, () => {
 const FACE_VERT = 'attribute vec2 at; varying vec2 p; void main(){ p = at; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
 // o: how open, c: smile (+) or frown (-), w: half width, q: wobble, g: gritted teeth
 const MOUTH = `uniform float o, c, w, q, g, t, lit; varying vec2 p;
-  float aa(float d){ float f = max(0.0001, fwidth(d) * 0.68); return 1.0 - smoothstep(-f, f, d); }
-  vec4 mouth(vec2 p, float line){
-    float k = clamp(p.x / w, -1.0, 1.0), e = 1.0 - k * k;
-    float mid = -c * w * 0.49 * e + sin(p.x * 177.0 + t * 17.0) * q * 0.004 * e;
-    float up = mid + o * w * 0.3 * e, dn = mid - o * w * 0.92 * pow(e, 0.75);
-    float edge = max(abs(p.x) - w, 0.0), gap = max(p.y - up, dn - p.y);
-    float shape = length(vec2(edge, max(gap, 0.0))) + min(gap, 0.0) - line;
-    vec3 ink = vec3(0.018, 0.008, 0.008), col = ink;
-    float inside = aa(max(gap, abs(p.x) - w) + line * 0.35) * step(0.12, o);
-    vec3 mth = mix(vec3(0.16, 0.012, 0.015), vec3(0.75, 0.13, 0.12), smoothstep(0.15, 0.6, (up - p.y) / max(up - dn, 1e-4)) * aa(length((p - vec2(0.0, dn)) / vec2(0.75, 1.0)) - w * 0.62));
-    float seam = min(abs(p.y - (up + dn) * 0.5), abs(fract(p.x / 0.0125) - 0.5) * 0.0125); // between gritted teeth
-    mth = mix(mth, vec3(0.9, 0.88, 0.82) * (1.0 - 0.85 * g * aa(seam - 0.0007)), max(aa(up - w * 0.3 * e - p.y) * step(0.3, o), g));
-    col = mix(ink, mth, inside);
-    return vec4(col * lit, aa(shape));
+  // A derivative of the distance alone can go to zero when the stroke or
+  // reflection lies between two samples. Keep at least half a pixel of filter.
+  float px(){ return max(0.0001, min(length(dFdx(p)), length(dFdy(p)))); }
+  float aa(float d){
+    float f = max(px() * 0.52, fwidth(d) * 0.59);
+    return 1.0 - smoothstep(-f, f, d);
+  }
+  vec4 mouth(vec2 at, float line){
+    float k = clamp(at.x / w, -1.0, 1.0), e = 1.0 - k * k;
+    float wave = sin(at.x * 148.0 + t * 16.0) * q * 0.0037;
+    vec2 bow = w * (vec2(0.31, -0.83) * o - c * 0.48) + wave;
+    vec2 lips = bow * e;
+    float up = lips.x, dn = lips.y, edge = abs(at.x) - w, gap = max(at.y - up, dn - at.y);
+    // Find the closest point on each lip, clamping it to its respective
+    // corner. Both strokes then roll into the same round cap at each end.
+    vec2 slope = -2.0 * k * bow / w;
+    vec2 foot = clamp(k + (at.x - k*w + (at.y - lips) * slope) / (w * (1.0 + slope*slope)), -1.0, 1.0);
+    vec2 dx = at.x - foot * w, dy = at.y - bow * (1.0 - foot * foot);
+    vec2 distanceToLip = sqrt(dx*dx + dy*dy);
+    float shape = min(distanceToLip.x, distanceToLip.y) * sign(max(edge, gap));
+    float inside = aa(max(gap + line * 0.30, edge + line * 0.4)) * smoothstep(0.06, 0.24, o);
+    vec3 ink = vec3(0.014, 0.006, 0.012);
+    float h = (up - at.y) / max(up - dn, 0.0001);
+    float tongue = aa(length((at - vec2(-0.07 * w, dn - 0.04 * w)) / vec2(1.12, 0.74)) - w * 0.56);
+    vec3 mth = mix(vec3(0.10, 0.004, 0.016), vec3(0.88, 0.105, 0.13), smoothstep(0.32, 0.72, h) * tongue);
+    // Beyond a few pixels across, separate teeth read as chatter.
+    float seam = abs(at.y - (up + dn) * 0.5);
+    float notch = abs(fract(at.x / 0.016 + 0.47) - 0.5) * 0.016;
+    seam = min(seam, notch + smoothstep(0.002, 0.007, seam) * 0.002);
+    float divide = aa(seam - 0.00055) * (1.0 - smoothstep(0.001, 0.005, px()));
+    vec3 teeth = vec3(1.02, 0.98, 0.91) * (0.80 + 0.20 * e - 0.50 * g * divide);
+    float show = aa(up - w * 0.27 * e - at.y) * smoothstep(0.22, 0.56, o);
+    mth = mix(mth, teeth, max(show, g));
+    return vec4(mix(ink, mth, inside) * lit, aa(shape - line));
   }`;
 const faceMaterial = (frag, uniforms) => new THREE.ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, uniforms: { o: { value: 0 }, c: { value: 0.2 }, w: { value: 0.026 }, q: { value: 0 }, g: { value: 0 }, t: { value: 0 }, lit: faceLight, ...uniforms }, vertexShader: FACE_VERT, fragmentShader: MOUTH + frag });
 // Paint the entire eye on one curved surface. The eyelids mask the pupils and
@@ -97,32 +117,48 @@ export const heroFace = () => faceMaterial(`
     vec2 e = vec2(abs(p.x) - 0.072, p.y - 0.021);
     vec2 r = vec2(0.0265, 0.041 * max(open, 0.12)), v = e - look * vec2(s, 1.0);
     float oval = (length(v / r) - 1.0) * min(r.x, r.y);
-    float arc = length(vec2(max(abs(e.x) - 0.032, 0.0), e.y - 0.013 + min(e.x * e.x, 0.001024) * 24.0)) - 0.008;
+    vec2 a = vec2(abs(e.x), e.y + 0.020);
+    float arc = (a.x * 0.385 < a.y ? abs(length(a) - 0.033) : length(a - vec2(0.0308, 0.01185))) - 0.008;
     float chev = min(seg(e, vec2(0.024, 0.024), vec2(-0.021, 0.0)), seg(e, vec2(-0.021, 0.0), vec2(0.024, -0.024))) - 0.0078;
-    float eye = aa(mix(mix(oval, chev, tense), arc, happy));
+    float closed = length(vec2(max(abs(v.x) - 0.020, 0.0), v.y + 0.003)) - 0.0057;
+    float eye = aa(mix(mix(mix(closed, oval, smoothstep(0.06, 0.42, open)), chev, tense), arc, happy));
     float glint = max(aa(length(v - vec2(-0.008 * s, 0.014)) - 0.0085),
                       aa(length(v - vec2(0.01 * s, -0.01)) - 0.0038)) * eye * (1.0 - max(happy, tense)) * smoothstep(0.35, 0.72, open);
     // One raised brow on the worried face. Keep the ends round, even at a tilt.
     vec2 b = vec2(abs(p.x) - 0.073, p.y - 0.094 - browY + s * browT * 0.009);
     float bx = clamp(b.x, -0.03, 0.03);
     float brow = aa(length(vec2(b.x - bx, b.y + bx * bx * 6.0 - bx * browT)) - 0.0083 + bx * 0.046);
-    vec4 m = mouth(p - vec2(0.0, -0.061), 0.007);
+    vec4 m = mouth(p - vec2(0.0, -0.061), 0.0078);
     vec2 cheek = vec2(abs(p.x) - 0.123, p.y + 0.041);
     float ck = exp(-dot(cheek / vec2(0.037, 0.022), cheek / vec2(0.037, 0.022))) * blush;
     vec4 col = vec4(vec3(1.0, 0.085, 0.026) * lit, ck * 0.68);
     float bk = max(eye, brow);
-    col = vec4(mix(col.rgb, vec3(0.012, 0.009, 0.017), bk), max(col.a, bk));
+    vec3 ink = vec3(0.01, 0.007, 0.017);
+    float roundness = smoothstep(0.33, 0.91, -v.y / r.y) * (1.0 - max(happy, tense));
+    vec3 eyeInk = mix(ink, vec3(0.063, 0.031, 0.045), roundness * smoothstep(0.35, 0.76, open));
+    col = vec4(mix(col.rgb, mix(ink, eyeInk, eye), bk), max(col.a, bk));
     col.rgb = mix(col.rgb, vec3(1.5) * lit, glint);
-    // A bead forms high on the temple, slips, then disappears.
-    float beat = fract(t * 0.52);
-    vec2 drop = p - vec2(0.15, 0.077 - smoothstep(0.33, 0.97, beat) * 0.132);
-    float size = sweat * smoothstep(0.0, 0.18, beat) * (1.0 - smoothstep(0.86, 1.0, beat));
-    drop /= max(size, 0.01);
-    float taper = clamp((drop.y + 0.008) / 0.035, 0.0, 1.0);
-    float bead = length(drop - vec2(0.0, -0.008 + 0.035 * taper)) - mix(0.0165, 0.001, taper);
-    float mask = aa(bead - 0.0025) * smoothstep(0.01, 0.25, size);
-    vec3 water = mix(vec3(0.014, 0.16, 0.28), vec3(0.052, 0.69, 1.0), aa(bead));
-    water += vec3(1.2) * aa(length(drop - vec2(-0.005, -0.003)) - 0.0046);
+    // A round bead forms at the temple, then stretches as it gathers speed.
+    // The two circles are joined along their common tangent.
+    float beat = fract(t * 0.52), slip = smoothstep(0.19, 1.15, beat * beat);
+    float size = sweat * smoothstep(0.0, 0.17, beat) * (1.0 - smoothstep(0.89, 1.0, beat));
+    float grow = smoothstep(0.01, 0.3, size);
+    vec2 drop = (p - vec2(0.149 + 0.005 * sin(slip * 4.5), 0.065 - 0.16 * slip)) / max(size, 0.02);
+    float stretch = smoothstep(0.15, 0.7, beat), h = mix(0.013, 0.036, stretch);
+    float rb = 0.0167 - slip * 0.002, rt = mix(0.009, 0.0011, stretch);
+    float b0 = (rb - rt) / h, a0 = sqrt(1.0 - b0 * b0);
+    vec2 dr = vec2(abs(drop.x), drop.y);
+    float along = dot(dr, vec2(-b0, a0));
+    float bead = along < 0.0 ? length(dr) - rb : along > a0 * h ?
+      length(dr - vec2(0.0, h)) - rt : dot(dr, vec2(a0, b0)) - rb;
+    float mask = aa(bead - 0.00175) * grow;
+    float shadow = (1.0 - smoothstep(rb - 0.004, rb + 0.005, length((drop - vec2(0.002, -0.005)) * vec2(1.02, 0.96)))) * grow;
+    float rim = smoothstep(-0.006, -0.0006, bead);
+    vec3 sea = mix(vec3(0.17, 1.07, 1.32), vec3(0.006, 0.40, 0.89), smoothstep(-0.014, 0.011, dr.y));
+    vec3 water = mix(vec3(0.009, 0.11, 0.25), sea * (1.0 - 0.24 * rim), aa(bead));
+    water += vec3(1.45) * aa(length((drop - vec2(-0.005, 0.005 + slip * 0.005)) * vec2(1.1, 0.82)) - 0.0044);
+    water += vec3(0.55) * aa(length(drop - vec2(0.008, -0.004)) - 0.00195);
+    col = vec4(mix(col.rgb, vec3(0.53, 0.135, 0.001) * lit, shadow), max(col.a, shadow * 0.46));
     col = vec4(mix(col.rgb, water * lit, mask), max(col.a, mask));
     col = vec4(mix(col.rgb, m.rgb, m.a), max(col.a, m.a)); if (col.a < 0.01) discard; gl_FragColor = col;
   }`, { open: { value: 1 }, happy: { value: 0 }, tense: { value: 0 }, blush: { value: 0 }, sweat: { value: 0 }, browY: { value: 0 }, browT: { value: 0 }, look: { value: new THREE.Vector2() } });

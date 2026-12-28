@@ -7,8 +7,9 @@ A three.js game about choosing the right urinal. Six washrooms, then Endless, wh
 ```bash
 npm install
 npm run dev      # http://localhost:5199
-npm test         # checks every puzzle has one fair answer
+npm test         # checks puzzle fairness, character animation and camera framing
 npm run build    # one self-contained file, dist/index.html, with the songs and icons beside it
+npm run build:portable  # dist-portable/index.html includes all nine songs for play from disk
 npm run deploy   # tests, builds and publishes to the gh-pages branch
 ```
 
@@ -46,7 +47,9 @@ The title screen, each washroom, Endless and the losing screen have a song each,
 
 Everything else is made up in the browser as the game runs: the effects, and the sound of each room, which sits well under the song and comes through when it stops. On an Android phone some of it can be felt too.
 
-The songs are streamed, not built into the page. A build puts them in `dist/music/`, and `npm run deploy` publishes them with it. `dist/index.html` still works on its own: opened from disk, or built with `npm run build:offline`, the game plays its synthesised band instead, as it does for any song that fails to load.
+The web build streams the songs from `dist/music/`, and `npm run deploy` publishes the recordings with the page. Opening that page directly from disk plays the synthesised band. The band also takes over if a song fails to load.
+
+For a standalone copy with the recorded songs, run `npm run build:portable` and open `dist-portable/index.html`. For a smaller copy with the band, use `npm run build:offline` and open `dist-offline/index.html`. Both editions save progress locally where the browser allows it and omit the online scoreboard.
 
 ## Sharing
 

@@ -1,6 +1,6 @@
 // What makes one man's face his own. There is a small company of heads, each with its own nose, jaw and ears, and on top of that everybody has his
 // own eyes, brows, mouth, years, freckles and chin that could do with a shave. The skull never changes, so any hat, hair or glasses fit anybody.
-import { cached, paint, meshSDF, ellipsoid, capsule, smin, smax } from '../core/sdf.js';
+import { cached, paint, reshape, meshSDF, ellipsoid, capsule, smin, smax } from '../core/sdf.js';
 import { headD } from './hair.js';
 import { patch } from './faces.js';
 
@@ -23,11 +23,18 @@ const NOSE = {
 };
 const sculpted = (nose) => cached(`c-head-${nose}`, () => { const [f, soft] = NOSE[nose]; return meshSDF((x, y, z) => {
   let d = smin(headD(x, y, z), capsule(x, y, z, 0, -0.015, -0.01, 0, 0.06, -0.01, 0.056, 0.06), 0.05); const ax = abs(x);
-  if (ax > 0.09) d = smin(d, smax(ellipsoid(ax, y, z, 0.17, 0.151, -0.002, 0.029, 0.045, 0.034), -ellipsoid(ax, y, z, 0.193, 0.158, 0.009, 0.014, 0.026, 0.018), 0.008), 0.014);
+  if (ax > 0.09) {
+    const pinna = ellipsoid(ax, y, z, 0.17, 0.151, -0.002, 0.029, 0.045, 0.033);
+    const bowl = ellipsoid(ax, y, z, 0.196, 0.158, 0.003, 0.018, 0.029, 0.020);
+    const lobe = ellipsoid(ax, y, z, 0.174, 0.126, 0.002, 0.017, 0.021, 0.022);
+    const fold = ellipsoid(ax, y, z, 0.18, 0.151, 0.017, 0.009, 0.012, 0.01);
+    const ear = smin(smax(pinna, -bowl, 0.008), smin(lobe, fold, 0.007), 0.01);
+    d = smin(d, ear, 0.014);
+  }
   if (z < 0.06) return d; // there's no face to ask about
   d = smax(d, -ellipsoid(ax, y, z, 0.066, 0.196, 0.178, 0.045, 0.04, 0.03), 0.03); // shallow sockets
   return smin(d, f(x, y, z), soft);
-}, [-0.22, -0.17, -0.21, 0.22, 0.4, 0.24], 0.0125); });
+}, [-0.22, -0.17, -0.21, 0.22, 0.4, 0.24], 0.009); });
 
 // -------------------------------------------------------------- jaws and ears
 /** A push outwards round one place on the jaw: the bearing from the front, the height, and how far it spreads each way. */
@@ -49,15 +56,6 @@ const shaped = (jaw, ear) => {
     if (ear !== 'mid' && abs(x) > 0.156 && abs(y - 0.151) < 0.09) { const ax = abs(x), w = sm(0.156, 0.172, ax) * sm(0.09, 0.06, abs(y - 0.151)); x = Math.sign(x) * (0.156 + (ax - 0.156) * (1 + (jut - 1) * w)); y = 0.151 + (y - 0.151) * (1 + (big - 1) * w); z *= 1 + (big - 1) * w; }
     return [x, y, z];
   };
-};
-/** The same shape on another man's jaw. */
-const reshape = (geo, f) => {
-  const g = geo.clone(), P = g.attributes.position, N = g.attributes.normal, e = 0.003; for (let i = 0; i < P.count; i++) {
-    const x = P.getX(i), y = P.getY(i), z = P.getZ(i), nx = N.getX(i), ny = N.getY(i), nz = N.getZ(i), k = abs(ny) < 0.9 ? [nz, 0, -nx] : [0, -nz, ny], l = sqrt(k[0] ** 2 + k[1] ** 2 + k[2] ** 2) || 1, [a, b, c] = k.map((v) => v / l), u = ny * c - nz * b, v = nz * a - nx * c, w = nx * b - ny * a; // two ways along the surface
-    const o = f(x, y, z), p = f(x + a * e, y + b * e, z + c * e), q = f(x + u * e, y + v * e, z + w * e), A = p.map((s, j) => s - o[j]), B = q.map((s, j) => s - o[j]), n = [A[1] * B[2] - A[2] * B[1], A[2] * B[0] - A[0] * B[2], A[0] * B[1] - A[1] * B[0]], s = (n[0] * nx + n[1] * ny + n[2] * nz < 0 ? -1 : 1) / (sqrt(n[0] ** 2 + n[1] ** 2 + n[2] ** 2) || 1);
-    P.setXYZ(i, ...o); N.setXYZ(i, n[0] * s, n[1] * s, n[2] * s);
-  }
-  g.computeBoundingSphere(); return g;
 };
 export const headGeo = ({ nose, jaw, ear }) => cached(`c-head-${nose}-${jaw}-${ear}`, () => reshape(paint(sculpted(nose), BLUSH), shaped(jaw, ear)));
 export const mouthGeo = ({ jaw }) => cached(`npc-mouth-${jaw}`, () => reshape(patch('npc-mouth', headD, 0.061, 0.05, 0.078, 18, 14), shaped(jaw, 'mid')));

@@ -31,10 +31,15 @@ const onLens = (X, Y, Z = 0) => [EYE[0] + cos(TURN) * X + sin(TURN) * Z, EYE[1] 
 const eyepiece = (kind, q, k = 0) => { const [a, b, m] = LENS[kind]; return [(a - k) * pw(cos(q), 2 / m), (b - k) * pw(sin(q), 2 / m) - 0.0012 * cos(2 * q)]; };
 const SPECS = {
   frame(kind) {
-    const wire = kind === 'wire', rim = (q) => onLens(...eyepiece(kind, q)), ahead = [sin(TURN), 0, cos(TURN)], ear = [[0.1213, 0.213, 0.1421], [0.1312, 0.2126, 0.1368], [0.1385, 0.211, 0.119], [0.151, 0.209, 0.078], [0.1615, 0.2065, 0.032], [0.1662, 0.2035, -0.004], [0.1664, 0.1975, -0.025], [0.1635, 0.183, -0.0405], [0.1585, 0.1635, -0.0495]].map((p) => { let [x, y, z] = p; for (let i = 0; i < 8; i++) { const d = headD(x, y, z) - 0.0042; if (d < 0) x -= d; } return [x, y, z]; });
+    const wire = kind === 'wire', rim = (q) => onLens(...eyepiece(kind, q)), ahead = [sin(TURN), 0, cos(TURN)], ear = [[0.1213, 0.213, 0.1421], [0.1312, 0.2126, 0.1368], [0.1385, 0.211, 0.119], [0.151, 0.209, 0.078], [0.159, 0.2025, 0.032], [0.1635, 0.198, -0.004], [0.162, 0.191, -0.024], [0.156, 0.18, -0.034], [0.149, 0.156, -0.038]].map((p) => { let [x, y, z] = p; for (let i = 0; i < 8; i++) { const d = headD(x, y, z) - mix(0.0034, 0.0013, sm(0.005, -0.035, z)); if (d < 0) x -= d; } return [x, y, z]; });
     const arm = rail(ends(18, 0, 1, 0.03), (t) => along(ear, max(0, min(1, t))), () => [0, 1, 0.001], wire ? (q, t) => oval(mix(0.0021, 0.0036, sm(0.62, 0.7, t)), mix(0.0019, 0.003, sm(0.62, 0.7, t)), 2)(q) : (q, t) => oval(mix(0.0066, 0.0046, sm(0.05, 0.5, t)) + 0.0012 * sm(0.7, 0.95, t), 0.0027, 3)(q), { n: wire ? 8 : 12, cap: 0.03 });
     const nose = [[0.0278, 0.2125, 0.1737], [0.0195, 0.2185, 0.1792], [0.0095, 0.2215, 0.1822], [0, 0.2222, 0.183]], bridge = [...nose, ...nose.slice(0, 3).reverse().map(([x, y, z]) => [-x, y, z])];
-    return [both([rail(upto(48, 0, 2 * PI), rim, () => ahead, wire ? oval(0.0026, 0.0022, 2) : oval(0.0052, 0.0046, 3.4), { n: wire ? 8 : 12 }), arm, wire ? [lace([[0.031, 0.183, 0.1735], [0.0275, 0.1795, 0.1705], [0.0262, 0.1745, 0.1665]], () => 0.0012, { sides: 5 }), stud([0.0255, 0.172, 0.166], [-0.7, 0.1, -0.3], 0.0058, 0.002)] : []]),
+    return [both([rail(upto(48, 0, 2 * PI), rim, () => ahead, wire ? oval(0.0026, 0.0022, 2) : oval(0.0052, 0.0046, 3.4), { n: wire ? 8 : 12 }), arm,
+      // The hinge barrel sits just behind the lug.
+      rail(ends(4, -0.007, 0.007, 0.0018), (t) => [0.13, 0.212 + t, 0.136],
+        () => [0.94, 0, 0.33], wire ? oval(0.0033, 0.0033, 2) : oval(0.0051, 0.0051, 2.7),
+        { n: 10, cap: 0.0018, tone: (q, t) => abs(t) < 0.001 ? 0.45 : 1.04 }),
+      wire ? [lace([[0.031, 0.183, 0.1735], [0.0275, 0.1795, 0.1705], [0.0262, 0.1745, 0.1665]], () => 0.0012, { sides: 5 }), stud([0.0255, 0.172, 0.166], [-0.7, 0.1, -0.3], 0.0058, 0.002)] : []]),
       rail(upto(18), (t) => along(bridge, max(0, min(1, t))), () => [0, 0.2, 1], (q, t) => oval(wire ? 0.0022 : 0.0046, wire ? 0.0022 : mix(0.0056, 0.0038, bump(t - 0.5, 0.3)), wire ? 2 : 3)(q), { n: 10 })];
   },
   lens: (kind) => both([{ us: upto(32, 0, 2 * PI), vs: [0.02, 0.35, 0.65, 0.86, 1], core: () => [EYE[0] - sin(TURN), EYE[1], EYE[2] - cos(TURN)], at: (q, v) => { const [x, y] = eyepiece(kind, q, 0.002); return onLens(x * v, y * v, 0.0035 * (1 - v * v)); } }]),

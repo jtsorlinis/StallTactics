@@ -127,6 +127,7 @@ export function tiles(o) {
   const nxw = Math.round(M / (o.hex ?? o.w)), nyw = Math.round(M / (o.h ?? o.w ?? 1)), wobble = field(18, 2), swirl = field(4096, 5), stain = field(5, 5), haze = field(4096, 2), grain = o.marble && field(4096, 4), hairs = o.marble && field(4096, 4), V = o.marble && rgb(o.vein);
   // Terrazzo: a few big pieces of stone, small ones in the gaps between them, and cement round it all. `stone` is [colour, how much of it there is], and the first are the commonest.
   const stone = o.stone?.map(([ink, share]) => [rgb(ink), share]), sand = stone && field(420), speck = stone && field(420);
+  const breccia = o.breccia && shards(128, 85);
   const pick = (r) => { for (const q of stone) if ((r -= q[1]) < 0) return q[0]; return stone[0][0]; };
   // Each piece's own: whether it's there at all, how far its edge is worn back, where it's chipped square across one side and which way that faces, how light it is, and its colour.
   const bed = stone && [[Math.round(M / 0.058), 81, 0.62, 0.05], [Math.round(M / 0.023), 85, 0.5, 0.09]].map(([n, s, much, gap]) => ({ n, gap, at: shards(n, s), own: Array.from({ length: n * n }, (_, id) => {
@@ -144,7 +145,22 @@ export function tiles(o) {
     let rough = o.rough ?? 0.16;
     let h = step(gw * 0.4, gw + bevel, e) * (o.depth ?? 0.0035);
     if (o.wobble) h += k * (wobble(x * 9 / M * 2, y * 9 / M * 2, i * 13 + j) - 0.5) * o.wobble;
-    if (o.marble) { // Every slab is cut from somewhere else in the block. A vein is where some slow noise, drawn out along the grain, passes through its middle value: so it wanders, swells, thins out and stops, and no two are alike.
+    if (breccia) {
+      // Broken dark marble, re-cemented along the faults with pale calcite and
+      // ochre flecks. A second, much finer fracture crosses the main grain.
+      const u = x + r * 31, v = y + r5 * 29;
+      const cloud = swirl(u * 2, v * 3, 17), stria = grain(u * 11, v * 8, 19), sand = hash(Math.floor(x * 384), Math.floor(y * 384), 0);
+      const q = 1.1 * u + 1.65 * v + 0.5 * cloud + 0.23 * stria, t = v * 0.81 - u * 0.87 + 0.37 * cloud;
+      const e = breccia(q, t).e, cut = breccia(t * 3.3, q * 1.2).e;
+      const mineral = hairs(q * 5, t * 14, 23), line = (0.003 + 0.041 * step(0.44, 0.71, stria)) * (0.75 + 0.5 * sand);
+      const thread = (1 - step(0, line + 0.006, e)) * step(0.24, 0.62, cloud + (mineral - 0.5) * 0.4);
+      const hair = (1 - step(0, 0.021, cut)) * step(0.48, 0.73, mineral) * 0.31;
+      const seam = (1 - step(0, 0.126, e)) * step(0.41, 0.77, mineral + 0.23 * (cloud - 0.5));
+      const patina = 0.75 + 0.31 * cloud + 0.18 * stria + 0.06 * sand;
+      c = mix([c[0] * patina, c[1] * patina, c[2] * patina], V, Math.min(1, hair + 0.29 * seam + (0.45 + 0.35 * sand) * thread));
+      c = mix(c, [0.97, 0.88, 0.72], thread * step(0.42, 0.63, mineral) * 0.53);
+      rough += 0.025 * stria;
+    } else if (o.marble) { // Every slab is cut from somewhere else in the block. A vein is where some slow noise, drawn out along the grain, passes through its middle value: so it wanders, swells, thins out and stops, and no two are alike.
       const u = x / M * 4 + r * 40, w = y / M * 4 + r5 * 40, wv = swirl(u, w, 11), fade = haze(u * 1.1 + 3, w * 1.1 + 8, 61), bend = (wv - 0.5) * 1.3 + (fade - 0.5) * 0.5, q = u * 0.82 + w * 0.57, along = w * 0.82 - u * 0.57;
       const S = 70 / (o.veinSharp ?? 14), a = Math.abs(grain(q * 1.45 + bend, along * 0.4 + bend * 0.5, 5) - 0.5), thick = 0.3 + 1.7 * step(0.42, 0.72, wv);
       const vein = (off, wide) => (off > wide * 16 ? 0 : Math.exp(-((off / wide) ** 1.3))), few = step(0.68, 0.44, fade); // nothing to speak of is left of one so far from its middle
@@ -246,6 +262,22 @@ export function plaster(o) {
 }
 
 /** Bare boards running up the texture, each its own colour. The grain starts afresh where one board butts on to the next. */
+/** Two book-matched leaves of ash. Unlike the tiled surfaces, this fills a single door face. */
+export function veneer() {
+  const warp = field(12, 2), growth = field(52, 2), fibre = field(247), flax = rgb(0xe0b277), oak = rgb(0xaa6939);
+  return bake((x, y) => {
+    const u = Math.abs(x - 0.5);
+    const lean = warp(u * 9.5, y * 2.7, 15) - 0.5;
+    const across = u + lean * 0.032 + 0.007 * Math.sin(y * 5 + u * 28);
+    const ring = dist(across - 0.238, 0.195 * (y - 0.42));
+    const curl = growth(across * 51, y * 4.6, 41);
+    const late = step(0.38, 0.95, Math.sin(231 * ring + curl * 8 + lean * 7));
+    const pore = fibre(across * 245, y * 24, 7);
+    const ink = 0.37 + lean * 0.29 + (curl - 0.5) * 0.39 + (pore - 0.5) * 0.51 + 0.18 * late + (x < 0.5 ? -0.025 : 0.025);
+    return { c: mix(flax, oak, ink), r: 0.42 + 0.105 * pore, h: -0.000075 * (pore + late * 0.4) };
+  }, { meters: 1, px: 384 });
+}
+
 export function planks(o) {
   const M = 1.8, w = 0.15, n = Math.round(M / w), A = rgb(o.color), B = rgb(o.color2), broad = field(96), thin = field(150, 3);
   return bake((x, y) => {

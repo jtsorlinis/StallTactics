@@ -5,7 +5,13 @@ import * as THREE from 'three';
 // A row of ceiling downlights shared by every standard material. Only the three
 // nearest to each pixel are evaluated, so a room can have any number of them.
 const DOWN = { uDown: { value: new THREE.Vector4(0, 1, 3, 1) }, uDownN: { value: new THREE.Vector4(0, 4, 9, 0) }, uDownC: { value: new THREE.Color(0, 0, 0) } };
-export const hookLights = (shader) => Object.assign(shader.uniforms, DOWN);
+const windowLight = new THREE.Vector4();
+const WINDOWS = {
+  uWindowLight: { value: windowLight },
+  uPanes: { value: new THREE.Vector4(0, 1, 0, 0) },
+  uOutside: { value: new THREE.Color(0, 0, 0) },
+};
+export const hookLights = (shader) => Object.assign(shader.uniforms, DOWN, WINDOWS);
 THREE.Material.prototype.onBeforeCompile = function (shader) { hookLights(shader); };
 // Smooth normals tip away from the camera at silhouettes, which the clearcoat turns into black specks.
 THREE.ShaderChunk.normal_fragment_begin = THREE.ShaderChunk.normal_fragment_begin.replace('vec3 nonPerturbedNormal = normal;', `
@@ -45,10 +51,41 @@ THREE.ShaderLib.basic.fragmentShader = THREE.ShaderLib.basic.fragmentShader.repl
 // black dashes. So it never hides more than a sixth.
 const coat = THREE.ShaderLib.physical; { const was = coat.fragmentShader; coat.fragmentShader = was.replace('saturate( dot( geometryClearcoatNormal, geometryViewDir ) )', 'max( 0.35, dot( geometryClearcoatNormal, geometryViewDir ) )'); if (coat.fragmentShader === was) console.warn('The glaze was not replaced'); }
 THREE.ShaderChunk.lights_pars_begin += `
+  uniform vec4 uWindowLight, uPanes;
+  uniform vec3 uOutside;
   uniform vec4 uDown, uDownN; // first x, spacing, height, depth / count, focus, range, how hard an edge the beam has
   uniform vec3 uDownC;`;
+// Project the high windows onto the room *and* the actors. Modulating the key
+// here keeps the shafts behind anything that casts a shadow.
+THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', `$&
+  if (uWindowLight.w > 0.0) {
+    vec3 at = cameraPosition + geometryPosition * mat3(viewMatrix);
+    float d = max(0.0, at.x - uWindowLight.x);
+    vec2 hit = at.yz + d * uWindowLight.yz;
+    float penumbra = 0.055 + 0.068 * d;
+    vec2 pane = 1.0 - smoothstep(vec2(0.485, 1.80) - penumbra, vec2(0.485, 1.80) + penumbra, abs(hit - vec2(2.59, 2.34)));
+    float bar = abs(fract((hit.x - 2.59) / 0.485 + 0.5) - 0.5) * 0.485;
+    float slat = abs(fract((hit.y - 2.34) / 0.9 + 0.5) - 0.5) * 0.9;
+    float crosspiece = 1.0 - 0.23 * (1.0 - smoothstep(0.0, penumbra * 0.8, bar)) - 0.37 * (1.0 - smoothstep(0.01, penumbra, slat));
+    directLight.color *= mix(1.0, 0.43 + 1.42 * pane.x * pane.y * crosspiece, uWindowLight.w);
+  }`);
 THREE.ShaderChunk.lights_fragment_begin += `
 #if defined( STANDARD ) && defined( RE_Direct )
+  // Diffuse light from a bank of windows. The frames cast soft bands
+  // close to the glass. Further into the room the windows blend together.
+  if ( uPanes.z > 0.5 ) {
+    vec3 p = cameraPosition + geometryPosition * mat3( viewMatrix );
+    float pane = (p.x - uPanes.x) / uPanes.y;
+    float u = clamp(pane, 0.0, uPanes.z - 1.0);
+    float bar = abs(fract(pane + 0.5) - 0.5);
+    float shade = smoothstep(0.28, 0.49, bar) * (1.0 - smoothstep(0.0, 1.8, p.z));
+    vec3 ray = vec3((u - pane) * uPanes.y, uPanes.w - p.y, -p.z - 0.32);
+    float r2 = max(0.08, dot(ray, ray));
+    float facing = dot(geometryNormal, mat3(viewMatrix) * ray) * inversesqrt(r2);
+    float span = (1.0 - 0.57 * shade) / (1.0 + 0.31 * r2);
+    reflectedLight.directDiffuse += uOutside * BRDF_Lambert(material.diffuseColor)
+      * (span * saturate((facing + 0.24) * 0.81));
+  }
   if ( uDownN.x > 0.5 ) {
     vec3 wP = cameraPosition + geometryPosition * mat3( viewMatrix ); float near = floor( ( wP.x - uDown.x ) / uDown.y + 0.5 );
     for ( int i = -1; i <= 1; i ++ ) {
@@ -93,6 +130,7 @@ export class LightRig {
     this.torch = new THREE.SpotLight(0xfff1d0, 0, 22, 0.15, 0.55, 1.1);
     scene.add(this.hemi, this.key, this.key.target, ...this.points, this.torch, this.torch.target);
     this.power = 1;
+    this.sky = new THREE.Color(0, 0, 0);
     this.base = null;
     this.flickerers = [];
   }
@@ -100,9 +138,12 @@ export class LightRig {
   configure(cfg, bounds) {
     const { left, right } = bounds, cx = (left + right) / 2, half = (right - left) / 2;
     this.base = cfg;
+    WINDOWS.uPanes.value.z = 0;
     this.hemi.color.set(cfg.hemi[0]); this.hemi.groundColor.set(cfg.hemi[1]);
     this.key.color.set(cfg.key[0]);
     const dir = cfg.keyFrom ?? [2.2, 5.2, 4.6];
+    if (cfg.window) windowLight.set(left, dir[1] / -dir[0], (dir[2] - 0.7) / -dir[0], cfg.window);
+    else windowLight.w = 0;
     this.key.target.position.set(cx, 0, 0.7);
     this.from = new THREE.Vector3(dir[0], dir[1], dir[2] - 0.7); this.half = half; this.reach(2.4);
     this.points.forEach((p, i) => {
@@ -128,8 +169,21 @@ export class LightRig {
   /** Backs any lamp away from a man at `p` who is close enough for it to burn out his face, until the next room is set up. */
   spare(p, room = 1.35) { for (const l of this.points) { const d = l.position.distanceTo(p); if (d > 0 && d < room) l.position.sub(p).multiplyScalar(room / d).add(p); } }
 
+  throughGlass(first, spacing, count, height, color) {
+    WINDOWS.uPanes.value.set(first, spacing, count, height);
+    this.sky.copy(color);
+    this.dimGlass();
+  }
+
+  // Leave a little light on silhouettes without giving away the floor
+  // markings in the flashlight rounds.
+  dimGlass() {
+    WINDOWS.uOutside.value.copy(this.sky).multiplyScalar(0.14 + 0.86 * this.power);
+  }
+
   setPower(p) {
     this.power = p;
+    this.dimGlass();
     const c = this.base;
     if (!c) return;
     this.hemi.intensity = c.hemi[2] * (0.035 + 0.965 * p);
@@ -147,11 +201,25 @@ export function makeEnvironment(pmrem, cfg) {
   s.add(room);
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(12, 12), new THREE.MeshBasicMaterial({ color: cfg.floor }));
   floor.rotation.x = -Math.PI / 2; floor.position.y = -2.9; s.add(floor);
-  for (const [color, k, w, h, x, y, z] of cfg.panels) {
+  const panel = (color, k, w, h, x, y, z) => {
     const p = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(k), side: THREE.DoubleSide }));
     p.position.set(x, y, z); p.lookAt(0, 0, 0); s.add(p);
+  };
+  for (const args of cfg.panels) panel(...args);
+  // Alternating dark and light returns give small round objects, especially
+  // valves and the rims of basins, a readable profile at the scale of a pixel.
+  const lamp = cfg.panels[0][0];
+  for (const d of [-1, 1]) {
+    panel(cfg.room, 0.16, 2.6, 3.9, d * 3.82, -0.53, -3.76);
+    panel(lamp, 2.7, 0.46, 2.81, d * 4.8, 0.45, -2.22);
+    panel(cfg.floor, 0.3, 0.92, 4.3, d * 3.8, 0.2, 0.33);
+    panel(cfg.room, 0.27, 0.73, 3.29, d * 2.87, -0.42, 3.63);
+    panel(lamp, 4.2, 0.22, 2.66, d * 2.33, 0.48, 3.72);
   }
-  const rt = pmrem.fromScene(s, 0.035);
+  panel(cfg.floor, 0.21, 10.5, 0.97, 0, -0.67, 4.58);
+  panel(cfg.room, 0.14, 9.6, 0.39, 0, -0.9, -4.64);
+  panel(lamp, 3, 7.65, 0.16, 0, 1.98, -4.61);
+  const rt = pmrem.fromScene(s, 0.026);
   s.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
   return rt;
 }
