@@ -81,10 +81,10 @@ const buttons = (on, x, ys, r, lift, swatch = SWATCH.button) => ys.map((y) => { 
 /** A patch, flap or welt: corners at x0 and x1, from `top(u)` down to `foot(u)`. */
 const patch = (on, x0, x1, top, foot, { lift = 0.0032, swell = 0, rows = 6, cols = 8, thick = 0.0042, side = () => 1, ...o } = {}) => sheet(upto(cols), [0, 0.05, ...upto(rows - 2, 0.16, 0.84), 0.95, 1], (u, v) => { const y = mix(top(u), foot(u), v), m = (x0 + x1) / 2; return on(m + (u - 0.5) * (x1 - x0) * side(v), y, lift + swell * sin(PI * u) * sin(PI * min(1, v * 1.02))); }, { lies: true, thick, core: (p) => [0, p[1], 0], tone: (u, v) => 1 - 0.18 * max(bump(u - 0.05, 0.02), bump(u - 0.95, 0.02), bump(v - 0.93, 0.03)), ...o });
 
-/** A tie: the knot, and a blade that lies on the chest down to `end`. */
+/** A tie: the knot, and a blade that lies on the chest down to `end`, and comes to a point there if that is low enough to see. */
 export const tieParts = (f, end = 0.03, swatch, within = () => 1) => {
-  const on = onto(f), w = (y) => min(0.0145 + 0.0205 * sm(0.42, 0.1, y), within(y)), core = (p) => [0, p[1], 0];
-  return [sheet([-1, -0.84, -0.3, 0.3, 0.84, 1], [...upto(12, 0, 0.9), 0.95, 1], (u, v) => { const y = mix(0.432, end, v), tip = end < 0.06 ? max(0, 0.06 - y) / 0.03 : 0; return on(u * w(y) * max(0.03, 1 - tip), y, 0.0065 + 0.003 * (1 - u * u) + 0.002 * sm(0.25, 0, v)); }, { lies: true, thick: 0.0052, core, swatch, tone: (u, v) => 1 - 0.14 * sm(0.09, 0, v) }),
+  const on = onto(f), w = (y) => min(0.0145 + 0.0205 * sm(0.42, 0.1, y), within(y)), core = (p) => [0, p[1], 0], point = end < 0.06 ? 0.032 : 0, turn = 1 - point / (0.432 - end); // the row where it starts to come in has to be there, or the point gets shoulders
+  return [sheet([-1, -0.84, -0.3, 0.3, 0.84, 1], point ? [...upto(12, 0, turn - 0.004), turn, mix(turn, 1, 0.35), mix(turn, 1, 0.7), 1] : [...upto(12, 0, 0.9), 0.95, 1], (u, v) => { const y = mix(0.432, end, v), tip = point ? max(0, end + point - y) / point : 0; const q = u * max(0.03, 1 - tip); return on(q * w(y), y, 0.0065 + 0.003 * (1 - q * q) + 0.002 * sm(0.25, 0, v)); }, { lies: true, thick: 0.0052, core, swatch, tone: (u, v) => 1 - 0.14 * sm(0.09, 0, v) }),
     sheet(upto(6, -1, 1), upto(5), (u, v) => { const y = mix(0.4565, 0.4235, v), p = on(u * mix(0.0195, 0.0125, v), y, 0.0075 + 0.0095 * (1 - u ** 4) * sin(PI * mix(0.18, 0.86, v))); return p; }, { lies: true, thick: 0.006, core, swatch, tone: (u, v) => 0.98 - 0.12 * sm(0.75, 1, v) })];
 };
 const bowTie = (G, swatch) => {
@@ -186,9 +186,25 @@ export const topFolds = (kind) => once(`top-${kind}`, () => {
     [...SLACK, [0.15, 0.292, 0.12, 0.2, 0.064, 0.112, 0.019, 0.005, B], [0.158, 0.246, 0.144, 0.176, 0.108, 0.098, 0.0155, 0.0036, B], [-0.17, 0.068, 0.0, 0.03, 0.17, 0.066, 0.0145, 0.0048], [-0.115, 0.036, 0.015, 0.006, 0.146, 0.034, 0.013, 0.0042], [-0.13, 0.1, -0.04, 0.074, 0.08, 0.094, 0.0145, 0.0032], [0.236, 0.076, 0.19, 0.036, 0.12, 0.04, 0.0135, 0.0038, B], ...(tucked ? gathers(12, 40, 0.0038) : [[-0.13, -0.026, -0.03, -0.05, 0.09, -0.03, 0.0135, 0.0032], [0.045, -0.05, 0.062, -0.08, 0.058, -0.112, 0.0125, 0.0024, B]])]);
 });
 // Trousers: the crotch is at y .79, the knee at .42 and the hem at .1. x is straight across, the legs at .093 to .14.
-export const legFolds = () => once('legs', () => {
-  const stack = [[0.066, 0.196, 0.118, 0.168, 0.196, 0.192, 0.0115, 0.0056, B], [0.078, 0.158, 0.13, 0.136, 0.198, 0.162, 0.01, 0.005, B], [0.07, 0.236, 0.116, 0.214, 0.172, 0.22, 0.0125, 0.0036, B], [0.09, 0.128, 0.14, 0.118, 0.19, 0.132, 0.008, 0.0036, B]];
-  return bakeFolds({ x: [-0.28, 0.28], y: [0.05, 0.92] },
-    [...stack, [0.012, 0.74, 0.066, 0.758, 0.14, 0.808, 0.0125, 0.0048, B], [0.014, 0.71, 0.076, 0.708, 0.15, 0.744, 0.013, 0.0044, B], [0.022, 0.672, 0.07, 0.65, 0.13, 0.662, 0.0135, 0.0032, B], [0.172, 0.47, 0.12, 0.44, 0.052, 0.456, 0.015, 0.0036, B], [0.05, 0.42, 0.1, 0.396, 0.166, 0.412, 0.0145, 0.0034, B], [0.06, 0.56, 0.092, 0.5, 0.15, 0.468, 0.017, 0.0028, B], [0.066, 0.36, 0.11, 0.32, 0.17, 0.306, 0.016, 0.0026, B]],
-    [...stack, [0.02, 0.716, 0.082, 0.684, 0.156, 0.712, 0.0155, 0.0056, B], [0.026, 0.68, 0.086, 0.646, 0.14, 0.654, 0.015, 0.0038, B], [0.046, 0.462, 0.106, 0.436, 0.17, 0.462, 0.0125, 0.0052, B], [0.05, 0.43, 0.11, 0.404, 0.172, 0.424, 0.012, 0.0052, B], [0.056, 0.396, 0.108, 0.372, 0.162, 0.386, 0.0125, 0.0042, B], [0.054, 0.5, 0.1, 0.486, 0.166, 0.516, 0.0145, 0.0034, B], [0.066, 0.34, 0.12, 0.3, 0.168, 0.292, 0.016, 0.0028, B], [0.006, 0.79, 0.03, 0.75, 0.024, 0.7, 0.012, 0.004, B]]);
+/** `kind` is pressed, jeans or loose, and `v` is any number: no two pairs hang alike, and neither do the two legs of one, as he has his weight on the one and the cloth is slacker on the other. */
+export const legFolds = (kind, v) => once(`legs-${kind}-${v}`, () => {
+  let q = v * 41 + { pressed: 1, jeans: 13, loose: 29 }[kind]; const r = () => rnd(q++ + 0.37), stiff = { pressed: 0.62, jeans: 1.1, loose: 0.95 }[kind], jeans = kind === 'jeans', pressed = kind === 'pressed';
+  const leg = (s, back) => {
+    const slack = (s > 0) === (v % 2 === 0) ? 1 : 0.6, out = [];
+    const fold = (x0, y0, x1, y1, x2, y2, w, h, chance = 1) => { const j = (x, k) => x + k * (r() - 0.5), P = [j(x0, 0.014), j(y0, 0.03), j(x1, 0.024), j(y1, 0.034), j(x2, 0.016), j(y2, 0.03)], wide = w * (0.85 + 0.4 * r()), high = h * stiff * (0.7 + 0.55 * r()); if (r() > chance) return; out.push([...(s > 0 ? P : [-P[4], P[5], -P[2], P[3], -P[0], P[1]]), wide, high]); };
+    if (back) {
+      fold(0.016, 0.728, 0.08, 0.69, 0.16, 0.722, 0.0165, 0.0056); fold(0.03, 0.676, 0.09, 0.63, 0.15, 0.6, 0.019, 0.004 * slack); // under the seat
+      fold(0.176, 0.486, 0.13, 0.448, 0.082, 0.45, 0.0135, 0.0058); fold(0.046, 0.436, 0.092, 0.4, 0.148, 0.41, 0.0135, 0.0056); fold(0.176, 0.392, 0.13, 0.352, 0.076, 0.33, 0.016, 0.0042 * slack, 0.75); // behind the knee, from either side in turn
+      fold(0.072, 0.35, 0.13, 0.27, 0.176, 0.2, 0.021, 0.0036 * slack);
+    } else {
+      fold(0.012, 0.744, 0.07, 0.758, 0.148, 0.812, 0.0135, 0.005); fold(0.014, 0.708, 0.08, 0.7, 0.158, 0.742, 0.015, 0.0042, 0.8); if (jeans) fold(0.02, 0.672, 0.07, 0.655, 0.13, 0.67, 0.013, 0.0034);
+      fold(0.17, 0.7, 0.128, 0.58, 0.066, 0.48, 0.023, 0.0046 * slack); // the long one, from the hip to the inside of the knee
+      fold(0.176, 0.462, 0.13, 0.43, 0.07, 0.442, 0.0165, 0.0042); fold(0.05, 0.404, 0.1, 0.372, 0.15, 0.31, 0.02, 0.0038 * slack, 0.8);
+    }
+    // where it meets the shoe: one deep break, and in anything longer the cloth piles up over that, a little to one side each time
+    const side = r() < 0.5; const at = (y, w, h, c) => fold(side ? 0.196 : 0.066, y + 0.024, 0.13, y - 0.012, side ? 0.07 : 0.194, y + 0.01, w, h, c); at(0.158, 0.0135, back ? 0.005 : 0.0066); if (!pressed) fold(side ? 0.068 : 0.196, 0.218, 0.13, 0.196, side ? 0.168 : 0.098, 0.208, 0.0145, 0.0044 * slack); if (jeans) { fold(0.09, 0.128, 0.14, 0.116, 0.19, 0.13, 0.0085, 0.004); fold(side ? 0.19 : 0.07, 0.262, 0.13, 0.244, side ? 0.094 : 0.17, 0.25, 0.014, 0.0034 * slack, 0.7); }
+    if (pressed) for (const [y0, y1] of [[0.72, 0.36], [0.54, 0.12]]) { const x = (y) => mix(0.136, 0.1, sm(0.1, 0.72, y)); out.push([s * x(y0), y0, s * x((y0 + y1) / 2), (y0 + y1) / 2, s * x(y1), y1, 0.0052, 0.0034]); } // the crease he ironed into them
+    return out;
+  };
+  return bakeFolds({ x: [-0.28, 0.28], y: [0.05, 0.92] }, [...leg(1, false), ...leg(-1, false)], [...leg(1, true), ...leg(-1, true)]);
 });

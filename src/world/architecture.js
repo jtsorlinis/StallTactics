@@ -73,6 +73,10 @@ const shell = {
     float contact = texture2D(uContact, (pRoom.xy - vec2(uRoom.x, -${FRONT.toFixed(1)})) * uvScale).r;
     shade *= mix(contact, 1.0, step(0.5, side));
 
+    // The lamps are points, and a polished wall would throw each of them back as a white-hot blot. What hangs there is a shade, so it's a soft patch of light that the veins show through.
+    vec3 lamp = reflectedLight.directSpecular;
+    outgoingLight += lamp * (0.62 / (1.0 + 1.55 * max(lamp.r, max(lamp.g, lamp.b))) - 1.0);
+
     // A bank of light opposite the glazed tiles. Intersect the reflection ray
     // with it so the highlights slide over the uneven faces as the camera moves.
     float glazed = 1.0 - smoothstep(0.14, 0.46, roughnessFactor);
@@ -96,14 +100,19 @@ const shell = {
     shade *= texture2D(uContact, vec2(pRoom.x - uRoom.x, ${FRONT.toFixed(1)} - pRoom.z) * uvScale).r;`,
   ceil: `
     float edge = min(across, pRoom.z);
-    shade *= 1.0 - 0.38 * exp2(-3.0 * edge) - 0.16 * exp2(-22.0 * edge);`,
+    shade *= 1.0 - 0.38 * exp2(-3.0 * edge) - 0.16 * exp2(-22.0 * edge);
+`,
+  // The lamps that stand in for all the light in the room hang a little way below, where nobody sees a lamp. In an evenly lit ceiling each would burn a spot with nothing there to explain it.
+  even: `
+    vec3 burn = reflectedLight.directDiffuse + reflectedLight.directSpecular;
+    outgoingLight = reflectedLight.indirectDiffuse + reflectedLight.indirectSpecular + totalEmissiveRadiance + burn * (0.5 / (1.0 + 5.0 * max(burn.r, max(burn.g, burn.b))));`,
 };
 
 export function roomMaterials(s) {
   const uniforms = { uRoom: { value: new THREE.Vector4() }, uContact: { value: null }, uGlaze: { value: new THREE.Color() } };
   for (const [mat, part] of [[s.low, 'wall'], [s.high, 'wall'], [s.floor, 'floor'], [s.ceil, 'ceil']]) {
-    const before = mat.onBeforeCompile, key = mat.customProgramCacheKey();
-    mat.customProgramCacheKey = () => key + part;
+    const before = mat.onBeforeCompile, key = mat.customProgramCacheKey(), { even } = mat.userData;
+    mat.customProgramCacheKey = () => key + part + (even ? 'even' : '');
     mat.onBeforeCompile = function (shader, renderer) {
       before.call(this, shader, renderer);
       Object.assign(shader.uniforms, uniforms);
@@ -114,7 +123,7 @@ export function roomMaterials(s) {
         vec3 pRoom = cameraPosition + geometryPosition * mat3(viewMatrix);
         vec2 uvScale = ${SCALE.toFixed(1)} / vec2(textureSize(uContact, 0));
         float across = max(0.0, min(pRoom.x - uRoom.x, uRoom.y - pRoom.x)), shade = 1.0;
-        ${shell[part]}
+        ${shell[part]}${even ? shell.even : ''}
         outgoingLight *= mix(vec3(0.0, 0.023, 0.062), vec3(1.0), clamp(shade, 0.0, 1.0));
       }
       #include <opaque_fragment>`);

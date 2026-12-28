@@ -56,14 +56,16 @@ export function tube(parent, mat, pts, r, { closed = false, seg = 48, cast = tru
 }
 
 /**
- * A wall of slabs shows the same few over and over, as its picture repeats. So each is given some other place in the picture: `slab` says how big they are and how many there are each way.
- * Cuts a rectangle [left, bottom, right, top] up into its slabs, and says of each how far to shift the picture. Without a `slab` it's left whole.
+ * A wall of slabs shows the same few over and over, as its picture repeats. So each is given some other place in the picture, and hung another way round each time that place comes up again: `slab` says
+ * how big they are and how many there are each way. Cuts a rectangle [left, bottom, right, top] up into its slabs, and says of each which way the picture runs along it and up it, and how far to shift it.
+ * Without a `slab` it's left whole.
  */
 export function slabs([x0, y0, x1, y1], slab) {
-  if (!slab) return [[x0, y0, x1, y1, 0, 0]];
+  if (!slab) return [[x0, y0, x1, y1, 1, 0, 1, 0]];
   const { w, h, across, up } = slab, n = across * up, out = [];
   for (let i = Math.floor(x0 / w + 1e-6); i * w < x1 - 1e-6; i++) for (let j = Math.floor(y0 / h + 1e-6); j * h < y1 - 1e-6; j++) {
-    const k = (((i * 7 + j * 10) % n) + n) % n; out.push([Math.max(x0, i * w), Math.max(y0, j * h), Math.min(x1, (i + 1) * w), Math.min(y1, (j + 1) * h), ((k % across) - i) * w, (Math.floor(k / across) - j) * h]);
+    const at = i * 7 + j * 10, round = Math.floor(at / n), k = at - round * n, a = k % across, b = Math.floor(k / across), [across_, up_] = [[1, 1], [-1, -1], [-1, 1], [1, -1]][((round % 4) + 4) % 4];
+    out.push([Math.max(x0, i * w), Math.max(y0, j * h), Math.min(x1, (i + 1) * w), Math.min(y1, (j + 1) * h), across_, (across_ > 0 ? a - i : a + 1 + i) * w, up_, (up_ > 0 ? b - j : b + 1 + j) * h]);
   }
   return out;
 }
@@ -174,7 +176,7 @@ export const gloryTexture = () => cachedCanvas('glory', 512, 512, (c, w) => {
   for (let y = 0; y < w; y++) for (let x = 0; x < w; x++) {
     const p = x + 0.5 - r, q = y + 0.5 - r, d = Math.hypot(p, q) / r; if (d >= 0.97) continue;
     const a = (Math.atan2(q, p) / turn + 1) * 18, i = Math.round(a), short = i % 2, off = (Math.abs(a - i) * turn) / 18, soft = 0.018 + 0.05 * d + 0.006 / (d + 0.01);
-    const beam = 0.8 * fall(d, short ? 0.74 : 0.97) * ease(((short ? 0.075 : 0.12) - off) / soft / 2 + 0.5), glow = 0.8 * fall(d, 0.62) ** 1.3, much = 1 - (1 - beam) * (1 - glow), pale = ease(much / 0.7); im.data.set([255, 166 + 89 * pale, 80 + 175 * pale, 255 * much], (y * w + x) * 4); // gold where it's strong and amber where it's faint: faint yellow over something dark looks olive
+    const beam = 0.8 * fall(d, short ? 0.74 : 0.97) * ease(((short ? 0.075 : 0.12) - off) / soft / 2 + 0.5), glow = 0.8 * fall(d, 0.62) ** 1.3, much = 1 - (1 - beam) * (1 - glow); im.data.set([255, 255, 255, 255 * much], (y * w + x) * 4);
   } c.putImageData(im, 0, 0);
 });
 export const sparkTexture = () => cachedCanvas('spark', 128, 128, (c, w) => {

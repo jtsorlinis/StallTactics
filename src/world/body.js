@@ -35,28 +35,29 @@ const upperWeights = (w) => (x, y, z) => {
   return g ? [[B.spine, 1 - h], [B.hips, h * (1 - g)], [B.lhp, h * g * (1 - r)], [B.rhp, h * g * r]] : [[B.spine, 1 - a - h], [B.hips, h], [R ? B.rsh : B.lsh, a * (1 - e)], [R ? B.rel : B.lel, a * e]];
 };
 export const legWeights = (x, y, foot, seam = 0.9) => {
-  const t = (HJ - y) / CL, mid = (1 - sm(0.0, 0.065, abs(x))) * sm(0.24, 0.1, t), g = sm(-0.02, 0.11, t) * (1 - seam * mid), // the seam between the legs stays with the hips
+  const t = (HJ - y) / CL, mid = (1 - sm(0.0, 0.065, abs(x))) * sm(0.24, 0.1, t), g = (foot ? sm(-0.07, 0.17, t) : sm(-0.02, 0.11, t)) * (1 - seam * mid), // the seam between the legs stays with the hips
     k = sm(-0.075, 0.075, t - RIG.thigh), f = foot ? sm(0.155, 0.084, y) : 0, r = sm(-0.028, 0.028, x), out = [[B.hips, 1 - g]];
   for (const [s, hp, kn, ft] of [[1 - r, B.lhp, B.lkn, B.lft], [r, B.rhp, B.rkn, B.rft]]) if (s > 0.01) out.push([hp, g * s * (1 - k)], [kn, g * s * k * (1 - f)], [ft, g * s * k * f]);
   return out;
 };
 
 /**
- * Adds skinning, plus (for cloth) the position each point would have with arms hanging, which is where fabric is mapped from. The fourth number is how much it
- * belongs to the arm, which is where the armhole seam goes. What's cut from one of the other cloths is all mapped to its scrap.
+ * Adds skinning, plus (for cloth) where on the fabric each point was cut from: `fab` as part of the body, and `arm` as part of a sleeve, laid out as if the arms
+ * hung straight. The fourth number of `fab` is how much it belongs to the arm. Halfway is the armhole, where the shader goes from one to the other all at once, as
+ * a tailor does. What's cut from one of the other cloths is all mapped to its scrap.
  */
 export function weigh(geo, weights, shoulder = null) {
-  const p = geo.attributes.position, index = new Uint16Array(p.count * 4), weight = new Float32Array(p.count * 4), fab = shoulder === null ? null : new Float32Array(p.count * 4), own = geo.userData.swatch;
+  const p = geo.attributes.position, nor = geo.attributes.normal, index = new Uint16Array(p.count * 4), weight = new Float32Array(p.count * 4), fab = shoulder === null ? null : new Float32Array(p.count * 4), arm = fab && new Float32Array(p.count * 2), own = geo.userData.swatch;
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), y = p.getY(i), z = p.getZ(i); put(index, weight, i * 4, weights(x, y, z));
-    if (fab) { // measured round the body rather than straight through it, so stripes don't smear at the sides
+    if (fab) { // measured round the body rather than straight through it, so stripes don't smear at the sides, but straight up and over the tops of the shoulders, where they would all run into one line
       const [t, q] = armAt(x, y, z, shoulder), a = armW(t, q), s = Math.sign(x) || 1, lat = (abs(x) - shoulder - t * SA) * CA + (y - SHY + t * CA) * SA;
-      const round = 0.172 * Math.atan2(x / 0.19, abs(z) / 0.125 + 1e-4), sleeve = 0.2 + 0.0427 * Math.atan2(lat, abs(z) + 1e-4), k = own?.[i] ?? -1;
-      if (k === 99) fab.set([(y - SP - 0.4) * 1.05, x * 0.95 + 0.3 * z + 0.2, 1, 0], i * 4); else if (k >= 0) fab.set([swatchAt(k), -0.243, 1, 0], i * 4); else fab.set([round + (s * sleeve - round) * a, y + (SHY - t - y) * a - SP, z, a], i * 4);
+      const deep = abs(z) / 0.125, over = sm(0.3, 0.85, nor.getY(i)) * max(0, Math.sqrt(max(0, 1 - (x / 0.19) ** 2)) - deep), round = 0.172 * Math.atan2(x / 0.19, deep + over + 1e-4), sleeve = 0.2 + 0.0427 * Math.atan2(lat, abs(z) + 1e-4), k = own?.[i] ?? -1;
+      if (k === 99) fab.set([(y - SP - 0.4) * 1.05, x * 0.95 + 0.3 * z + 0.2, 1, 0], i * 4); else if (k >= 0) fab.set([swatchAt(k), -0.243, 1, 0], i * 4); else { fab.set([round, y - SP + 0.1 * over, z, a], i * 4); arm.set([s * sleeve, SHY - t - SP], i * 2); }
     }
   }
   geo.setAttribute('skinIndex', new BufferAttribute(index, 4)); geo.setAttribute('skinWeight', new BufferAttribute(weight, 4));
-  if (fab) geo.setAttribute('fab', new BufferAttribute(fab, 4));
+  if (fab) { geo.setAttribute('fab', new BufferAttribute(fab, 4)); geo.setAttribute('arm', new BufferAttribute(arm, 2)); }
   return geo;
 }
 

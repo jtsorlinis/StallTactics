@@ -22,6 +22,21 @@ vec3 nonPerturbedNormal = normal;`);
 // A pixel is shaded once, from its middle, even where a shape only touches its corner. On an edge thinner than a pixel the way it faces is then read off somewhere past the end of it, and the
 // bead along a gilt moulding breaks up into bright dots. This has it read inside the part that's covered.
 for (const chunk of ['normal_pars_vertex', 'normal_pars_fragment']) THREE.ShaderChunk[chunk] = THREE.ShaderChunk[chunk].replace('varying vec3 vNormal;', 'centroid varying vec3 vNormal;');
+// From across a room the steps of a rail along a wall are thinner than a pixel, light and dark by turns, and crawl along it as the camera moves. A material with a MOULD, which is the way its
+// shape faces taken as a whole, there takes the light as one piece, much as an eye would blend it. How many metres a pixel spans is the same all over the shape, whichever way each part of it is turned.
+// MOULDED is how much of its own shape it gives up: less for something as broad as a door frame, which would come out as flat as paint.
+THREE.ShaderChunk.normalmap_pars_fragment += `
+#ifdef MOULD
+  uniform mat3 normalMatrix;
+  #ifndef MOULDED
+    #define MOULDED 0.7
+  #endif
+#endif`;
+THREE.ShaderChunk.normal_fragment_maps += `
+#ifdef MOULD
+  { float span = abs( vViewPosition.z * dFdy( vViewPosition.y / vViewPosition.z ) ), whole = smoothstep( 0.003, 0.0075, span );
+    normal = nonPerturbedNormal = normalize( mix( normal, normalize( normalMatrix * MOULD ), MOULDED * whole ) ); roughnessFactor = mix( roughnessFactor, max( roughnessFactor, 0.5 ), whole ); diffuseColor.rgb *= 1.0 - 0.43 * MOULDED * whole; }
+#endif`;
 // Brushed metal draws its highlights out along two directions read off the texture coordinates. Where those are squashed, as on the thin edge of a plate, one direction comes out next to nothing
 // long and the highlight blows up into a lone green pixel. So for a material defined as SQUARED they're made square to each other and of full length, whatever the coordinates are like.
 THREE.ShaderChunk.lights_physical_fragment = THREE.ShaderChunk.lights_physical_fragment.replace('material.anisotropyB = tbn[ 1 ] * anisotropyV.x - tbn[ 0 ] * anisotropyV.y;', `$&

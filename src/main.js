@@ -44,7 +44,7 @@ async function main() {
   await Promise.race([document.fonts.load('900 40px "Overpass Variable"'), new Promise((r) => setTimeout(r, 2500))]);
   let engine;
   try { engine = new Engine(canvas); } catch (e) { console.error(e); boot.fail('This game needs WebGL 2, which this browser has turned off or doesn’t support.'); return; }
-  const rig = new LightRig(engine.scene, 2048), venues = new VenueCache(engine), fx = new Effects(engine.scene, engine.camera), cam = new CameraRig(engine);
+  const rig = new LightRig(engine.scene, 2048), venues = new VenueCache(engine), fx = new Effects(engine.scene, engine.camera, engine.renderer), cam = new CameraRig(engine);
   // Everyone is made now, so that no washroom waits for its crowd later. It is the slow part of loading, so each of them is a step of it.
   const rng = makeRng(7);
   for (const v of ['office', 'bar', 'airport', 'stadium', 'casino', 'orbital']) for (let i = 0; i < 5; i++) { await boot.step(); new Character(randomLook(v, rng)); }

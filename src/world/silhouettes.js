@@ -648,6 +648,24 @@ const made = new Map();
 /** A strip by name. Only the last two are kept: they are four megabytes each. */
 export function silhouettes(name) { let t = made.get(name); if (!t) { t = STRIPS[name](); for (const [k, old] of made) { if (made.size < 2) break; old.dispose(); made.delete(k); } } else made.delete(name); made.set(name, t); return t; }
 
+/** The next stop, as seen from the train: a platform on a lump of rock with nothing round it, a lamp still on, and somebody's case. The glow of the lamp is put in where it's seen. */
+let halt; export const lastStop = () => {
+  if (halt) return halt; const W = 1024, H = 512, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d'); let seed = 77; const r = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }, poly = (p, fill) => { g.fillStyle = fill; g.beginPath(); p.forEach(([x, y], i) => g[i ? 'lineTo' : 'moveTo'](x, y)); g.closePath(); g.fill(); }, bar = (x, y, w, h, fill, rr = 0) => { g.fillStyle = fill; g.beginPath(); g.roundRect(x, y, w, h, rr); g.fill(); };
+  // the rock, with the sun on its left
+  const under = [[96, 322], [132, 372], [214, 398], [268, 446], [372, 462], [442, 498], [548, 486], [640, 452], [742, 440], [822, 398], [900, 374], [934, 322]], rock = g.createLinearGradient(90, 300, 940, 480); rock.addColorStop(0, '#b9a7ad'); rock.addColorStop(0.34, '#6d5c72'); rock.addColorStop(0.72, '#37294a'); rock.addColorStop(1, '#22183a'); poly(under, rock); g.save(); g.clip();
+  for (let i = 0; i < 150; i++) { const x = 90 + 850 * r(), y = 320 + 180 * r(), s = 10 + 44 * r(), a = r() * 6.3, lit = r() < 0.62 - (x - 90) / 1500; poly([0, 1, 2, 3].map((k) => [x + s * (0.7 + 0.5 * r()) * Math.cos(a + k * 1.6), y + s * 0.62 * (0.7 + 0.5 * r()) * Math.sin(a + k * 1.6)]), lit ? `rgba(228,208,204,${0.05 + 0.15 * r()})` : `rgba(18,10,34,${0.08 + 0.22 * r()})`); }
+  const low = g.createLinearGradient(0, 330, 0, 500); low.addColorStop(0, 'rgba(20,12,40,0)'); low.addColorStop(1, 'rgba(20,12,40,.72)'); g.fillStyle = low; g.fillRect(0, 320, W, 200); g.restore();
+  // the platform: a brick face, a paved top and a white line to stand behind
+  const wall = g.createLinearGradient(140, 0, 890, 0); wall.addColorStop(0, '#a5705c'); wall.addColorStop(0.6, '#70464a'); wall.addColorStop(1, '#4a3040'); bar(150, 302, 730, 34, wall); g.fillStyle = 'rgba(30,14,24,.4)'; for (let j = 0; j < 3; j++) { g.fillRect(150, 312 + j * 9, 730, 1.6); for (let i = 0; i < 41; i++) g.fillRect(150 + i * 18 + (j % 2) * 9, 303 + j * 9, 1.6, 9); }
+  bar(140, 288, 750, 15, '#cfc6c4', 2); bar(140, 288, 750, 4, '#fbf6ee', 2); bar(140, 299, 750, 4, '#8d8290'); const pool = g.createRadialGradient(762, 292, 4, 762, 292, 170); pool.addColorStop(0, 'rgba(255,196,110,.95)'); pool.addColorStop(1, 'rgba(255,170,90,0)'); g.save(); g.beginPath(); g.rect(140, 286, 750, 50); g.clip(); g.fillStyle = pool; g.fillRect(560, 280, 400, 60); g.restore();
+  // the board with its name on
+  for (const x of [270, 598]) { bar(x, 128, 13, 162, '#e8e2dc'); bar(x + 8, 128, 5, 162, '#8f889a'); g.fillStyle = '#e8e2dc'; g.beginPath(); g.arc(x + 6.5, 124, 9, 0, 7); g.fill(); } bar(226, 142, 430, 108, '#fff7ea', 12); bar(234, 150, 414, 92, '#f0561d', 7); g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `900 92px ${FONT}`; g.fillText('NEVER', 441, 201);
+  // the lamp on its post, and what was left under it
+  bar(757, 160, 10, 130, '#2c2438'); bar(757, 160, 4, 130, '#8d7f96'); bar(750, 280, 24, 9, '#2c2438', 3); poly([[741, 162], [783, 162], [774, 124], [750, 124]], '#ffd58a'); poly([[741, 162], [783, 162], [780, 153], [744, 153]], '#fff3cf'); poly([[736, 127], [788, 127], [770, 110], [754, 110]], '#2c2438'); bar(758, 101, 8, 10, '#2c2438', 3); bar(738, 160, 48, 6, '#2c2438', 2);
+  bar(800, 250, 54, 38, '#2f9fa0', 6); g.fillStyle = 'rgba(0,30,40,.35)'; for (let i = 0; i < 5; i++) g.fillRect(808 + i * 10, 252, 2.4, 34); bar(800, 250, 54, 4, '#a5e6df', 2); g.strokeStyle = '#d7dbe4'; g.lineWidth = 3; g.strokeRect(816, 230, 22, 21); bar(803, 287, 7, 4, '#1a1428', 2); bar(844, 287, 7, 4, '#1a1428', 2);
+  halt = new THREE.CanvasTexture(cv); halt.colorSpace = THREE.SRGBColorSpace; halt.premultiplyAlpha = true; halt.anisotropy = 8; halt.userData = { shared: true }; return halt;
+};
+
 /** Clouds, ridges and ripples, all off one small picture of noise that repeats: soft noise twice over, a ridged one, and a fine one. */
 let noise; export const noiseMap = () => {
   if (noise) return noise; const n = 256, d = new Uint8Array(n * n * 4), a = field(4, 6), b = field(4, 6), c = field(4, 5), e = field(16, 4);

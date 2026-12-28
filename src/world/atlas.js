@@ -53,7 +53,10 @@ const texture = (data, w, h, format) => { const t = new THREE.DataTexture(data, 
 function* draw() {
   const { west, south, wide, tall } = MAP, r = dice(12);
   // where the land is
-  const W = 1024, H = 512, X = (e) => ((e - west) / wide) * W, Y = (n) => ((n - south) / tall) * H, g = sheet(W, H); g.fillStyle = '#fff'; for (const p of LAND) trace(g, p, r, X, Y); g.fillStyle = '#000'; for (const p of SEAS) trace(g, p, r, X, Y); g.fillStyle = '#fff'; for (let i = 0; i < ISLES.length; i += 3) { g.beginPath(); g.ellipse(X(ISLES[i]), Y(ISLES[i + 1]), (ISLES[i + 2] * W) / wide, (ISLES[i + 2] * 0.8 * H) / tall, 0, 0, 7); g.fill(); }
+  const W = 1024, H = 512, X = (e) => ((e - west) / wide) * W, Y = (n) => ((n - south) / tall) * H, g = sheet(W, H); g.fillStyle = '#fff'; for (const p of LAND) trace(g, p, r, X, Y); g.fillStyle = '#000'; for (const p of SEAS) trace(g, p, r, X, Y); g.fillStyle = '#fff'; const crag = dice(31); for (let i = 0; i < ISLES.length; i += 3) { // no two of the small islands alike: longer one way than the other, with bays
+    const p = [], turn = crag() * PI, long = 1.05 + 0.5 * crag(), R = ISLES[i + 2]; for (let k = 0; k < 9; k++) { const q = (k / 9) * 2 * PI, far = R * (0.62 + 0.62 * crag()), u = cos(q) * far * long, v = (sin(q) * far) / long; p.push(ISLES[i] + (u * cos(turn) - v * sin(turn)) * 1.24, ISLES[i + 1] + u * sin(turn) + v * cos(turn)); }
+    trace(g, p, crag, X, Y);
+  }
   const land = read(g, W, H), coast = soften(land.slice(), W, H, 1, 1); yield;
   // who has left the lights on: towns, the roads between those that are near each other, and any number of villages
   const light = new Float32Array(W * H), spot = (e, n, size, k) => { const x = X(e), y = Y(n), a = size * 2.6; for (let j = max(0, Math.ceil(y - a)); j <= min(H - 1, y + a); j++) for (let i = max(0, Math.ceil(x - a)); i <= min(W - 1, x + a); i++) { const d = 1 - sqrt((i - x) * (i - x) + (j - y) * (j - y)) / a; if (d > 0) light[j * W + i] += k * d * d * d * d; } };

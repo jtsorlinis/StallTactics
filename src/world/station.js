@@ -53,7 +53,7 @@ export function overheads(g, c, zs, xs) {
   const alloy = std(0x7d8aa0, 0.42, 0.6);
   several(g, hull(), std(0xe4ebf2, 0.38), xs.map((x) => [x, y, far + LAMP / 2]), false); several(g, cap(), std(0x46546e, 0.45, 0.2), xs.flatMap((x) => [[x, y, near], [x, y, far]]), false);
   several(g, cached('lamp-saddle', () => new RoundedBoxGeometry(0.11, 0.022, 0.1, 2, 0.006)), alloy, xs.flatMap((x) => zs.filter((z) => z < near).map((z) => [x, H - DEEP - 0.008, z])), false);
-  for (const x of xs) c.emitMesh(fit(g, glass(), glow(0xe2f6ff, 3), x, y, far + LAMP / 2, { cast: false }));
+  for (const x of xs) c.emitMesh(fit(g, glass(), glow(0xe2f6ff, 3), x, y, far + LAMP / 2, { cast: false })), c.streak(x, y, far + LAMP / 2, 0.04, 0xe2f6ff, 3);
   c.emitMesh(several(g, cached('lamp-led', () => new THREE.CircleGeometry(0.0062, 12)), glow(0x67ffb0, 2.4), xs.map((x) => [x + 0.046, y - 0.03, near + 0.029]), false));
 
   // something to hold on to, between one lamp and the next

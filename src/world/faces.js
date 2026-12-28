@@ -92,6 +92,8 @@ export function eyeMaterial(skin, side, tone) {
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.029, 0.012, 0.009), lash);
       `)
       .replace('#include <opaque_fragment>', `
+        // Under a coloured lamp the whites would look sore, so they take on less of its colour than the rest of him does.
+        vec3 white = vec3(1.0, 0.97, 0.91), luma = vec3(0.2126, 0.7152, 0.0722); outgoingLight = mix(outgoingLight, white * dot(outgoingLight, luma) / dot(white, luma), 0.6 * visibleEye * (1.0 - pupil) * (1.0 - lash));
         outgoingLight += lit * visibleEye * (1.0 - lash) * (1.8 * glint + 0.13 * (1.0 - pupil));
         #include <opaque_fragment>`);
   };

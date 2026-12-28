@@ -153,7 +153,9 @@ assert.ok(tip.distanceTo(rest) < 1e-5);
 const tie = hero.tie, points = tie.geometry.attributes, local = new Matrix4();
 const tail = Array.from({ length: points.position.count }, (_, i) => i).filter(i => points.skinWeight.getX(i) < 0.01);
 assert.ok(tail.length);
-for (const state of ['idle', 'dance', 'yikes', 'cough', 'shame', 'facepalm', 'relief', 'cheer']) {
+// It turns towards whoever is looking, so look from either side and from behind.
+for (const x of [0, -3, 3]) for (const state of ['idle', 'dance', 'yikes', 'cough', 'shame', 'facepalm', 'relief', 'cheer']) {
+  hero.watched = hero.root.localToWorld(new Vector3(x, 1.5, -1));
   hero.set(state);
   for (let i = 0; i < 90; i++) {
     hero.update(1 / 60);
@@ -162,10 +164,11 @@ for (const state of ['idle', 'dance', 'yikes', 'cough', 'shame', 'facepalm', 're
     local.copy(hero.spine.matrixWorld).invert().multiply(tie.matrixWorld);
     for (const k of tail) {
       tie.getVertexPosition(k, tip).applyMatrix4(local);
-      assert.ok(trunk(tip.x, tip.y, tip.z) > 0, `tie crossed his back during ${state}`);
+      assert.ok(trunk(tip.x, tip.y, tip.z) > 0, `tie crossed his back during ${state}, seen from ${x}`);
     }
   }
 }
+hero.watched = null;
 hero.dispose();
 
 // The heel and toe can lift water at the same time. Test the moving

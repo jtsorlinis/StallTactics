@@ -118,6 +118,30 @@ const shards = (n, s) => {
   };
 };
 
+/**
+ * The veins of a dark limestone, cracked long ago and healed with white: a few broad ones that lean one way, wander, swell and pinch, split at a narrow angle and thin out to nothing, each with a little
+ * cloud beside it, and a few hairs across them. Lines all of one width look like scratches. They're drawn, as noise only ever makes wisps. The picture is `n` pixels each way and repeats. Gives how white it is at a point, both ways from 0 to 1.
+ */
+const veined = (n, seed) => {
+  const c = Object.assign(document.createElement('canvas'), { width: n, height: n }).getContext('2d', { willReadFrequently: true }); let k = 0; const some = () => hash(k++, 5, seed), swing = () => some() - 0.5;
+  c.fillRect(0, 0, n, n); c.lineCap = 'round'; const lean = -0.62;
+  const line = (x, y, turn, long, wide, pale, kids) => {
+    let a = turn, bend = 0; const path = []; for (let i = 0; i <= long; i++) { bend = bend * 0.9 + swing() * 0.13; a += bend * 0.42 + swing() * 0.17 + (turn - a) * 0.06; path.push([x, y]); x += Math.cos(a) * 5; y += Math.sin(a) * 5; if (kids && some() < 0.011) line(x, y, a + (some() < 0.5 ? -1 : 1) * (0.25 + 0.4 * some()), long * (0.16 + 0.3 * some()), wide * (0.25 + 0.35 * some()), pale * 0.85, kids - 1); }
+    const swell = some() * 9, left = Math.min(...path.map((p) => p[0])), right = Math.max(...path.map((p) => p[0])), low = Math.min(...path.map((p) => p[1])), high = Math.max(...path.map((p) => p[1]));
+    for (let ox = -Math.ceil(right / n); ox <= 1 - Math.floor(left / n); ox++) for (let oy = -Math.ceil(high / n); oy <= 1 - Math.floor(low / n); oy++) for (const [fat, more, faint] of [[3.4, 9, 0.035], [1.9, 2.6, 0.12], [1, 0, 1]]) for (let i = 1; i < path.length; i++) {
+      const t = i / path.length, k = Math.min(1, t * 6, (1 - t) * 3.4) * (0.5 + 0.5 * Math.sin(i * 0.13 + swell) * Math.sin(i * 0.047 + swell * 2)) * (0.72 + 0.28 * Math.sin(i * 0.71 + swell * 3)); c.strokeStyle = `rgba(255,255,255,${(pale * faint * (0.35 + 0.65 * k)).toFixed(3)})`; c.lineWidth = Math.max(0.6, wide * (0.16 + 0.84 * k)) * fat + more;
+      c.beginPath(); c.moveTo(path[i - 1][0] + ox * n, path[i - 1][1] + oy * n); c.lineTo(path[i][0] + ox * n, path[i][1] + oy * n); c.stroke();
+    }
+  };
+  let i = 0, d; later(() => { // one line at a time: all of them at once is a hitch in the sign that covers the wait
+    if (i < 19) line(some() * n, some() * n, lean + swing() * 0.7, 110 + some() * 190, 3 + 11 * some() ** 1.4, 0.6 + 0.4 * some(), 2);
+    else if (i < 31) line(some() * n, some() * n, lean + 1.25 + swing() * 0.9, 26 + some() * 50, 1.1, 0.2 + 0.2 * some(), 0);
+    else d = c.getImageData(0, 0, n, n).data;
+    return i++ === 31;
+  });
+  return (x, y) => { const X = wrap(Math.floor(x * n), n), Y = wrap(Math.floor(y * n), n); return d[(Y * n + X) * 4] / 255; };
+};
+
 /** Glazed ceramic, checker, hex and slab tiles. */
 export function tiles(o) {
   const M = o.meters ?? 2;
@@ -127,7 +151,7 @@ export function tiles(o) {
   const nxw = Math.round(M / (o.hex ?? o.w)), nyw = Math.round(M / (o.h ?? o.w ?? 1)), wobble = field(18, 2), swirl = field(4096, 5), stain = field(5, 5), haze = field(4096, 2), grain = o.marble && field(4096, 4), hairs = o.marble && field(4096, 4), V = o.marble && rgb(o.vein);
   // Terrazzo: a few big pieces of stone, small ones in the gaps between them, and cement round it all. `stone` is [colour, how much of it there is], and the first are the commonest.
   const stone = o.stone?.map(([ink, share]) => [rgb(ink), share]), sand = stone && field(420), speck = stone && field(420);
-  const breccia = o.breccia && shards(128, 85);
+  const breccia = o.breccia && shards(128, 85), veins = o.marble === 'veined' && veined(2048, 31);
   const pick = (r) => { for (const q of stone) if ((r -= q[1]) < 0) return q[0]; return stone[0][0]; };
   // Each piece's own: whether it's there at all, how far its edge is worn back, where it's chipped square across one side and which way that faces, how light it is, and its colour.
   const bed = stone && [[Math.round(M / 0.058), 81, 0.62, 0.05], [Math.round(M / 0.023), 85, 0.5, 0.09]].map(([n, s, much, gap]) => ({ n, gap, at: shards(n, s), own: Array.from({ length: n * n }, (_, id) => {
@@ -160,6 +184,9 @@ export function tiles(o) {
       c = mix([c[0] * patina, c[1] * patina, c[2] * patina], V, Math.min(1, hair + 0.29 * seam + (0.45 + 0.35 * sand) * thread));
       c = mix(c, [0.97, 0.88, 0.72], thread * step(0.42, 0.63, mineral) * 0.53);
       rough += 0.025 * stria;
+    } else if (veins) {
+      const cloud = swirl(x / M * 6 + r * 40, y / M * 6 + r5 * 40, 11), white = veins(x / M / 2 + r, y / M / 2 + r5); // the block is twice as big as this, so that no vein turns up on two of the slabs
+      const s = 0.82 + 0.36 * cloud; c = mix([c[0] * s, c[1] * s, c[2] * s], V, white * (o.veinAmt ?? 0.9)); rough += 0.05 * (cloud - 0.5);
     } else if (o.marble) { // Every slab is cut from somewhere else in the block. A vein is where some slow noise, drawn out along the grain, passes through its middle value: so it wanders, swells, thins out and stops, and no two are alike.
       const u = x / M * 4 + r * 40, w = y / M * 4 + r5 * 40, wv = swirl(u, w, 11), fade = haze(u * 1.1 + 3, w * 1.1 + 8, 61), bend = (wv - 0.5) * 1.3 + (fade - 0.5) * 0.5, q = u * 0.82 + w * 0.57, along = w * 0.82 - u * 0.57;
       const S = 70 / (o.veinSharp ?? 14), a = Math.abs(grain(q * 1.45 + bend, along * 0.4 + bend * 0.5, 5) - 0.5), thick = 0.3 + 1.7 * step(0.42, 0.72, wv);
@@ -226,6 +253,38 @@ export function block(o) {
   }, { meters: M });
 }
 
+/**
+ * Vinyl tiles in two colours, laid by somebody in a hurry. Each has streaks of the other colour running one way or the other, a shade of its own, and lies at a slant too slight to see but for what it
+ * mirrors. A few have cracked, a few have lost a corner, and some were replaced out of another box.
+ */
+export function lino(o) {
+  const M = 2, W = 0.25, n = 8, A = rgb(o.color), B = rgb(o.color2), G = rgb(o.grout), mud = [0.2, 0.145, 0.1], fine = field(4096), broad = field(4096, 2), dirt = field(5, 3), rub = field(60), rag = field(4096, 2), T = Array.from({ length: n * n }, (_, k) => {
+    const i = k % n, j = (k / n) | 0, q = (s) => hash(i, j, s), odd = (i + j) & 1, box = q(11);
+    return { odd, turn: q(1) > 0.5, a: q(2) * 90, b: q(3) * 90, tone: box < 0.14 ? 0.74 + 0.1 * q(4) : box > 0.87 ? 1.16 : 0.94 + 0.12 * q(4), warm: (q(5) - 0.5) * 0.09, tx: (q(6) - 0.5) * 0.011, ty: (q(7) - 0.5) * 0.011, rough: (q(8) - 0.5) * 0.13, crack: q(12) > 0.93 ? 0.25 + 0.5 * q(13) : 0, lean: (q(14) - 0.5) * 0.7, chip: q(15) > 0.9 ? 0.03 + 0.035 * q(16) : 0, cx: q(17) > 0.5, cy: q(18) > 0.5 };
+  });
+  return bake((x, y) => {
+    const i = Math.min(n - 1, (x / W) | 0), j = Math.min(n - 1, (y / W) | 0), t = T[j * n + i], u = x - i * W, v = y - j * W, e = Math.min(u, W - u, v, W - v), a = t.turn ? v : u, b = t.turn ? u : v;
+    const f1 = step(0.68, 0.9, fine(a * 34 + t.a, b * 210 + t.b, 3)), f2 = step(0.52, 0.8, broad(a * 8 + t.b, b * 34 + t.a, 9)), rubbed = rub(x / M * 60, y / M * 60, 5), grime = step(0.5, 0.82, dirt(x / M * 5, y / M * 5, 77)) * 0.3 + (1 - step(0, 0.022, e)) * 0.26;
+    let c = t.odd ? mix(B, mud, f1 * 0.24 + f2 * 0.22) : mix(A, B, f1 * 0.17 + f2 * 0.09); const s = t.tone * (0.95 + 0.1 * rubbed); c = [c[0] * s * (1 + t.warm), c[1] * s, c[2] * s * (1 - t.warm)];
+    let r = 0.25 + t.rough + 0.14 * rubbed + 0.1 * f1, h = (u - W / 2) * t.tx + (v - W / 2) * t.ty; c = mix(c, [0.1, 0.08, 0.055], Math.min(0.8, grime)); r += grime * 0.45;
+    if (t.crack) { const d = Math.abs(b - W * t.crack - (a - W / 2) * t.lean - 0.016 * (rag(a * 40 + t.a, 0.5, 21) - 0.5)), k = 1 - step(0.0007, 0.002, d); c = mix(c, [0.05, 0.04, 0.03], k * 0.9); h -= k * 0.0012 - (b > W * t.crack ? 0.0005 : 0); r += k * 0.3; }
+    if (t.chip) { const d = (t.cx ? W - u : u) + (t.cy ? W - v : v) + 0.014 * (rag(a * 60 + t.b, b * 60, 27) - 0.5), k = 1 - step(t.chip - 0.0015, t.chip + 0.0015, d); c = mix(c, [0.19 + 0.05 * rubbed, 0.15 + 0.05 * rubbed, 0.105], k); h -= k * 0.0022; r = r + (0.92 - r) * k; }
+    const joint = 1 - step(0.0008, 0.0022, e); return { c: mix(c, G, joint * 0.85), h: h - joint * 0.0011, r: Math.min(1, r + joint * 0.5) };
+  }, { meters: M });
+}
+
+/** A suspended ceiling: mineral tiles, pricked and wormed all over to soak up the noise, laid in a grid of white metal strips. */
+export function suspended(o) {
+  const M = 2.4, W = 0.6, g = grid(W, W), A = rgb(o.color), T = rgb(o.strip), worm = field(64, 2), prick = field(300), lay = field(24, 2);
+  return bake((x, y) => {
+    let [i, j, e] = g(x, y); i = wrap(i, 4); j = wrap(j, 4); const r = hash(i, j, 3), turn = hash(i, j, 4) > 0.5, u = turn ? y : x, v = turn ? x : y;
+    const strip = 1 - step(0.0105, 0.0125, e), gap = (1 - strip) * (1 - step(0.0135, 0.019, e)), on = 1 - strip;
+    const hole = step(0.66, 0.78, worm(u / M * 64, v / M * 176, 5 + i + j * 4)) * 0.6 + step(0.78, 0.9, prick(x / M * 300, y / M * 300, 9)) * 0.45, tone = 0.975 + 0.035 * r + 0.02 * (lay(x / M * 24, y / M * 24, 2) - 0.5);
+    const s = tone * (1 - 0.2 * hole * on) * (1 - 0.42 * gap), c = strip > 0.5 ? T : [A[0] * s, A[1] * s, A[2] * s];
+    return { c, h: on * (-0.0032 * gap - 0.0011 * hole) + strip * 0.0004, r: strip > 0.5 ? 0.42 : 0.94 };
+  }, { meters: M, bump: 0.8 });
+}
+
 /** Sci-fi or cladding panels with seams, vents and bolts. */
 export function panels(o) {
   const M = o.meters ?? 2, w = o.w ?? 1, h = o.h ?? 0.5, g = grid(w, h, o.offset ?? 0);
@@ -264,7 +323,7 @@ export function plaster(o) {
 /** Bare boards running up the texture, each its own colour. The grain starts afresh where one board butts on to the next. */
 /** Two book-matched leaves of ash. Unlike the tiled surfaces, this fills a single door face. */
 export function veneer() {
-  const warp = field(12, 2), growth = field(52, 2), fibre = field(247), flax = rgb(0xe0b277), oak = rgb(0xaa6939);
+  const warp = field(12, 2), growth = field(52, 2), fibre = field(247), flax = rgb(0x9b8a75), oak = rgb(0x5f5042); // smoked, or the man in front of it, who is yellow, disappears into it
   return bake((x, y) => {
     const u = Math.abs(x - 0.5);
     const lean = warp(u * 9.5, y * 2.7, 15) - 0.5;

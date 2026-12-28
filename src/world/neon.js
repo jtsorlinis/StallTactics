@@ -31,14 +31,14 @@ export function wash(g, c, key, [x0, y0, x1, y1], from, colors, lit, { px = 0.01
   for (const [m, lo, hi] of skin ? [[skin, y0, y1]] : [[c.s.low, 0, c.split], [c.s.high, c.split, c.H]]) {
     const a = max(y0, lo), b = min(y1, hi); if (b - a < 0.02) continue;
     const geo = new THREE.BufferGeometry(), at = (x, y) => (skin ? [x, over - 0.003, y] : [x, y, 0.003]), P = [], U = [], A = [], I = []; // the picture on it goes wherever the wall's own does
-    for (const [xa, ya, xb, yb, dx, dy] of slabs([x0, a, x1, b], skin ? null : m.userData.slab)) { const n = P.length / 3; for (const y of [ya, yb]) for (const x of [xa, xb]) { P.push(...at(x, y)); U.push((x - x0) / w, (y - y0) / h); A.push(x + dx, y + dy); } I.push(n, n + 1, n + 2, n + 1, n + 3, n + 2); }
-    for (const [k, v, n] of [['position', P, 3], ['uv', U, 2], ['at', A, 2]]) geo.setAttribute(k, new THREE.Float32BufferAttribute(v, n)); geo.setIndex(I);
+    for (const [xa, ya, xb, yb, kx, dx, ky, dy] of slabs([x0, a, x1, b], skin ? null : m.userData.slab)) { const n = P.length / 3; for (const y of [ya, yb]) for (const x of [xa, xb]) { P.push(...at(x, y)); U.push((x - x0) / w, (y - y0) / h); A.push(x * kx + dx, y * ky + dy, kx, ky); } I.push(n, n + 1, n + 2, n + 1, n + 3, n + 2); }
+    for (const [k, v, n] of [['position', P, 3], ['uv', U, 2], ['at', A, 4]]) geo.setAttribute(k, new THREE.Float32BufferAttribute(v, n)); geo.setIndex(I);
     const p = new THREE.Mesh(geo, new THREE.ShaderMaterial({
       ...ADD, polygonOffset: true, polygonOffsetFactor: -1,
       uniforms: { tLight: { value: map }, tSkin: { value: m.map }, tBump: { value: m.normalMap }, uPer: { value: m.map.repeat.x }, uOne: { value: new THREE.Color(one) }, uTwo: { value: new THREE.Color(two) }, uSkin: { value: m.color }, uLit: { value: lit.color } },
-      vertexShader: 'attribute vec2 at; varying vec2 vUv, vAt; uniform float uPer; void main(){ vUv = uv; vAt = at * uPer; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-      fragmentShader: `varying vec2 vUv, vAt; uniform sampler2D tLight, tSkin, tBump; uniform vec3 uOne, uTwo, uSkin, uLit;
-        void main(){ vec4 l = texture2D(tLight, vUv); vec3 n = normalize(texture2D(tBump, vAt).xyz * 2. - 1.); gl_FragColor = vec4(texture2D(tSkin, vAt).rgb * uSkin * uLit * (uOne * max(0., dot(n, l.xyz)) + uTwo * l.a * n.z), 1.); }`,
+      vertexShader: 'attribute vec4 at; varying vec2 vUv; varying vec4 vAt; uniform float uPer; void main(){ vUv = uv; vAt = at * vec4(uPer, uPer, 1., 1.); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+      fragmentShader: `varying vec2 vUv; varying vec4 vAt; uniform sampler2D tLight, tSkin, tBump; uniform vec3 uOne, uTwo, uSkin, uLit;
+        void main(){ vec4 l = texture2D(tLight, vUv); vec3 n = normalize((texture2D(tBump, vAt.xy).xyz * 2. - 1.) * vec3(vAt.zw, 1.)); gl_FragColor = vec4(texture2D(tSkin, vAt.xy).rgb * uSkin * uLit * (uOne * max(0., dot(n, l.xyz)) + uTwo * l.a * n.z), 1.); }`,
     })); g.add(p); c.noReflect(p);
   }
 }

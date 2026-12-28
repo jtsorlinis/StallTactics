@@ -38,13 +38,15 @@ export function inPuddle(kind, x, z) {
   return THREE.DataUtils.fromHalfFloat(outlines().image.data[(j * N * KINDS + (kind % KINDS) * N + i) * 4]) < -0.005;
 }
 
-// p: metres from the middle. The film is `lip` wide from its edge to where it lies flat.
+// p: metres from the middle. Two centimetres in from its rounded lip the film lies flat, or nearly: it never stops trembling, and that is what tells it from glass.
 const SHAPE = /* glsl */`
   uniform sampler2D uEdge; uniform float uDrip; varying vec2 vPool;
   vec3 pool(out float cover, out float deep, out vec2 tilt) {
-    vec4 e = texture2D(uEdge, vPool); float d = e.r, aa = max(fwidth(d) * .75, 1e-4); cover = 1. - smoothstep(-aa, aa, d); deep = smoothstep(0., .07, -d);
-    float t = clamp(-d / .05, 0., 1.); tilt = e.gb * min((1. - t) / sqrt(max(1. - (1. - t) * (1. - t), .02)), 1.6) * step(t, .999);
+    vec4 e = texture2D(uEdge, vPool); float d = e.r, aa = max(fwidth(d) * .75, 1e-4); cover = 1. - smoothstep(-aa, aa, d); deep = smoothstep(0., .06, -d);
+    float t = clamp(-d / .02, 0., 1.); tilt = e.gb * min((1. - t) / sqrt(max(1. - (1. - t) * (1. - t), .02)), 1.6) * step(t, .999) * (1. - smoothstep(.0045, .0098, aa)); // from too far off to be seen as a curve, it isn't one
     vec2 p = (vec2(fract(vPool.x * ${KINDS}.), vPool.y) - .5) * ${SIZE.toFixed(3)} + vec2(.02, -.1); float r = length(p), age = mod(uDrip, 4.3), R = age * .34, w = (r - R) / .028; // now and then another drop
+    vec2 q = p + .02 * sin(p.yx * 19. + uDrip * .4); float px = length(fwidth(p)), calm = 1. / (1. + px * px * 900.);
+    tilt += deep * (vec2(.35, .94) * .05 * cos(dot(q, vec2(9.1, 24.4)) + uDrip * .62) + vec2(-.62, .78) * .042 * cos(dot(q, vec2(-22.3, 28.)) - uDrip * .81) + calm * vec2(.9, .43) * .036 * cos(dot(q, vec2(53., 25.)) + uDrip * 1.1));
     tilt += p / max(r, .01) * sin(w * 2.4) * exp(-w * w) * exp(-age * 2.3) * .3 * deep; return e.rgb;
   }`;
 
@@ -63,31 +65,40 @@ const RIPPLE = /* glsl */`
   }
 `;
 
-/** The two coats every puddle in a venue shares. */
-export function puddleMaterials(engine) {
-  const drip = { value: 0 }, edge = { value: outlines() };
+/** The two coats every puddle in a venue shares. `murk` is how much the liquid has in it to catch the light, from none to 1. On a dark floor a clear film shows nothing but the floor. */
+export function puddleMaterials(engine, murk = 0) {
+  const drip = { value: 0 }, edge = { value: outlines() }, uMurk = { value: murk };
   const steps = { value: [new THREE.Vector3(), new THREE.Vector3()] };
   const stain = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.ZeroFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
-    uniforms: { uEdge: edge, uDrip: drip },
+    uniforms: { uEdge: edge, uDrip: drip, uMurk },
     vertexShader: 'varying vec2 vPool; varying vec3 vAt; void main(){ vPool = uv; vec4 w = modelMatrix * vec4(position, 1.); vAt = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-    fragmentShader: `${SHAPE} varying vec3 vAt; void main(){ float cover, deep; vec2 tilt; float d = pool(cover, deep, tilt).r;
-      vec3 c = mix(vec3(.98, .92, .7), vec3(.95, .78, .36), deep); c *= 1. - .5 * (1. - smoothstep(.004, .02, abs(d + .013))); // light is bent away from just inside the lip...
-      float f = pow(1. - clamp(normalize(cameraPosition - vAt).y, 0., 1.), 2.2); c *= 1. - .62 * f; // what is mirrored isn't seen through
-      vec3 damp = vec3(1.) - vec3(.34, .36, .4) * (1. - smoothstep(0., .034, d)) * (1. - cover); gl_FragColor = vec4(mix(damp, c, cover), 1.); }`,
+    fragmentShader: `${SHAPE} uniform float uMurk; varying vec3 vAt; void main(){ float cover, deep; vec2 tilt; float d = pool(cover, deep, tilt).r, px = fwidth(d);
+      vec3 c = mix(vec3(1., .94, .7), vec3(1.12, .94, .4), deep) * (1. - uMurk * deep * vec3(.23, .21, .45)); float lip = max(.004, px * .6); c *= 1. - .3 * exp(-pow((d + .006) / lip, 2.)) * min(1., .009 / lip); // light is bent away from just inside the lip
+      float f = .1 + .9 * pow(1. - clamp(normalize(cameraPosition - vAt).y, 0., 1.), 2.2); c *= 1. - .5 * f; // what is mirrored isn't seen through
+      vec3 damp = vec3(1.) - vec3(.15, .16, .17) * (1. - smoothstep(0., .016, d)) * (1. - cover); gl_FragColor = vec4(mix(damp, c, cover), 1.); }`,
   });
-  const shine = engine.reflective(new THREE.MeshStandardMaterial({ color: 0x4d3604, roughness: 0.05, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, blending: THREE.AdditiveBlending, envMapIntensity: 1.2 }), { strength: 1.2, base: 0.1, haze: 0.12, distort: 0.35, power: 2.2, wet: true });
+  const shine = engine.reflective(new THREE.MeshStandardMaterial({ color: 0x33260a, roughness: 0.05, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, blending: THREE.AdditiveBlending, envMapIntensity: 1.2 }), { strength: 1.3, base: 0.1, haze: 0.08, distort: 1.1, power: 2.2, wet: true });
   const mirror = shine.onBeforeCompile;
   shine.onBeforeCompile = (s) => {
-    mirror(s); s.uniforms.uEdge = edge; s.uniforms.uDrip = drip; s.uniforms.uSteps = steps;
+    mirror(s); s.uniforms.uEdge = edge; s.uniforms.uDrip = drip; s.uniforms.uSteps = steps; s.uniforms.uMurk = uMurk;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vPool; varying vec3 vWet;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvPool = uv; vWet = (modelMatrix * vec4(transformed, 1.)).xyz;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vWet;\n${SHAPE}\n${RIPPLE}`)
-      .replace('#include <map_fragment>', 'float cover, deep; vec2 tilt; float rimAt = pool(cover, deep, tilt).r; if (cover < .004) discard; diffuseColor.a *= cover; diffuseColor.rgb *= .35 + .65 * deep;')
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform float uMurk; varying vec3 vWet;\n${SHAPE}\n${RIPPLE}`)
+      // What's in it is lit like anything else, all the way out to the lip and darker along it, so the edge stays crisp.
+      .replace('#include <map_fragment>', `float cover, deep; vec2 tilt; float rimAt = pool(cover, deep, tilt).r, brim = max(.005, fwidth(rimAt) * .7); if (cover < .004) discard; diffuseColor.a *= cover;
+        diffuseColor.rgb += uMurk * vec3(.175, .125, .008) * mix(.6, 1., smoothstep(0., .025, -rimAt)) * (1. - .6 * exp(-pow((rimAt + .006) / brim, 2.)) * min(1., .011 / brim));`)
       .replace('#include <normal_fragment_maps>', `
         vec2 wave = deep * (disturbance(vWet.xz, uSteps[0]) + disturbance(vWet.xz, uSteps[1]));
         normal = normalize((viewMatrix * vec4(tilt.x * .8 + wave.x, 1., -tilt.y * .8 + wave.y, 0.)).xyz);
       `)
-      .replace('#include <opaque_fragment>', 'outgoingLight += (diffuseColor.rgb * 2.2 + .16) * reflectedLight.directDiffuse / max(diffuse.g, .001) * diffuse.g * (1. - smoothstep(.003, .014, abs(rimAt + .026))); // ...and gathered into a bright line beyond it\n vec4 edge = texture2D(uEdge, vPool); vec2 near = normalize(cameraPosition.xz - vWet.xz); float fine = fwidth(rimAt), faces = dot(vec2(edge.g, -edge.b), near), gleam = .55 + .45 * sin(vWet.x * 23. + 2. * sin(vWet.z * 17.)); // the lamps overhead, drawn out along the side of the lip that leans your way, and more faintly on the far one\n outgoingLight += (directionalLights[0].color * .34 + .08) * cover * (1.3 * smoothstep(.15, .75, faces) * smoothstep(.12, .75, gleam) * smoothstep(max(.011, fine * 1.5), max(.004, fine * .4), abs(rimAt + max(.017, fine * 1.6))) + .5 * smoothstep(.2, .8, -faces) * smoothstep(max(.009, fine * 1.2), 0., abs(rimAt + max(.03, fine * 2.4))));\n#include <opaque_fragment>');
+      // Where it lies flat the mirror shows the room. Only the lip leans far enough to see past that.
+      .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\n radiance *= smoothstep(.12, .6, length(tilt));')
+      .replace('#include <opaque_fragment>', `
+        // The lamps overhead, drawn out along the side of the lip that leans your way. From further off the line is no thicker, only fainter.
+        vec4 edge = texture2D(uEdge, vPool); vec2 near = normalize(cameraPosition.xz - vWet.xz); float faces = dot(vec2(edge.g, -edge.b), near), wide = max(.0026, fwidth(rimAt) * .62), gleam = .5 + .5 * sin(vWet.x * 21. + 2. * sin(vWet.z * 15.) + faces * 3.);
+        vec3 lamp = directionalLights[0].color * .34 + .08; float at = (rimAt + .0055) / wide, back = (rimAt + .013) / wide;
+        outgoingLight += lamp * min(1., .011 / wide) * (1.5 * exp(-at * at) * smoothstep(.45, 1., faces) * smoothstep(.45, .95, gleam) + .25 * exp(-back * back) * smoothstep(.45, 1., -faces) * smoothstep(.55, .1, gleam));
+        #include <opaque_fragment>`);
   };
   shine.customProgramCacheKey = () => 'puddle';
   return { puddleStain: stain, puddleShine: shine, puddleDrip: drip, steps: steps.value };
@@ -159,4 +170,5 @@ export function caution(g, x, z, dir) {
     const dx = 0.125 * i * scale, dz = 0.153 * j * scale;
     g.shade.stamp(x + dx * cos(angle) + dz * sin(angle), -z + dx * sin(angle) - dz * cos(angle), 0.068 * scale, 0.047 * scale, 0.023, 0.036, 0.68);
   }
+  return a;
 }

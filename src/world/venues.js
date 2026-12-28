@@ -1,17 +1,18 @@
 // The venues: palette, surfaces, fixtures, dressing and lighting.
 import * as THREE from 'three';
-import { tiles, plaster, brick, block, panels, damask, concrete, shuttered, planks, veneer, canvasTexture, later } from '../core/textures.js';
+import { tiles, lino, plaster, brick, block, panels, damask, concrete, shuttered, planks, suspended, veneer, canvasTexture, later } from '../core/textures.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { box, cyl, ball, plane, tube, std, glow, drawMan, FONT, signTexture, glowTexture, ringGlow, ADD, OVER } from './kit.js';
 import { festoon, lettering, neon, pint } from './neon.js';
 import { cached } from '../core/sdf.js';
-import { adrift, ashStand, banner, basin, battens, bin, brushed, chandelier, coffer, cornice, cups, dryer, fit, keg, litter, painting, pendant, picture, plant, sconce, scrubbed, suitcase, towels } from './fittings.js';
+import { adrift, airVents, ashStand, banner, basin, battens, bin, brushed, carving, chandelier, coffer, cornice, cups, detectors, dryer, fit, keg, litEdge, litGlass, litter, painting, pendant, picture, plant, sconce, scrubbed, suitcase, towels, troffers } from './fittings.js';
 import gent from '../assets/portraits/gent.webp';
 import king from '../assets/portraits/king.webp';
 import { EXPRESS } from './express.js';
 import { orbit } from './scenery.js';
 import { atlasSome } from './atlas.js';
 import { pipe, sprinklers, stopcock, weathered } from './pipes.js';
+import { bill, employee, floorLine, loudBand, openMic, poster, stencil, stubs, teamwork } from './prints.js';
 import { hoses, overheads } from './station.js';
 
 for (const who of [gent, king]) picture(who); // sent for now, so that they're on the wall before anyone gets as far as the casino
@@ -70,30 +71,6 @@ function clerestory(g, c) {
   box(g, f, 0.15, 0.045, 3.77, x + 0.075, 2.075, 2.34, { cast: false, r: 0.007 });
 }
 
-function poster(g, draw, w, h, x, y, { frame = 0x1b1b1d, px = 512, z = 0.02, tilt = 0 } = {}) {
-  g.shade?.wall(x, y, w + 0.045, h + 0.045, 0.014, 0.069);
-  const tex = canvasTexture(px, Math.round(px * h / w), draw);
-  const p = new THREE.Group();
-  box(p, std(frame, 0.45), w + 0.06, h + 0.06, 0.03, 0, 0, 0, { r: 0.006 });
-  plane(p, std(0xffffff, 0.5, 0, { map: tex }), w, h, 0, 0, 0.0165);
-  p.position.set(x, y, z); p.rotation.z = tilt;
-  g.add(p);
-  return p;
-}
-/** The hero on a better day, as the firm's photographer caught him: tie straight, and in no hurry at all. */
-function employee(c, w, h) {
-  const disc = (x, y, rx, ry, fill, a = 0) => { c.fillStyle = fill; c.beginPath(); c.ellipse(x, y, rx, ry, a, 0, 7); c.fill(); }, shade = (x, y, r0, r1, ...stops) => { const g = c.createRadialGradient(x, y, r0, x, y, r1); stops.forEach(([at, col]) => g.addColorStop(at, col)); return g; }, shape = (fill, ...p) => { c.fillStyle = fill; c.beginPath(); p.forEach(([x, y], i) => c[i ? 'lineTo' : 'moveTo'](x, y)); c.closePath(); c.fill(); };
-  c.fillStyle = '#f5f0e3'; c.fillRect(0, 0, w, h); c.fillStyle = '#173a6b'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = `900 82px ${FONT}`; c.fillText('EMPLOYEE', w / 2, 66); c.font = `900 50px ${FONT}`; c.fillText('OF THE MONTH', w / 2, 124);
-  const X = w / 2, Y = 300, R = 112, L = 44, T = 160, B = 556; c.save(); c.beginPath(); c.rect(L, T, w - 2 * L, B - T); c.clip(); c.fillStyle = shade(X - 30, Y - 10, 30, 330, [0, '#c4e0ee'], [0.5, '#7fb2d0'], [1, '#35658f']); c.fillRect(0, T, w, B - T);
-  c.fillStyle = shade(X - 60, B - 80, 20, 250, [0, '#ffcf1f'], [0.6, '#f5ad06'], [1, '#cf7d02']); c.beginPath(); c.moveTo(X - 178, B); c.bezierCurveTo(X - 172, B - 78, X - 120, B - 96, X - 52, B - 106); c.lineTo(X + 52, B - 106); c.bezierCurveTo(X + 120, B - 96, X + 172, B - 78, X + 178, B); c.fill();
-  shape('#e5ded2', [X - 38, B - 124], [X + 38, B - 124], [X + 38, B - 100], [X - 38, B - 100]);
-  c.save(); c.beginPath(); c.moveTo(X - 15, B - 100); c.lineTo(X + 15, B - 100); c.lineTo(X + 34, B); c.lineTo(X - 34, B); c.clip(); c.fillStyle = '#1c3a86'; c.fillRect(X - 40, B - 110, 80, 120); for (let i = 0; i < 6; i++) { c.save(); c.translate(X, B - 104 + i * 25); c.rotate(-0.55); c.fillStyle = i % 2 ? '#e8b43a' : '#eef2f7'; c.fillRect(-60, 0, 120, 7); c.restore(); } c.restore();
-  shape('#16306f', [X - 19, B - 122], [X + 19, B - 122], [X + 12, B - 94], [X - 12, B - 94]); shape('#fbfaf6', [X - 38, B - 124], [X - 3, B - 112], [X - 30, B - 78], [X - 64, B - 104]); shape('#ece9e0', [X + 38, B - 124], [X + 3, B - 112], [X + 30, B - 78], [X + 64, B - 104]);
-  disc(X, Y, R, R, shade(X - 34, Y - 44, 6, R * 1.62, [0, '#ffe55c'], [0.42, '#ffcb14'], [0.78, '#f6a406'], [1, '#d97a02'])); for (const s of [-1, 1]) disc(X + s * 62, Y + 24, 30, 24, shade(X + s * 62, Y + 24, 0, 30, [0, 'rgba(245,86,20,.55)'], [1, 'rgba(245,86,20,0)'])); disc(X - 42, Y - 62, 24, 13, 'rgba(255,255,255,.85)', -0.6); disc(X - 2, Y - 84, 8, 5, 'rgba(255,255,255,.8)', -0.1);
-  c.strokeStyle = c.fillStyle = '#140b08'; c.lineCap = 'round'; c.lineWidth = 8; for (const s of [-1, 1]) { disc(X + s * 34, Y - 8, 12, 18, '#140b08'); disc(X + s * 34 - 4, Y - 15, 5, 6, '#fff'); disc(X + s * 34 + 4, Y + 1, 2.4, 3, '#fff'); c.beginPath(); c.moveTo(X + s * 20, Y - 42); c.quadraticCurveTo(X + s * 36, Y - 56, X + s * 54, Y - 44); c.stroke(); }
-  const grin = () => { c.beginPath(); c.moveTo(X - 36, Y + 34); c.quadraticCurveTo(X, Y + 48, X + 36, Y + 34); c.quadraticCurveTo(X + 26, Y + 76, X, Y + 76); c.quadraticCurveTo(X - 26, Y + 76, X - 36, Y + 34); c.closePath(); }; c.fillStyle = '#5a1212'; grin(); c.fill(); c.save(); c.clip(); c.fillStyle = '#fff'; c.fillRect(X - 40, Y + 30, 80, 22); disc(X, Y + 80, 22, 16, '#ec5a4c'); c.restore(); c.lineWidth = 6; c.lineJoin = 'round'; grin(); c.stroke(); c.restore();
-  const brass = c.createLinearGradient(90, 0, w - 90, 0); [['#b98a35', 0], ['#f3dd9a', 0.3], ['#cfa24a', 0.55], ['#ecd18a', 0.8], ['#a97c2c', 1]].forEach(([col, at]) => brass.addColorStop(at, col)); c.fillStyle = brass; c.fillRect(82, h - 86, w - 164, 56); c.fillStyle = '#7a5518'; for (const x of [96, w - 96]) disc(x, h - 58, 5, 5, '#7a5518'); c.fillStyle = '#3d2a0c'; c.font = `800 31px ${FONT}`; c.fillText('HOLDS IT TOGETHER', w / 2, h - 56);
-}
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 /** A screen of departures on two rods from the ceiling. All of them are real places. */
 function departures(g, c, x, y) {
@@ -175,40 +152,36 @@ export const VENUES = {
       low: surf(tiles({ w: 0.16, color: 0x2389a0, grout: 0xdfe9e8, gap: 0.0028, bevel: 0.01, depth: 0.0032, vary: 0.1, rough: 0.12, wobble: 0.0022, meters: 1.92 })),
       high: surf(plaster({ color: 0xf3ecdd })),
       floor: surf(tiles({ w: 0.6, color: 0xe6ded0, grout: 0xb3aa9b, gap: 0.0022, bevel: 0.003, depth: 0.0012, vary: 0.02, rough: 0.22, stone: [[0xd3c7b4, 0.34], [0xf3ede2, 0.2], [0xc4b49b, 0.19], [0xacbdba, 0.12], [0xd7b797, 0.09], [0x9a958c, 0.06]], meters: 2.4 })),
-      ceil: surf(tiles({ w: 0.6, color: 0xf3f2ec, grout: 0xc9c9c2, gap: 0.006, bevel: 0.004, rough: 0.9, vary: 0.015, meters: 2.4, px: 512 }), { emissive: 0xf3efe2, emissiveIntensity: 0.16 }),
+      ceil: surf(suspended({ color: 0xeeece4, strip: 0xfbfbf8 }), { emissive: 0xf3efe2, emissiveIntensity: 0.24, userData: { even: true } }),
       trim: std(0xf7f5ee, 0.4), door: surf(veneer()), frame: std(0xf7f5ee, 0.4),
-      porcelain: porcelain(), chrome: chrome(), cake: std(0x2f7fe0, 0.6), divider: std(0xd8a262, 0.45), dividerRail: std(0xf7f5ee, 0.3),
+      porcelain: porcelain(0xfbfcfa, { roughness: 0.12 }), chrome: chrome(), cake: std(0x2f7fe0, 0.6), divider: std(0xd8a262, 0.45), dividerRail: std(0xf7f5ee, 0.3),
     }),
     dress(g, c) {
       cans(g, c, VENUES.office, 0xfff0d0);
       clerestory(g, c);
-      for (const x of spread(c.left, c.right, 2.4)) {
-        for (const z of [1.5, 3.9]) { box(g, c.s.trim, 1.26, 0.03, 0.66, x, c.H - 0.005, z, { cast: false }); c.emitMesh(box(g, glow(0xf4fbff, z < 2 ? 3.4 : 2.2), 1.18, 0.02, 0.58, x, c.H - 0.018, z, { cast: false })); }
-      }
+      // Each lamp takes the place of two tiles, and everything else up there of one
+      const mid = Math.round(c.mid(0) / 0.6) * 0.6, inside = (x, w) => x - w > c.left + 0.05 && x + w < c.right - 0.05, lamps = Array.from({ length: 13 }, (_, i) => mid + (i - 6) * 2.4 + 1.2).filter((x) => inside(x, 0.6));
+      for (const z of [1.5, 3.9, 6.3, 8.7, 11.1]) { troffers(g, c, lamps, z, z < 2 ? 3.4 : 2.5); if (z < 5) for (const x of lamps) c.streak(x, c.H, z, 0.5, 0xf4fbff, 1.6); }
+      const spare = (i) => mid + i * 2.4 + 0.3; airVents(g, c, [[spare(-1), 2.7], [spare(1), 2.7], [spare(0), 7.5]].filter(([x]) => inside(x, 0.3))); detectors(g, c, [[spare(0), 2.1], [spare(1), 5.1]].filter(([x]) => inside(x, 0.3)));
       basin(g, c, c.s, c.far(0.8), { split: 2.0, glass: { lamps: [2.4, 2.4, 0.6, 0.3], warm: 0xfff6e6 }, soap: porcelain(0xf3f5f5), frame: std(0x9aa3a9, 0.46, 0.9) });
       dryer(g, porcelain(0xf3f5f5), std(0x23272d, 0.5), c.far(0.29), 1.32); bin(g, brushed(), c.far(0.33), 0.32); litter(g, c.far(0.52), 0.62, 0.038); plant(g, c.far(-0.06), 0.42, 0.92, { beside: c.far(0.33) });
-      poster(g, (x, w, h) => {
-        x.fillStyle = '#f6b83c'; x.fillRect(0, 0, w, h); x.fillStyle = '#e8873a'; x.beginPath(); x.arc(w / 2, h * 0.62, w * 0.34, 0, 7); x.fill();
-        drawMan(x, w * 0.2, h * 0.52, h * 0.42, '#173a6b'); drawMan(x, w * 0.8, h * 0.52, h * 0.42, '#173a6b');
-        x.fillStyle = '#173a6b'; x.textAlign = 'center'; x.font = `900 ${w * 0.15}px ${FONT}`; x.fillText('TEAMWORK', w / 2, h * 0.17);
-        x.font = `700 ${w * 0.066}px ${FONT}`; x.fillText('starts with personal space', w / 2, h * 0.9);
-      }, 0.6, 0.76, c.mid(-0.17), 2.686, { frame: 0xf7f5ee });
+      poster(g, teamwork, 0.6, 0.76, c.mid(-0.17), 2.686, { frame: 0xf7f5ee });
       clock(g, c.mid(0.2), 2.67, c); poster(g, employee, 0.5, 0.65, -c.dir * c.mid(0.44), 2.68, { frame: 0x6a4327 });
     },
   },
 
   bar: {
     sign: { bg: '#9c1f1a', fg: '#ffe9c2' }, accent: '#ff4fa3', model: 'classic', flush: 'valve', divider: 'wood', hall: 0xff8a3c,
-    split: 2.0, doorStyle: 'panel', metal: 0xb08d4c,
-    light: { hemi: [0xc4b8d6, 0x66503c, 0.92], key: [0xffdcb4, 2.9], env: 0.56, keyFrom: [-1.6, 5, 4.4], points: [{ color: 0xff3d93, i: 6, mid: -0.12, y: 2.42, z: 1.5, dist: 5 }, { color: 0x18d8c4, i: 6.5, mid: 0.3, y: 2.42, z: 0.8, dist: 5 }, { color: 0xffb066, i: 7.5, x: 0.5, y: 2.75, z: 2.7, dist: 9 }, { color: 0xffb066, i: 5, x: 0.08, y: 2.8, z: 1.5, dist: 6 }], down: { color: 0xffa24e, i: 9, every: 2.1, z: 1.75, y: 2.85, focus: 2.4 } },
+    split: 2.0, doorStyle: 'panel', metal: 0xb08d4c, murk: 1, // or its puddles are lost among the dark tiles
+    light: { hemi: [0xc8c0dc, 0x665a50, 0.92], key: [0xffe8ce, 2.9], env: 0.56, keyFrom: [-1.6, 5, 4.4], points: [{ color: 0xff3d93, i: 6, mid: -0.12, y: 2.42, z: 1.5, dist: 5 }, { color: 0x18d8c4, i: 6.5, mid: 0.3, y: 2.42, z: 0.8, dist: 5 }, { color: 0xffcfa0, i: 7.2, x: 0.5, y: 2.75, z: 2.7, dist: 9 }, { color: 0xffc48c, i: 5, x: 0.08, y: 2.8, z: 1.5, dist: 6 }], down: { color: 0xffbc80, i: 8.6, every: 2.1, z: 1.75, y: 2.85, focus: 2.4 } }, // any more amber than this and everybody in it turns orange, him first
     env: { room: 0x2a2028, floor: 0x1b1512, panels: [[0xffa75a, 9, 2, 1, 0, 2.6, 2.5], [0xff3f97, 7, 3, 1.2, -5, 1, 1], [0x21e0cc, 6, 2.4, 1.2, 5, 1, 1]] },
     grade: { sat: 1.18, contrast: 1.08, shadow: 0x0a0312, high: 0xfff6ea, vignette: 0.32, expose: 0.92 },
     surfaces: () => ({
       low: surf(tiles({ w: 0.2, h: 0.1, offset: 0.5, color: 0x1d6b48, grout: 0x1d1a16, gap: 0.0032, bevel: 0.012, depth: 0.004, vary: 0.16, rough: 0.14, wobble: 0.0035, grime: 0.55, meters: 2 })),
       high: surf(brick({ color: 0x7d3a2a, color2: 0x4d241c, grout: 0x2a211c })),
-      floor: surf(tiles({ w: 0.25, color: 0x2a282b, color2: 0xa0957f, pattern: 'checker', grout: 0x14110e, gap: 0.002, bevel: 0.004, depth: 0.0015, vary: 0.08, rough: 0.26, grime: 0.5, meters: 2 })),
+      floor: surf(lino({ color: 0x29272a, color2: 0xab9f87, grout: 0x120f0c })),
       ceil: surf(planks({ color: 0x6b4528, color2: 0x4a2d1a }), { emissive: 0x6b3f22, emissiveIntensity: 0.16 }), joist: overhead(0x3a2314, 0.12), trim: std(0x3a2013, 0.5), door: std(0x5b1d16, 0.45), frame: std(0x2c180e, 0.5),
-      porcelain: porcelain(0xf1ead6, { roughness: 0.3 }), chrome: chrome(0xcab892, 0.3), bagShine: 0.24, cake: std(0xff5fa2, 0.6), divider: std(0x9c5a2a, 0.42), dividerRail: std(0xe8b04a, 0.3, 0.7, { envMapIntensity: 1.6 }),
+      porcelain: porcelain(0xfffaf0, { roughness: 0.12 }), chrome: chrome(0xcab892, 0.3), bagShine: 0.2, bagLight: [0xd99468, 0x3a2622], cake: std(0xff5fa2, 0.6), divider: std(0x9c5a2a, 0.42), dividerRail: std(0xe8b04a, 0.3, 0.7, { envMapIntensity: 1.6 }),
     }),
     dress(g, c) {
       // joists, and a string of bulbs somebody put up one Christmas
@@ -222,11 +195,10 @@ export const VENUES = {
         halo(lamp, 0xff9b3d, 0.62, 0, -0.45, 0, 1.1, c).scale.y = 0.54; coneOfLight(lamp, 0xff9a48, 0.08, 0, -0.34, 0, 0.17, 1.15, 2.7, c);
         if (!calm) c.tick((_, t) => { lamp.rotation.z = Math.sin(t * 1.9 + x) * 0.035; lamp.rotation.x = Math.sin(t * 1.5 + x * 2) * 0.02; });
       }
-      neon(g, c, 'last-call', [[0xff2a86, lettering('LAST CALL', 0.27)]], c.mid(-0.12), 2.5, { k: 0.21 });
-      const [jar, beer, head] = pint(0.52); neon(g, c, 'pint', [[0x12e6cc, jar], [0xff8a12, beer], [0xbfe8ff, head]], c.mid(0.3), 2.52, { flicker: (f) => { const l = c.rig.points[1]; l.intensity = l.userData.base * (0.45 + 0.55 * f); }, k: 0.19 }); // and what it lights dims with it
-      const psu = c.mid(-0.12) + 0.99; box(g, std(0x141416, 0.55), 0.2, 0.09, 0.055, psu, 2.42, 0.03, { r: 0.012 }); tube(g, std(0x0e0d0c, 0.7), [[psu, 2.46, 0.03], [psu + 0.02, 2.7, 0.018], [psu - 0.01, c.H - 0.3, 0.018], [psu, c.H - 0.01, 0.018]], 0.006, { cast: false }); tube(g, std(0x0e0d0c, 0.7), [[psu - 0.09, 2.42, 0.02], [psu - 0.13, 2.375, 0.01], [psu - 0.16, 2.366, 0.012]], 0.0045, { seg: 12, cast: false }); // its transformer
-      const bill = (t1, t2, bg, fg) => (x, w, h) => { x.fillStyle = bg; x.fillRect(0, 0, w, h); x.fillStyle = fg; x.textAlign = 'center'; x.font = `900 ${w * 0.25}px ${FONT}`; x.fillText(t1, w / 2, h * 0.34); x.fillText(t2, w / 2, h * 0.54); x.fillRect(w * 0.12, h * 0.64, w * 0.76, 8); x.font = `700 ${w * 0.1}px ${FONT}`; x.fillText('FRI 9PM', w / 2, h * 0.8); };
-      poster(g, bill('LOUD', 'BAND', '#e9c33b', '#1c1512'), 0.42, 0.58, c.far(0.72), 1.55, { tilt: 0.05, frame: 0x15100d }); poster(g, bill('OPEN', 'MIC', '#c4432f', '#f5e6c8'), 0.36, 0.5, c.far(0.16), 1.72, { tilt: -0.07, frame: 0x15100d });
+      neon(g, c, 'last-call', [[0xff2a86, lettering('LAST CALL', 0.27)]], c.mid(-0.12), 2.64, { k: 0.21 }); c.streak(c.mid(-0.12), 2.64, 0.1, 0.8, 0xff2a86, 7); const foam = c.streak(c.mid(0.3), 2.71, 0.1, 0.14, 0x12e6cc, 8); c.streak(c.dir * (c.row / 2 + 1), 2.44, 0.1, 0.2, 0x18e078, 2); for (const x of spread(c.left, c.right, 2.1)) c.streak(x, c.H - 0.4, 1.75, 0.09, 0xffa04a, 9); // over the numbers, which are bigger on a phone
+      const [jar, beer, head] = pint(0.47); neon(g, c, 'pint', [[0x12e6cc, jar], [0xff8a12, beer], [0xbfe8ff, head]], c.mid(0.3), 2.71, { flicker: (f) => { const l = c.rig.points[1]; l.intensity = l.userData.base * (0.45 + 0.55 * f); foam(f); }, k: 0.19 }); // and what it lights dims with it
+      const psu = c.mid(-0.12) + 0.99; box(g, std(0x141416, 0.55), 0.2, 0.09, 0.055, psu, 2.56, 0.03, { r: 0.012 }); tube(g, std(0x0e0d0c, 0.7), [[psu, 2.6, 0.03], [psu + 0.02, 2.76, 0.018], [psu - 0.01, c.H - 0.3, 0.018], [psu, c.H - 0.01, 0.018]], 0.006, { cast: false }); tube(g, std(0x0e0d0c, 0.7), [[psu - 0.09, 2.56, 0.02], [psu - 0.13, 2.515, 0.01], [psu - 0.16, 2.506, 0.012]], 0.0045, { seg: 12, cast: false }); // its transformer
+      bill(g, loudBand, 0.44, 0.61, c.far(0.72), 1.55, { tilt: 0.05 }); poster(g, openMic, 0.36, 0.5, c.far(0.16), 1.72, { tilt: -0.07, frame: 0x15100d });
       bin(g, std(0x3b3f3c, 0.5, 0.7), c.far(0.5), 0.4, { liner: 0x16181b }); litter(g, c.far(0.74), 0.6);
       keg(g, c.far(0.02), 0.42, 0.9);
       // hot and cold, in copper gone brown, clipped to the bricks side by side
@@ -238,22 +210,22 @@ export const VENUES = {
   airport: {
     sign: { bg: '#ffc800', fg: '#14171c' }, accent: '#ffc800', model: 'modern', flush: 'sensor', divider: 'glass', hall: 0xf4fbff,
     split: 2.15, doorStyle: 'flush',
-    light: { hemi: [0xf4faff, 0x9aa3ad, 0.66], key: [0xffffff, 3.0], env: 0.62, points: [{ color: 0xdff1ff, i: 4, x: 0.5, y: 2.6, z: 2.6 }], down: { color: 0xfff2d8, i: 11, every: 0.96, z: 0.42, y: 2.6, focus: 4 } },
+    light: { hemi: [0xe2efff, 0x7a8794, 0.46], key: [0xf2f8ff, 4.4], keyFrom: [4.8, 4.4, 4.4], env: 0.5, points: [{ color: 0xdff1ff, i: 4, x: 0.5, y: 2.6, z: 2.6 }], down: { color: 0xfff2d8, i: 11, every: 0.96, z: 0.42, y: 2.6, focus: 4 } },
     env: { room: 0x8a98a5, floor: 0x7d858c, panels: [[0xffffff, 10, 8, 0.5, 0, 2.7, 2], [0xffffff, 8, 8, 0.5, 0, 2.7, -2], [0xffffff, 4, 2, 4, -5, 1, 3]] },
-    grade: { sat: 1.08, contrast: 1.07, shadow: 0x02060c, high: 0xfbfdff, vignette: 0.18, expose: 0.86 },
+    grade: { sat: 1.08, contrast: 1.07, shadow: 0x02060c, high: 0xfbfdff, vignette: 0.28, expose: 0.86 },
     surfaces: () => ({
-      low: surf(tiles({ w: 0.8, h: 0.4, color: 0x323a45, grout: 0x14181d, gap: 0.002, bevel: 0.002, depth: 0.0015, vary: 0.07, rough: 0.3, marble: true, vein: 0x56616f, veinAmt: 0.35, veinSharp: 8, meters: 1.6 })),
+      low: shuffled(surf(tiles({ w: 0.8, h: 0.8, color: 0x2e353f, grout: 0x14181d, gap: 0.002, bevel: 0.002, depth: 0.0015, vary: 0.07, rough: 0.16, marble: 'veined', vein: 0xc3ccd5, veinAmt: 0.72, meters: 2.4 })), 0.8, 0.8, 2.4),
       high: surf(panels({ w: 1.2, h: 0.6, color: 0xf1f3f5, color2: 0xe6eaee, seam: 0x9aa4ad, rough: 0.42, wear: 0.12, meters: 2.4 })),
       floor: surf(tiles({ w: 1, color: 0xaab2ba, grout: 0x7c848c, gap: 0.0014, bevel: 0.001, depth: 0.0006, vary: 0.03, rough: 0.14, stone: [[0x9ca6b0, 0.36], [0xbdc5cc, 0.27], [0x909ba5, 0.21], [0xd0d7dc, 0.11], [0x7a858f, 0.05]], meters: 2 })),
       ceil: overhead(0x8d99a4, 0.2), slat: overhead(0xf2f5f7, 0.3), trim: std(0xc3cbd2, 0.25, 1), skirt: std(0x8e979f, 0.5, 0.9), door: std(0xe7ebee, 0.35), frame: std(0xaab4bd, 0.28, 1),
-      porcelain: porcelain(0xffffff, { roughness: 0.14 }), chrome: chrome(), cake: std(0x34c3a2, 0.6),
-      divider: new THREE.MeshPhysicalMaterial({ color: 0xa8ecec, roughness: 0.28, transparent: true, opacity: 0.72, clearcoat: 1, metalness: 0, envMapIntensity: 1.4 }), dividerRail: glow(0x8ff3ea, 1.7), dividerChannel: std(0xb9c3cb, 0.34, 1, { envMapIntensity: 1.2 }),
+      porcelain: porcelain(0xffffff, { roughness: 0.14 }), chrome: chrome(), bagLight: [0xe9f3ff, 0x8f99a4], cake: std(0x34c3a2, 0.6),
+      divider: litGlass({ tint: 0xd6f1ec, edge: 0x4fe6c6, etched: 0.5, strength: 1.1 }), dividerRail: litEdge('#f2fffb', '#1fb795'), dividerChannel: std(0xb9c3cb, 0.34, 1, { envMapIntensity: 1.2 }),
     }),
     dress(g, c) {
       cans(g, c, VENUES.airport, 0xfff6e4); c.emit(c.s.dividerRail);
       c.emitMesh(box(g, glow(0xffe9bd, 3.2), c.right - c.left - 0.1, 0.03, 0.05, (c.left + c.right) / 2, 2.2, 0.07, { cast: false }));
       const shelf = c.s.trim.clone(); shelf.defines.GLINT = '1.1'; box(g, shelf, c.right - c.left, 0.1, 0.12, (c.left + c.right) / 2, 2.14, 0.06, { r: 0.004 }); // satin, or it mirrors a lamp that nobody can see
-      for (const z of [1.2, 2.5]) { box(g, c.s.trim, c.right - c.left, 0.04, 0.22, (c.left + c.right) / 2, c.H - 0.01, z, { cast: false }); c.emitMesh(box(g, glow(0xf2faff, 3.6), c.right - c.left, 0.02, 0.13, (c.left + c.right) / 2, c.H - 0.034, z, { cast: false })); }
+      for (const z of [1.2, 2.5]) { box(g, c.s.trim, c.right - c.left, 0.04, 0.22, (c.left + c.right) / 2, c.H - 0.01, z, { cast: false }); c.emitMesh(box(g, glow(0xf2faff, 3.6), c.right - c.left, 0.02, 0.13, (c.left + c.right) / 2, c.H - 0.034, z, { cast: false })); c.streak((c.left + c.right) / 2, c.H - 0.04, z, (c.right - c.left) / 2, 0xf2faff, 1.2); }
       c.emit(c.s.slat); many(g, c.s.slat, 0.05, 0.15, REACH - 2.75, spread(c.left, c.right, 0.3).map((x) => [x, c.H - 0.075, 2.75 + (REACH - 2.75) / 2]));
       // wayfinding board
       const tex = canvasTexture(1536, 256, (x, w, h) => {
@@ -262,7 +234,7 @@ export const VENUES = {
         x.lineWidth = 24; x.lineCap = 'square'; x.lineJoin = 'miter'; x.strokeStyle = '#14171c'; x.beginPath(); x.moveTo(1180, h / 2); x.lineTo(1400, h / 2); x.moveTo(1320, 52); x.lineTo(1400, h / 2); x.lineTo(1320, h - 52); x.stroke();
       });
       const sx = c.mid(0.02); const m = std(0xffffff, 0.5, 0, { map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.55 }); c.emit(m);
-      box(g, std(0x14171c, 0.4), 2.5, 0.46, 0.1, sx, 2.78, 0.2); plane(g, m, 2.4, 0.4, sx, 2.78, 0.2515); departures(g, c, Math.max(c.left + 0.98, Math.min(c.right - 0.98, sx - c.dir * 2.56)), 2.77);
+      box(g, std(0x14171c, 0.4), 2.5, 0.46, 0.1, sx, 2.73, 0.2); plane(g, m, 2.4, 0.4, sx, 2.73, 0.2515); departures(g, c, Math.max(c.left + 0.98, Math.min(c.right - 0.98, sx - c.dir * 2.56)), 2.77);
       dryer(g, std(0xa3acb4, 0.44, 0.5), std(0x1b1f25, 0.5), c.far(0.74), 1.32); bin(g, brushed(), c.far(0.74), 0.36); litter(g, c.far(0.5), 0.5);
       // a forgotten suitcase
       suitcase(g, 0xe2572b, c.far(0.1), 0.62, 0.5);
@@ -272,18 +244,18 @@ export const VENUES = {
   stadium: {
     sign: { bg: '#0d6b3c', fg: '#ffffff' }, accent: '#ff5a36', model: 'modern', flush: 'valve', divider: 'steel', hall: 0xfff4c9,
     split: 1.7, doorStyle: 'louvre',
-    light: { hemi: [0xe8f0e4, 0x6f6a5e, 0.64], key: [0xfff6d8, 3.2], env: 0.56, points: [{ color: 0xf2ffd8, i: 5, x: 0.18, y: 2.8, z: 1.4 }, { color: 0xf2ffd8, i: 5, x: 0.82, y: 2.8, z: 1.4 }], down: { color: 0xf4ffd6, i: 9, every: 1.3, z: 1.0, focus: 2.2 } },
+    light: { hemi: [0xe8f0e4, 0x6f6a5e, 0.64], key: [0xfff6d8, 3.2], env: 0.56, points: [{ color: 0xf2ffd8, i: 5, x: 0.18, y: 2.8, z: 1.4 }, { color: 0xf2ffd8, i: 5, x: 0.82, y: 2.8, z: 1.4 }], down: { color: 0xf4ffd6, i: 17, every: 2.6, z: 1.3, focus: 3.2 } },
     env: { room: 0x7c7f78, floor: 0x5b5a55, panels: [[0xf8ffe6, 9, 3, 0.5, -2, 2.7, 2], [0xf8ffe6, 9, 3, 0.5, 2, 2.7, 2], [0xffd9c0, 3, 2, 3, 5, 0, 3]] },
     grade: { sat: 1.12, contrast: 1.09, shadow: 0x040805, high: 0xfffef2, vignette: 0.26, expose: 0.86 },
     surfaces: () => { const floor = surf(concrete({ color: 0x9c9990, color2: 0x86837b, rough: 0.42, meters: 3 })), boards = shuttered({ color: 0xb3b1a3 }); return {
       low: surf(block({ color: 0xc02a30, color2: 0xa81f27, rough: 0.36 })), high: surf(block({ color: 0xeee8d8, color2: 0xe0d8c4, rough: 0.5 })),
-      floor, ceil: overhead(0xb4b2a4, 0.13, floor), rib: surf(boards, { emissive: 0xffffff, emissiveMap: boards.map, emissiveIntensity: 0.16 }),
+      floor, ceil: overhead(0xb4b2a4, 0.2, floor), rib: surf(boards, { emissive: 0xffffff, emissiveMap: boards.map, emissiveIntensity: 0.16 }),
       trim: std(0x1c2b4a, 0.45), door: std(0x1c3f7c, 0.42), frame: std(0x1c2b4a, 0.4),
-      porcelain: scrubbed(0xc6cdd8, 0.385, { anisotropy: 0.46, metalness: 0.87 }), chrome: chrome(0xcfd5d8, 0.22), cake: std(0xffd23b, 0.6), divider: std(0x1f4a94, 0.38), dividerRail: std(0xf4f1e6, 0.35),
+      porcelain: scrubbed(0xe1e6ea, 0.36, { anisotropy: 0.5, wall: 0xb5272c }), chrome: chrome(0xcfd5d8, 0.22), bagLight: [0xf6fff0, 0x83867c], cake: std(0xffd23b, 0.6), divider: std(0x1f4a94, 0.38), dividerRail: std(0xf4f1e6, 0.35),
     }; },
     dress(g, c) {
-      const near = c.rig.points[1], falter = (f) => { near.intensity = near.userData.base * (0.02 + 0.98 * c.rig.power) * (0.45 + 0.55 * f); };
-      battens(g, c, spread(c.left, c.right, 2.6).flatMap((x) => [[x, 1.35, 4, x > c.right - 2.4 && falter], [x, 4.5, 2.6]]), c.H - 0.185, weathered(0xdfe1d4, 0.46, 0, { emissive: 0xe8f0cc, emissiveIntensity: 0.2 }));
+      const near = c.rig.points[1], tubes = spread(c.left, c.right, 2.6), dims = tubes.flatMap((x) => [[1.35, 2.6], [4.5, 2]].map(([z, k]) => c.streak(x, c.H - 0.185, z, 0.6, 0xf6ffe2, k))), falter = (f) => { near.intensity = near.userData.base * (0.02 + 0.98 * c.rig.power) * (0.45 + 0.55 * f); dims.at(-2)(f); };
+      battens(g, c, tubes.flatMap((x) => [[x, 1.35, 4, x > c.right - 2.4 && falter], [x, 4.5, 2.6], [x, 7.35, 1.9]]), c.H - 0.185, weathered(0xdfe1d4, 0.46, 0, { emissive: 0xe8f0cc, emissiveIntensity: 0.2 }));
       // the underside of the stand: concrete ribs with a beam across them every few metres
       c.emit(c.s.rib); const bays = Math.max(1, Math.round((c.right - c.left) / 2.6)), W = c.right - c.left;
       const ribs = Array.from({ length: bays + 1 }, (_, i) => c.left + (W * i) / bays); many(g, c.s.rib, 0, 0, 0, ribs.map((x) => [x, c.H - 0.12, REACH / 2]), { geo: measured(0.24, 0.26, REACH, 0.012) }); many(g, c.s.rib, 0, 0, 0, [2.9, 6.1, 8.6, 11.8, 15].map((z) => [(c.left + c.right) / 2, c.H - 0.08, z]), { geo: measured(W, 0.17, 0.2, 0.012) });
@@ -291,11 +263,13 @@ export const VENUES = {
       const zinc = std(0x9aa09d, 0.45, 0.85); for (const x of ribs.slice(1, -1)) { tube(g, zinc, [[x + 0.128, c.H - 0.19, 0.02], [x + 0.128, c.H - 0.19, REACH - 1]], 0.0105, { seg: 1, cast: false }); box(g, zinc, 0.05, 0.085, 0.085, x + 0.142, c.H - 0.185, 1.35, { r: 0.008, cast: false }); tube(g, zinc, [[x + 0.15, c.H - 0.185, 1.35], [x + 0.24, c.H - 0.185, 1.35], [x + 0.27, c.H - 0.16, 1.35], [x + 0.27, c.H - 0.02, 1.35]], 0.0105, { seg: 14, cast: false }); }
       // the water main, slung from the ceiling, and the pipe that feeds the sprinklers
       const bay = W / bays, bracket = weathered(0xaab0ad, 0.5, 0.6), scarlet = weathered(0xd8402f, 0.42, 0.05), collar = weathered(0xc93a2c, 0.42, 0.05), wall = [c.left, c.right], from = (o, step = 1) => ribs.slice(0, -1).filter((_, i) => i % step === 0).map((x) => x + bay * o);
-      pipe(g, weathered(0xa3aaa7, 0.46, 0.6), bracket, wall, c.H - 0.31, 0.2, 0.055, { joint: 'flange', joints: from(0.24, 2), hold: 'rod', holds: from(0.5), far: 0.31 }); pipe(g, scarlet, collar, wall, c.H - 0.47, 0.1, 0.032, { joint: 'clamp', joints: from(0.7), holds: from(0.36) }); sprinklers(g, collar, chrome(0xd9c08a, 0.3), from(0.04).slice(1), c.H - 0.47, 0.1, 0.032);
-      const cloth = (txt, bg, fg, x, w) => banner(g, txt, (k, W, H) => { k.fillStyle = bg; k.fillRect(0, 0, W, H); k.fillStyle = fg; k.fillRect(0, 30, W, 11); k.fillRect(0, H - 41, W, 11); k.textAlign = 'center'; k.textBaseline = 'middle'; k.font = `italic 900 ${txt.length > 10 ? 108 : 132}px ${FONT}`; k.fillText(txt, W / 2, H / 2 + 11); }, w, x, 2.55, w > 2 ? 5 : 4);
-      cloth('HOLD THE LINE', '#16315f', '#ffd23b', c.mid(-0.16), 2.2); cloth('HALF TIME', '#ffd23b', '#16315f', c.mid(0.26), 1.7);
+      pipe(g, weathered(0xa3aaa7, 0.46, 0.6), bracket, wall, c.H - 0.31, 0.2, 0.055, { joint: 'flange', joints: from(0.24, 2), hold: 'rod', holds: from(0.5), far: 0.31 }); pipe(g, scarlet, collar, wall, c.H - 0.47, 0.1, 0.032, { joint: 'clamp', joints: from(0.7), holds: from(0.36) });
+      const cloth = (txt, bg, fg, x, w) => banner(g, txt, (k, W, H) => { k.fillStyle = bg; k.fillRect(0, 0, W, H); k.fillStyle = fg; k.fillRect(0, 27, W, 10); k.fillRect(0, H - 37, W, 10); k.textAlign = 'center'; k.textBaseline = 'middle'; k.font = `italic 900 ${txt.length > 10 ? 104 : 124}px ${FONT}`; k.fillText(txt, W / 2, H / 2 + 10); }, w, x, 2.768 - w * 0.11, { deep: 0.22, ties: w > 2 ? 5 : 4, over: { y: c.H - 0.47, z: 0.1, r: 0.032 } }), hung = [[c.legible(c.mid(-0.16), 2.2), 2.2], [c.legible(c.mid(0.26), 1.7), 1.7]];
+      cloth('HOLD THE LINE', '#16315f', '#ffd23b', ...hung[0]); cloth('HALF TIME', '#ffd23b', '#16315f', ...hung[1]);
+      sprinklers(g, collar, chrome(0xd9c08a, 0.3), from(0.04).slice(1).map((x) => { const [at, wide] = hung.find(([at, wide]) => Math.abs(x - at) < wide / 2 + 0.12) ?? [x, 0]; return wide ? at + (x < at ? -1 : 1) * (wide / 2 + 0.16) : x; }).filter((x) => !hung.some(([at, wide]) => Math.abs(x - at) < wide / 2 + 0.1)), c.H - 0.47, 0.1, 0.032); // one over a banner has been moved along
       bin(g, std(0x2c5fae, 0.45), c.far(0.66), 0.42);
-      cups(g, [[c.far(0.36), 0.3], [c.far(0.26), 0.78, 2.5], [c.far(0.0), 0.52, 0.55]]);
+      cups(g, [[c.far(0.36), 0.3], [c.far(0.26), 0.78, 2.5], [c.far(0.0), 0.52, 0.55], [c.mid(0.17 * c.dir), 3.42, 2.1]]); stubs(g, [[c.mid(-0.13 * c.dir), 2.62, 0.5], [c.mid(-0.44 * c.dir), 2.95, 2.3], [c.mid(0.24 * c.dir), 4.3, 4.1], [c.mid(-0.36 * c.dir), 4.15, 5.6], [c.mid(0.4 * c.dir), 2.75, 3.3]]);
+      floorLine(g, c, c.left + 0.3, c.right - 0.3, 2.5); stencil(g, c, 'WAY OUT', c.mid(-0.247 * c.dir), 3.5, 2.4, { dir: c.dir }); // well away from where he waits, and from the row of rules on a phone held sideways
       towels(g, std(0x2c5fae, 0.42), c.far(0.1), 1.36);
     },
   },
@@ -307,24 +281,24 @@ export const VENUES = {
     env: { room: 0x50301f, floor: 0x3b1a17, panels: [[0xffd591, 11, 1.4, 1.4, 0, 2.7, 2], [0xffc266, 8, 0.7, 1.6, -4, 0.8, 3], [0xffc266, 8, 0.7, 1.6, 4, 0.8, 3], [0xfff0d0, 3, 5, 1, 0, 1, 5]] },
     grade: { sat: 1.15, contrast: 1.08, shadow: 0x0b0304, high: 0xfff8ea, vignette: 0.3, expose: 0.92 },
     surfaces: () => { const high = surf(damask({ color: 0x4f0c19, color2: 0x7c2f27 })); return {
-      low: shuffled(surf(tiles({ w: 0.8, h: 1.0, color: 0x201f20, grout: 0x795e36, gap: 0.0022, bevel: 0.002, depth: 0.001, vary: 0.12, rough: 0.16, marble: true, breccia: true, vein: 0xbc924e, meters: 4 })), 0.8, 1, 4),
+      low: shuffled(surf(tiles({ w: 0.8, h: 1.2, color: 0x201f20, grout: 0x795e36, gap: 0.0022, bevel: 0.002, depth: 0.001, vary: 0.12, rough: 0.16, marble: true, breccia: true, vein: 0xbc924e, meters: 2.4 })), 0.8, 1.2, 2.4),
       high,
       floor: surf(tiles({ w: 0.5, color: 0xdacdb5, color2: 0x561720, pattern: 'checker', grout: 0xb08a3e, gap: 0.0022, bevel: 0.001, depth: 0.0006, vary: 0.04, rough: 0.1, marble: true, vein: 0xb39b7c, veinAmt: 0.5, veinSharp: 22, meters: 2 })),
       ceil: overhead(0xc89a86, 0.24, high), beam: overhead(0x48200f, 0.15, null, { roughness: 0.5 }), gilt: std(0xc8953c, 0.46, 1, { envMapIntensity: 1.25, emissive: 0x6b4210, emissiveIntensity: 0.3 }), trim: std(0xe0b04c, 0.24, 1, { envMapIntensity: 1.5 }), skirt: std(0xb98a38, 0.5, 0.95, { envMapIntensity: 1.2 }), door: std(0x3a1710, 0.32), frame: std(0xe0b04c, 0.24, 1, { envMapIntensity: 1.5 }),
-      porcelain: porcelain(0xfffaf0, { roughness: 0.1 }), chrome: chrome(0xf0bd55, 0.16), rim: std(0xf0bd55, 0.16, 1, { envMapIntensity: 1.8 }), cake: std(0xb3263a, 0.5), divider: porcelain(0x97162a, { roughness: 0.16 }), dividerRail: std(0xffca62, 0.22, 0.6, { envMapIntensity: 1.9 }),
+      porcelain: porcelain(0xfffaf0, { roughness: 0.1 }), chrome: chrome(0xf0bd55, 0.16), bag: 0x940f1d, bagShine: 0.5, bagLight: [0xff9474, 0xa9805a], rim: std(0xf0bd55, 0.16, 1, { envMapIntensity: 1.8 }), cake: std(0xb3263a, 0.5), divider: porcelain(0x97162a, { roughness: 0.16 }), dividerRail: std(0xffca62, 0.22, 0.6, { envMapIntensity: 1.9 }),
     }; },
     dress(g, c) {
-      const gold = c.s.trim, gilt = c.s.gilt, soft = gilt.clone(), beads = gilt.clone(), deep = 0.17, W = c.right - c.left, mid = (c.left + c.right) / 2;
+      const gold = c.s.trim, gilt = c.s.gilt, carved = carving(), soft = std(0xffffff, 0.55, 0, { map: carved, emissive: 0xffffff, emissiveMap: carved, emissiveIntensity: 0.3, envMapIntensity: 0.4 }), beads = gilt.clone(), deep = 0.17, W = c.right - c.left, mid = (c.left + c.right) / 2;
       // A coffered ceiling, with a flat border along the wall for the downlights. An odd number of bays, so that none of the beams runs over the chandelier
-      soft.defines.GLINT = '1.1'; for (const m of [c.s.beam, gilt, soft, beads]) c.emit(m); const lip = 0.92, wide = 0.22, span = 2.16, rows = 8, long = rows * span + wide / 2, bays = 2 * Math.round(W / 3.2) + 1, bay = W / bays, across = Array.from({ length: rows }, (_, i) => lip + span * (i + 0.5));
+      c.s.beam.defines.GLINT = '0.3'; soft.defines.GLINT = '1.1'; Object.assign(c.s.frame.defines, { GLINT: '0.9', MOULD: 'vec3( 0.0, 0.0, 1.0 )', MOULDED: '0.4' }); for (const m of [c.s.beam, gilt, soft, beads]) c.emit(m); const lip = 0.92, wide = 0.22, span = 2.16, rows = 8, long = rows * span + wide / 2, bays = 2 * Math.round(W / 3.2) + 1, bay = W / bays, across = Array.from({ length: rows }, (_, i) => lip + span * (i + 0.5));
       cans(g, c, VENUES.casino, 0xffe0b0, 5, deep); many(g, c.s.beam, W, deep, lip + wide / 2, [[mid, c.H - deep / 2, (lip + wide / 2) / 2]], { r: 0.004 });
       many(g, c.s.beam, wide, deep, long, Array.from({ length: bays + 1 }, (_, i) => [c.left + bay * i, c.H - deep / 2 + 0.001, lip + long / 2]), { r: 0.006 }); many(g, c.s.beam, W, deep, wide, across.map((z) => [mid, c.H - deep / 2, z + span / 2]), { r: 0.006 });
       many(g, soft, 0, 0, 0, Array.from({ length: bays }, (_, i) => across.map((z) => [c.left + bay * (i + 0.5), c.H - 0.001, z])).flat(), { geo: coffer(bay - wide, span - wide, deep) });
       fit(g, cornice(W), gilt, mid, c.H - deep, 0, { cast: false }); for (const [x, q] of [[c.left, 1], [c.right, -1]]) fit(g, cornice(REACH), gilt, x, c.H - deep, REACH / 2, { cast: false }).rotation.y = (q * Math.PI) / 2;
-      for (const x of [c.mid(-0.31), c.mid(0.31)]) { sconce(g, c, gold, x, 2.56); halo(g, 0xffb866, 0.34, x, 2.63, 0.22, 1.3, c); }
+      for (const x of [c.mid(-0.31), c.mid(0.31)]) { sconce(g, c, gold, x, 2.56); c.streak(x, 2.62, 0.14, 0.05, 0xffb866, 4); halo(g, 0xffb866, 0.34, x, 2.63, 0.22, 1.3, c); }
       // The founders. They sat for these in the game itself, and were painted over in strokes from broad to fine.
       for (const [who, x] of [[gent, -0.12], [king, 0.12]]) painting(g, gilt, beads, picture(who), 0.5, 0.654, c.mid(x), 2.65);
-      const [, glass, low] = chandelier(g, c, gilt, c.mid(0), c.H, lip + span / 2); c.emit(glass.material); halo(g, 0xffc27a, 0.42, c.mid(0), c.H + low + 0.17, lip + span / 2, 1.5, c).material.depthTest = false; // it's in the eye, not in the air, so a beam doesn't cut it off
+      const [, glass, low] = chandelier(g, c, gilt, c.mid(0), c.H, lip + span / 2); c.emit(glass.material); c.streak(c.mid(0), c.H + low + 0.2, lip + span / 2, 0.32, 0xffc27a, 6); halo(g, 0xffc27a, 0.42, c.mid(0), c.H + low + 0.17, lip + span / 2, 1.5, c).material.depthTest = false; // it's in the eye, not in the air, so a beam doesn't cut it off
       const brass = brushed(0xe0b04c, 0.25); ashStand(g, brass, c.far(0.66), 0.44); plant(g, c.far(0.05), 0.5, 1.07, { kind: 'palm', pot: brass, metal: true, beside: c.far(0.66) });
     },
   },
@@ -340,21 +314,21 @@ export const VENUES = {
       high,
       floor: surf(panels({ w: 1, h: 1, color: 0x475468, color2: 0x3f4b5e, seam: 0x0b111c, rough: 0.3, tread: true, wear: 0.4, metal: 0.4, meters: 2, bump: 0.7 })), ceil: overhead(0x5f7391, 0.26, high), rib: overhead(0x8ea2bd, 0.2, null, { roughness: 0.62 }),
       trim: std(0xe4ebf2, 0.35), door: std(0xd7dfe8, 0.3, 0.2), frame: std(0x26344d, 0.35, 0.5),
-      porcelain: porcelain(0xffffff, { roughness: 0.1 }), chrome: chrome(0xcfe0ee, 0.15), halo: glow(0x4fe3ff, 2.6), haloSpill: new THREE.MeshBasicMaterial({ color: new THREE.Color(0x2fc4ff).multiplyScalar(0.42), map: ringGlow(), ...ADD }), cake: std(0x31bdde, 0.31, 0.08, { emissive: 0x1594b8, emissiveIntensity: 0.58 }),
-      divider: new THREE.MeshPhysicalMaterial({ color: 0x54dcff, emissive: 0x1aa7d8, emissiveIntensity: 0.75, roughness: 0.15, opacity: 0.6, clearcoat: 1, ...OVER }), dividerRail: glow(0x7fefff, 2.2), dividerChannel: std(0xd3dde8, 0.35, 0.4),
+      porcelain: porcelain(0xffffff, { roughness: 0.1 }), chrome: chrome(0xcfe0ee, 0.15), bagLight: [0xdbe8ff, 0x3c5478], halo: glow(0x4fe3ff, 2.6), haloSpill: new THREE.MeshBasicMaterial({ color: new THREE.Color(0x2fc4ff).multiplyScalar(0.42), map: ringGlow(), ...ADD }), cake: std(0x31bdde, 0.31, 0.08, { emissive: 0x1594b8, emissiveIntensity: 0.58 }),
+      divider: litGlass({ tint: 0xbfeaff, edge: 0x2fc6ff, body: 0.1, strength: 1.5 }), dividerRail: litEdge('#ecfdff', '#2ab4ff', 2.1), dividerChannel: std(0xd3dde8, 0.35, 0.4),
     }; },
     dress(g, c) {
       c.emit(c.s.halo); c.emit(c.s.haloSpill); c.emit(c.s.divider); c.emit(c.s.dividerRail); c.emit(c.s.rib);
       overheads(g, c, [1.0, 3.2, 5.4, 7.6, 9.8, 12, 14.2, 16.4], spread(c.left, c.right, 1.9));
       // one long window, in a frame that has to hold the air in
-      const w = Math.min(c.right - c.left - 1.2, 7.4), cx = c.mid(0.02), n = Math.round(w / 1.5), pane = w / n, sky = orbit(cx, 2.66, pane, cx - w / 2);
+      const w = Math.min(c.row + 1.32, 7.4), cx = c.dir * Math.min(c.dir * c.mid(0.02), c.row / 2 + 0.37 - w / 2), n = 5, pane = w / n, sky = orbit(cx, 2.66, pane, cx - w / 2);
       const earthshine = new THREE.Color();
       c.tick((_, t) => {
         sky.uniforms.t.value = t % 7200;
         earthshine.set(0x8dcaff).multiplyScalar(calm ? 1.2 : 1.2 + 0.12 * Math.sin(t * 0.18));
         c.rig.throughGlass(cx - (w - pane) / 2, pane, n, 2.66, earthshine);
       });
-      const win = plane(g, sky, w, 0.86, cx, 2.66, 0.034); win.receiveShadow = false; const shell = fit(g, porthole(w, n), std(0x39404d, 0.4, 0.3), cx, 2.66, 0.03), seal = fit(g, porthole(w, n, true), std(0x0a0d13, 0.75), cx, 2.66, 0.03, { cast: false }); shell.receiveShadow = seal.receiveShadow = true;
+      c.streak(cx, 2.66, 0.05, w / 2, 0x8dcaff, 1.2); const win = plane(g, sky, w, 0.86, cx, 2.66, 0.034); win.receiveShadow = false; const shell = fit(g, porthole(w, n), std(0x39404d, 0.4, 0.3), cx, 2.66, 0.03), seal = fit(g, porthole(w, n, true), std(0x0a0d13, 0.75), cx, 2.66, 0.03, { cast: false }); shell.receiveShadow = seal.receiveShadow = true;
       many(g, std(0xb6c1cf, 0.42, 0.7), 0, 0, 0, Array.from({ length: n * 2 + 1 }, (_, i) => [-1, 1].map((q) => [cx - w / 2 + (pane * i) / 2, 2.66 + q * 0.47, 0.1])).flat(), { geo: cached('bolt', () => new THREE.SphereGeometry(0.015, 14, 8, 0, Math.PI * 2, 0, 1.15).rotateX(Math.PI / 2).translate(0, 0, -0.006)) });
       for (const [a, b] of c.runs) { c.emitMesh(box(g, glow(0x56e2ff, 2.6), b - a, 0.02, 0.03, (a + b) / 2, 0.1, 0.035, { cast: false })); spill(g, c, 0x2fd0ff, 0.62, a, b, { open: a > c.left ? -1 : 1 }); }
       hoses(g, c);

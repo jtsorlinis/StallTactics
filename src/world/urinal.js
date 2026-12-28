@@ -4,6 +4,7 @@ import { meshSDF, finer, cached, paint, box as sBox, ellipsoid, smin, smax } fro
 import { turned, swept, bar, welded } from '../core/forge.js';
 import { box, ball, plane, plateMaterial, signTexture, drawMan, FONT } from './kit.js';
 import { fit, plate } from './fittings.js';
+import { hookLights } from './lights.js';
 
 // Each is a solid and the hollow taken out of it, with how softly the one meets the other.
 const SOLID = {
@@ -16,10 +17,6 @@ const MODELS = {
   classic: (x, y, z) => Math.max(smax(SOLID.classic(x, y, z), -ellipsoid(x, y, z, 0, 0.965, 0.26, 0.158, 0.335, 0.19), 0.04), -z),
   modern: (x, y, z) => Math.max(smax(SOLID.modern(x, y, z), -sBox(x, y, z, 0, 1.005, 0.3, 0.148, 0.33, 0.215, 0.11), 0.028), -z),
   pod: (x, y, z) => Math.max(smax(SOLID.pod(x, y, z), -ellipsoid(x, y, z, 0, 1.02, 0.29, 0.165, 0.365, 0.2), 0.035), -z),
-};
-/** Near enough the same shapes for a shader to go by: a box and an egg, the middle of each and how far it goes either way. One that isn't wanted is under the floor. */
-export const OUTLINE = {
-  classic: [[0, 0.98, 0.095], [0.215, 0.43, 0.115], [0, 0.7, 0.17], [0.25, 0.255, 0.25]], modern: [[0, 0.95, 0.16], [0.2, 0.43, 0.19], [0, -9, 0], [1, 1, 1]], pod: [[0, -9, 0], [1, 1, 1], [0, 0.95, 0.14], [0.24, 0.51, 0.262]],
 };
 // The curved classic back is higher and narrower than the stainless one.
 // Keep the stem on the flat, with the black seal following the rolled edge.
@@ -151,8 +148,8 @@ let film; const filmNormals = () => {
   film = new THREE.DataTexture(px, n, n); film.wrapS = film.wrapT = THREE.RepeatWrapping; film.magFilter = THREE.LinearFilter; film.minFilter = THREE.LinearMipmapLinearFilter; film.generateMipmaps = true; film.anisotropy = 4; film.userData.shared = true; film.needsUpdate = true; return film;
 };
 /** A band of tape from the wall, round the front and back to the wall, where a hand's breadth of each end is pressed down flat. */
-const band = (name, key, y0, slope, l = -0.42, r = 0.42) => cached(`${key}-${name}`, () => {
-  const N = 96, w = 0.048, at = relief(name), P = 9, line = [...Array(P).fill(0.0035), ...taut(Array.from({ length: N + 1 - 2 * P }, (_, k) => { const x = l + ((r - l) * (k + P)) / N; return k === 0 || k === N - 2 * P ? 0.0035 : at(x, y0 + slope * x, 2) + 0.005; })), ...Array(P).fill(0.0035)];
+const band = (name, key, y0, slope, l = -0.455, r = 0.455) => cached(`${key}-${name}`, () => {
+  const N = 104, w = 0.048, at = relief(name), P = 13, line = [...Array(P).fill(0.0035), ...taut(Array.from({ length: N + 1 - 2 * P }, (_, k) => { const x = l + ((r - l) * (k + P)) / N; return k === 0 || k === N - 2 * P ? 0.0035 : at(x, y0 + slope * x, 2) + 0.005; })), ...Array(P).fill(0.0035)];
   // The stripes keep their pitch round the sides, where most of the run is away from the wall.
   const length = [0], dx = (r - l) / N;
   for (let i = 1; i <= N; i++) length.push(length[i - 1] + Math.hypot(dx, slope * dx, line[i] - line[i - 1]));
@@ -187,6 +184,26 @@ const tape = () => signTexture('tape', 512, 48, (c, w, h) => {
   for (let x = -60; x < w; x += 64) { c.beginPath(); c.moveTo(x, h); c.lineTo(x + 32, h); c.lineTo(x + 64, 0); c.lineTo(x + 32, 0); c.fill(); }
 });
 let bagMat, paperMat, juniorMat, tapeMat, patchMat;
+/**
+ * The plastic of a bin bag. It's black, so all there is to see is what each crease reflects: the lamps in thin bright lines wherever it's stretched, and the floor in a dull sheen underneath. Real light only
+ * finds a few of the creases, and in a dim room the rest of the bag would be a hole in the wall, so the lamps and the floor are painted in for it to mirror. `lamp` and `floor` are the colours of those.
+ */
+const film_ = () => {
+  const m = new THREE.MeshPhysicalMaterial({ color: 0x121417, roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.2, normalMap: filmNormals(), normalScale: new THREE.Vector2(0.4, 0.4), clearcoatNormalMap: filmNormals(), clearcoatNormalScale: new THREE.Vector2(0.38, 0.38), side: THREE.DoubleSide, envMapIntensity: 1.5 });
+  const lamp = (m.userData.lamp = { value: new THREE.Color() }), floor = (m.userData.floor = { value: new THREE.Color() });
+  m.onBeforeCompile = (s) => {
+    hookLights(s); Object.assign(s.uniforms, { uLamp: lamp, uFloor: floor }); s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+      uniform vec3 uLamp, uFloor;
+      float lit_(float v, float at, float half_, float soft_) { return min(1.3, 2.4 * half_ / (half_ + soft_)) * smoothstep(at - half_ - soft_, at - half_ + soft_, v) * (1. - smoothstep(at + half_ - soft_, at + half_ + soft_, v)); } // spread over more creases, there's less of it on each`)
+      .replace('#include <opaque_fragment>', `
+        vec3 to = inverseTransformDirection(reflect(-geometryViewDir, geometryClearcoatNormal), viewMatrix); float give = .018 + min(.24, 5. * length(fwidth(geometryClearcoatNormal)));
+        vec3 room = uFloor * smoothstep(.12, -.35, to.y) * (.55 + .45 * smoothstep(-1., -.3, to.y)) * .42 + uLamp * (.04 + .05 * smoothstep(-.1, .5, to.y));
+        room += uLamp * (9.5 * lit_(to.y, .46, .03, give) + 7. * lit_(to.y, .79, .04, give) + 6.5 * lit_(abs(to.x), .7, .026, give) * smoothstep(-.75, .1, to.y)) * smoothstep(-.5, .1, to.z);
+        float edge = pow(1. - clamp(dot(geometryClearcoatNormal, geometryViewDir), 0., 1.), 4.);
+        outgoingLight += room * (.048 + .1 * edge);
+        #include <opaque_fragment>`);
+  }; m.customProgramCacheKey = () => 'bin-bag'; return m;
+};
 
 // Water running down the back of the bowl, hugging an ellipsoid inside each model's hollow.
 const HOLLOW = { classic: [0.965, 0.26, 0.152, 0.325, 0.183], modern: [1.0, 0.3, 0.14, 0.325, 0.206], pod: [1.02, 0.29, 0.158, 0.355, 0.193] };
@@ -264,13 +281,13 @@ export function buildUrinal(m, slot) {
     plane(g, juniorMat, 0.3, 0.3, 0, 1.36, 0.014);
   }
   if (slot.broken) {
-    bagMat ??= new THREE.MeshPhysicalMaterial({ color: 0x0b0c0e, roughness: 0.36, clearcoat: 1, clearcoatRoughness: 0.2, normalMap: filmNormals(), normalScale: new THREE.Vector2(0.34, 0.34), clearcoatNormalMap: filmNormals(), clearcoatNormalScale: new THREE.Vector2(0.24, 0.24), side: THREE.DoubleSide, envMapIntensity: 1.5 });
+    bagMat ??= film_(); const [lamp, floor] = m.bagLight ?? [0xfff2dc, 0x77736a]; bagMat.userData.lamp.value.setHex(lamp); bagMat.userData.floor.value.setHex(floor); bagMat.color.setHex(m.bag ?? 0x121417); // black, unless the wall behind it is
     paperMat ??= new THREE.MeshStandardMaterial({ map: paperSign(), roughness: 0.92, side: THREE.DoubleSide });
     tapeMat ??= new THREE.MeshPhysicalMaterial({ map: tape(), roughness: 0.4, clearcoat: 0.5, clearcoatRoughness: 0.3, side: THREE.DoubleSide }); tapeMat.map.wrapS = THREE.RepeatWrapping;
     patchMat ??= new THREE.MeshStandardMaterial({ color: 0x3f7fc4, roughness: 0.6, side: THREE.DoubleSide });
     for (const x of [bagMat, paperMat, tapeMat, patchMat]) x.userData.shared = true; const gloss = m.bagShine ?? 1; bagMat.envMapIntensity = 1.5 * gloss; bagMat.clearcoat = gloss; bagMat.specularIntensity = 0.4 + 0.6 * gloss; // neon on it at full strength makes it foil
     fit(g, bag(m.model), bagMat); fit(g, cached('bag-knot', () => turned([[0.03, 1.436], [0.047, 1.438, 0.006], [0.047, 1.466, 0.006], [0.03, 1.468]], { around: 24 })), tapeMat, 0, 0, knotZ(m.model), { cast: false });
-    fit(g, band(m.model, 'bag-tape-a', 1.262, 0.26), tapeMat, 0, 0, 0, { cast: false }); fit(g, band(m.model, 'bag-tape-b', 0.755, -0.17), tapeMat, 0, 0, 0, { cast: false });
+    fit(g, band(m.model, 'bag-tape-a', 1.262, 0.26), tapeMat); fit(g, band(m.model, 'bag-tape-b', 0.755, -0.17), tapeMat);
     fit(g, paper(m.model), paperMat); fit(g, patches(m.model), patchMat, 0, 0, 0, { cast: false });
   }
   return g;

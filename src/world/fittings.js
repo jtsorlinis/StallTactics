@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { meshSDF, cached, paint, box as sBox, ellipsoid, smin, smax, hypot } from '../core/sdf.js';
 import { turned, swept, run, bar, welded } from '../core/forge.js';
-import { box, plane, std, glow, signTexture, plateMaterial, FONT } from './kit.js';
+import { ADD, OVER, box, plane, std, glow, glowTexture, signTexture, plateMaterial, FONT } from './kit.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { canvasTexture } from '../core/textures.js';
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -16,13 +16,29 @@ export function fit(parent, geo, mat, x = 0, y = 0, z = 0, { cast = true } = {})
 /** Satin steel, or brass: brushed one way, so that its highlights are drawn out the other. */
 export const brushed = (color = 0xb9c0c5, roughness = 0.46, o = {}) => { const m = new THREE.MeshPhysicalMaterial({ color, roughness, metalness: 1, anisotropy: 0.6, anisotropyRotation: PI / 2, envMapIntensity: 1.2, ...o }); m.defines.SQUARED = ''; return m; }; // see lights.js
 
-/** Sheet steel, scrubbed up and down with something coarse: what it mirrors is smeared out sideways, and close to the strokes show. The geometry's uv is in metres, with v going up. */
-export const scrubbed = (color, roughness, o = {}) => {
-  const m = new THREE.MeshPhysicalMaterial({ color, roughness, metalness: 1, anisotropy: 0.65, anisotropyRotation: 0, envMapIntensity: 1.35, ...o });
+/**
+ * Sheet steel, scrubbed up and down with something coarse. The strokes smear what it mirrors out sideways, so all that's left to see in it is how bright the room is from the floor up to the lamps, and that
+ * is what is painted here: a pale floor, a dark line where it ends, the far wall, a dim ceiling and two rows of tubes. A rounded edge takes in the lot within a few centimetres, which is what tells steel from
+ * clay. Past its sides it mirrors the wall it hangs on, `wall`, but dimly, or it would look painted, and one tube drawn out down each of them. The geometry's uv is in metres, with v going up, and its colours are those of `geometry` in urinal.js.
+ */
+export const scrubbed = (color, roughness, { wall = 0x808080, ...o } = {}) => {
+  const m = new THREE.MeshPhysicalMaterial({ color, roughness, metalness: 1, anisotropy: 0.65, anisotropyRotation: 0, ...o }), near = new THREE.Color(wall);
   m.defines.SQUARED = ''; // the vertical coordinate is constant across a flat top
   m.onBeforeCompile = (s) => {
-    hookLights(s); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nfloat rub1(float x, float y){ vec2 p = vec2(x, y), i = floor(p), f = p - i; f *= f * (3. - 2. * f); vec4 h = fract(sin(vec4(dot(i, vec2(127.1, 311.7)), dot(i + vec2(1., 0.), vec2(127.1, 311.7)), dot(i + vec2(0., 1.), vec2(127.1, 311.7)), dot(i + 1., vec2(127.1, 311.7)))) * 43758.5); return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y); }')
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n float fine = 1. - smoothstep(.0008, .004, fwidth(vUv.x)), rub = mix(.5, rub1(vUv.x * 620., vUv.y * 13.), fine) * .65 + rub1(vUv.x * 85., vUv.y * 6.) * .35; roughnessFactor = clamp(roughnessFactor + (rub - .5) * .14, .08, 1.); diffuseColor.rgb *= .944 + .112 * rub;')
+    hookLights(s); s.uniforms.uWall = { value: near }; s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+      uniform vec3 uWall;
+      float rub1(float x, float y){ vec2 p = vec2(x, y), i = floor(p), f = p - i; f *= f * (3. - 2. * f); vec4 h = fract(sin(vec4(dot(i, vec2(127.1, 311.7)), dot(i + vec2(1., 0.), vec2(127.1, 311.7)), dot(i + vec2(0., 1.), vec2(127.1, 311.7)), dot(i + 1., vec2(127.1, 311.7)))) * 43758.5); return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y); }
+      float row(float y, float at, float half_, float soft_) { return smoothstep(at - half_ - soft_, at - half_ + soft_, y) * (1. - smoothstep(at + half_ - soft_, at + half_ + soft_, y)); }
+      vec3 mirrored(vec3 r, float soft_, float inner, float out_) { // inner: how far into the bowl this is, where all there is to see at the sides is more steel
+        float y = r.y; vec3 c = vec3(.40, .39, .36) * mix(.62, 1.25, smoothstep(-.9, -.08, y));
+        c = mix(c, vec3(.2, .205, .21), row(y, -.05, .04, soft_ * .8)); c = mix(c, vec3(.66, .65, .57), smoothstep(-soft_, soft_, y - .015)); c = mix(c, vec3(.2, .2, .19), smoothstep(-soft_, soft_, y - .3));
+        c += vec3(2.9, 3., 2.6) * (row(y, .52, .055, soft_) + .8 * row(y, .8, .06, soft_)); c *= 1. - .38 * smoothstep(.25, .8, abs(r.x));
+        c += vec3(1.5, 1.55, 1.4) * row(abs(r.x), .74, .05, .1) * smoothstep(-.75, .1, y); vec3 beside = mix(vec3(.3, .31, .31), uWall, .4) * mix(.55, 1.1, smoothstep(-.6, .5, y)) + vec3(.85, .88, .8) * row(out_, .155, .012, .03) * smoothstep(-.8, .4, y);
+        return mix(mix(beside, vec3(.34, .35, .35), inner), c, smoothstep(-.35, .2, r.z));
+      }`)
+      .replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= pow(clamp(vColor.rgb, .05, 2.), vec3(-.4)); // the shade in the hollow was mixed for china')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n float fine = 1. - smoothstep(.0008, .004, fwidth(vUv.x)), rub = mix(.5, rub1(vUv.x * 620., vUv.y * 13.), fine) * .65 + rub1(vUv.x * 85., vUv.y * 6.) * .35; roughnessFactor = clamp(roughnessFactor + (rub - .5) * .14, .08, 1.); diffuseColor.rgb *= .9 + .2 * rub;')
+      .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\n vec3 seen = inverseTransformDirection(reflect(-geometryViewDir, geometryNormal), viewMatrix); radiance = mirrored(seen, .09 + min(.25, 9. * length(fwidth(geometryNormal))), clamp((vColor.b / max(vColor.g, .01) - 1.) * 9., 0., 1.), dot(viewMatrix[2].xyz, -vViewPosition - viewMatrix[3].xyz)) * envMapIntensity * 1.9; // the last is how far out from the wall it is')
       .replace('#include <opaque_fragment>', 'vec3 spot = reflectedLight.directSpecular; outgoingLight += spot * (.75 / (1. + 1.1 * max(spot.r, max(spot.g, spot.b))) - 1.); // so a lamp right over it is a sheen, not a glare\n#include <opaque_fragment>');
   }; m.customProgramCacheKey = () => 'scrubbed'; return m;
 };
@@ -36,7 +52,7 @@ export const plate = (w, h, d, r) => cached(`plate${w},${h},${d}`, () => {
 const W = 1.0, H = 2.12; // the opening
 const frameGeo = () => cached('door-frame', () => {
   // the lining of the hole in the wall, with a stop for the leaf to close against and a broad, splayed architrave round the front: anything finer breaks up into dashes from across the room
-  const g = swept([[-W / 2, 0], [-W / 2, H], [W / 2, H], [W / 2, 0]], [[-0.036, -0.095, 0.012], [0.09, -0.095], [0.09, 0], [0.006, 0, 0.002], [0.006, 0.03, 0.003], [-0.012, 0.03, 0.003], [-0.012, 0.002, 0.003], [-0.036, -0.026, 0.01]]);
+  const g = swept([[-W / 2, 0], [-W / 2, H], [W / 2, H], [W / 2, 0]], [[-0.036, -0.095, 0.012], [0.09, -0.095], [0.09, 0], [0.006, 0, 0.005], [0.006, 0.03, 0.0085], [-0.012, 0.03, 0.0085], [-0.012, 0.002, 0.005], [-0.036, -0.026, 0.012]]);
   g.rotateY(PI / 2); return g;
 });
 /** A moulding right round an opening `w` by `h`, mitred at the corners and facing out from the wall. */
@@ -100,6 +116,29 @@ const sheet = () => cached('divider-sheet', () => {
   return welded([[f], [b]]);
 });
 /**
+ * Glass for a partition, with lamps in the channel round it. Their light runs in from the edges and dies away, the green of the glass shows where you look along it, and the
+ * middle is clear, or `etched` as far as a margin all round. `body` is how much of it there is to see where nothing else is going on.
+ */
+export function litGlass({ tint, edge, body = 0.08, etched = 0, strength = 1 }) {
+  const { out, top, low, bend } = DIV, mid = (top + low) / 2, n = (v) => v.toFixed(3);
+  const m = new THREE.MeshPhysicalMaterial({ color: tint, emissive: edge, emissiveIntensity: strength, roughness: etched ? 0.34 : 0.08, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 1.2, ...OVER }); m.defines = { ...m.defines, USE_UV: '' };
+  m.onBeforeCompile = (s) => {
+    hookLights(s); s.uniforms.uPane = { value: new THREE.Vector2(body, etched) };
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+      uniform vec2 uPane; float inset(vec2 p){ float r = p.y > ${n(mid)} ? ${n(bend)} : .05; vec2 q = vec2(p.x - ${n(out)} + r, abs(p.y - ${n(mid)}) - ${n((top - low) / 2)} + r); return r - length(max(q, 0.)) - min(max(q.x, q.y), 0.); }`)
+      .replace('#include <emissivemap_fragment>', `
+        float deep = max(0., inset(vUv) - .012), slant = 1. - abs(dot(normalize(normal), normalize(vViewPosition))), leak = .95 * exp(-deep / .012) + .3 * exp(-deep / .07) + .07 * exp(-deep / .4), etch = uPane.y * smoothstep(.052, .052 + max(.002, fwidth(deep)), deep) * smoothstep(.03, .034, vUv.x);
+        totalEmissiveRadiance *= leak * (1. + etch); diffuseColor.a = clamp(uPane.x + .5 * pow(slant, 5.) + .8 * leak + etch, 0., 1.); diffuseColor.rgb *= mix(vec3(1.), emissive / max(emissive.r, max(emissive.g, emissive.b)), .35 * (1. - etch));`);
+  };
+  m.customProgramCacheKey = () => 'lit-glass'; return m;
+}
+/** What the glass stands in shows its lit edge: white by the lamp at the top, greener the further its light has had to come. */
+export const litEdge = (near, far, k = 1.8) => {
+  const map = canvasTexture(256, 4, (c, w, h) => { const g = c.createLinearGradient(0, 0, w, 0); for (const [at, v] of [[0, near], [0.3, near], [0.72, far], [0.9, far], [1, near]]) g.addColorStop(at, v); c.fillStyle = g; c.fillRect(0, 0, w, h); });
+  map.repeat.x = 1 / 2.44; return new THREE.MeshBasicMaterial({ map, color: new THREE.Color(k, k, k) }); // along the edge in metres, from the wall and back to it
+};
+
+/**
  * A partition from knee to head height, hung off the wall on clamps with one foot on the floor. People see these edge-on, so it's the
  * framed edge that has to say there's something in the way: it's as wide as it can be without looking like a post.
  */
@@ -117,6 +156,8 @@ export function buildDivider(panel, rail, { solid = true, metal, glowing = false
 }
 
 // ------------------------------------------------------------------- walls
+/** The same material for a moulding on a wall, which takes the light as one piece from far away: see MOULD in lights.js. */
+const asOne = new WeakMap(); export const moulded = (m) => { let c = asOne.get(m); if (!c) { c = m.clone(); c.defines = { ...(m.metalness > 0.5 && { GLINT: '0.9' }), ...m.defines, MOULD: 'vec3( 0.0, 0.0, 1.0 )' }; asOne.set(m, c); } return c; };
 /** The skirting and the rail where one wall finish meets the next, moulded. Lengths along x; turn them for the side walls. */
 export const skirting = (len) => cached(`skirt${len.toFixed(2)}`, () => run([[0, 0], [0.026, 0], [0.026, 0.088, 0.004], [0.019, 0.097, 0.004], [0.012, 0.112, 0.005], [0, 0.116]], len));
 /** The curve of a carriage's wall into its ceiling. */
@@ -218,26 +259,34 @@ export function suitcase(g, color, x, z, turn, { code = 'LOO', w = 0.42, h = 0.5
 // ------------------------------------------------------------------ basins
 /**
  * A looking-glass that works the room out rather than drawing it again: it follows each line of sight back into the room, finds which
- * wall, floor or ceiling that meets, and looks up what is on it there. It hangs tipped back by `tilt`, so as to show more than the same tiles it hangs on.
+ * wall, floor or ceiling that meets, and looks up what is on it there. It hangs tipped back by `tilt`, so as to show more than the same tiles it hangs on, and is tipped further when you stand so far to one
+ * side that all it could see is the end wall: there are windows in that, or at least the top of the tiling. What it shows is a long way off, and so a little soft.
  */
-function mirrorGlass(c, s, { split, lamps = null, warm = 0xffffff, haze = 0.0, tilt = 0.2, size = [0.52, 0.74] }) {
+function mirrorGlass(c, s, { split, lamps = null, warm = 0xffffff, haze = 0.0, tilt = 0.055, size = [0.52, 0.74] }) {
   const map = (m) => m?.map ?? null, met = (m) => (m?.map ? 1 / m.map.repeat.x : 1), tint = (m) => m?.color ?? new THREE.Color(1, 1, 1);
   const mat = new THREE.ShaderMaterial({
     uniforms: { lo: { value: map(s.low) }, hi: { value: map(s.high) }, fl: { value: map(s.floor) }, M: { value: new THREE.Vector3(met(s.low), met(s.high), met(s.floor)) }, B: { value: new THREE.Vector4(c.left, c.right, c.H, split) }, cc: { value: new THREE.Color().copy(tint(s.ceil)).multiplyScalar(s.ceil.map ? 0.55 : 0.4) }, lit: { value: 1 }, warm: { value: new THREE.Color(warm) }, L: { value: new THREE.Vector4(...(lamps ?? [0, 0, 0, 0])) }, haze: { value: haze }, tilt: { value: tilt }, size: { value: new THREE.Vector2(...size) }, rail: { value: new THREE.Color().copy(tint(s.trim)) } },
-    vertexShader: 'varying vec3 w; varying vec2 vUv; void main(){ vUv = uv; vec4 p = modelMatrix * vec4(position, 1.); w = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }',
-    fragmentShader: `varying vec3 w; varying vec2 vUv; uniform sampler2D lo, hi, fl; uniform vec3 M, cc, warm, rail; uniform vec4 B, L; uniform float lit, haze, tilt; uniform vec2 size;
+    vertexShader: 'varying vec3 w; varying vec2 vUv; varying float aside; void main(){ vUv = uv; vec4 p = modelMatrix * vec4(position, 1.); w = p.xyz; vec3 to = normalize(modelMatrix[3].xyz - cameraPosition); aside = smoothstep(.16, .5, abs(to.x)); gl_Position = projectionMatrix * viewMatrix * p; }',
+    fragmentShader: `varying vec3 w; varying vec2 vUv; varying float aside; uniform sampler2D lo, hi, fl; uniform vec3 M, cc, warm, rail; uniform vec4 B, L; uniform float lit, haze, tilt; uniform vec2 size;
       void main(){ vec3 d = normalize(w - cameraPosition); d.z = -d.z; vec2 in2 = min(vUv, 1. - vUv) * size; float rim = 1. - smoothstep(.0105, .012, min(in2.x, in2.y)); // the edge of the glass, ground at a slant
-        d.y += tilt * length(d.xz); d = normalize(d); float tx = d.x > 0. ? (B.y - w.x) / d.x : (B.x - w.x) / min(d.x, -1e-4), ty = d.y > 0. ? (B.z - w.y) / d.y : -w.y / min(d.y, -1e-4), t = min(tx, ty); vec3 q = w + d * t, c; vec2 gx = dFdx(q.zy), gy = dFdy(q.zy);
-        if (tx < ty) c = (q.y < B.w ? textureGrad(lo, q.zy / M.x, gx / M.x, gy / M.x).rgb : textureGrad(hi, q.zy / M.y, gx / M.y, gy / M.y).rgb) * (.55 + .5 * smoothstep(0., B.z, q.y)), c = mix(c, rail * .8 * (1. - .5 * smoothstep(B.w, B.w - .03, q.y)), (1. - smoothstep(.028, .034, abs(q.y - B.w)))); else if (d.y < 0.) c = textureLod(fl, vec2(q.x, B.x - q.z) / M.z, 1.5 + t * .25).rgb * .9;
+        d.y += (tilt + .15 * aside) * length(d.xz); d = normalize(d); float tx = d.x > 0. ? (B.y - w.x) / d.x : (B.x - w.x) / min(d.x, -1e-4), ty = d.y > 0. ? (B.z - w.y) / d.y : -w.y / min(d.y, -1e-4), tz = (7.1 - w.z) / max(d.z, 1e-4), t = min(min(tx, ty), tz); vec3 q = w + d * t, c; vec2 gx = dFdx(q.zy) * 2.6, gy = dFdy(q.zy) * 2.6;
+        if (tz < tx && tz < ty) { // the wall behind you: a row of cubicles, which is what there would be, with a gap underneath, each door with its hinges and its lock, and daylight from a strip of windows over them
+          vec2 a = fwidth(q.xy) * .75 + .002; float n = floor(q.x / .97), u = q.x - n * .97, seam = min(abs(u - .13), abs(u - .85)), high = 1. - smoothstep(2.03 - a.y, 2.03 + a.y, q.y), low = smoothstep(.17 - a.y, .17 + a.y, q.y), post = 1. - step(.13, u) * step(u, .85);
+          vec3 leaf = vec3(.36, .235, .15) * (.9 + .13 * sin(u * 47. + 3. * sin(u * 13. + n * 5.)) * sin(u * 21. + n) + .16 * smoothstep(.2, 2., q.y));
+          c = mix(vec3(.86, .82, .73) * (.74 + .26 * smoothstep(3.2, 2.3, q.y)), mix(leaf, vec3(.5, .52, .52), post), high); c *= 1. - .7 * high * (1. - smoothstep(.005, .005 + a.x, seam)); c = mix(vec3(.05, .055, .06), c, max(low, 1. - high));
+          c = mix(c, rail * 1.1, high * smoothstep(1.975 - a.y, 1.975 + a.y, q.y)); c *= 1. - .3 * (1. - high) * (1. - smoothstep(0., .09, q.y - 2.03));
+          vec2 lock = vec2(u - .785, q.y - 1.12); float disc = length(lock), da = max(a.x, a.y); c = mix(c, vec3(.8, .82, .84), 1. - smoothstep(.034, .034 + da, disc)); c = mix(c, mod(n, 3.) == 1. ? vec3(.8, .1, .07) : vec3(.1, .62, .27), (1. - smoothstep(.022, .022 + da, disc)) * step(0., lock.y));
+          vec2 pane = abs(vec2(fract(q.x / 1.94 + .28) - .5, 0.)) * 1.94; float sill = min(q.y - 2.3, 2.92 - q.y), side = .82 - pane.x, bar = min(abs(pane.x - .0), min(sill, side)), sky = smoothstep(.0, a.y + .01, sill) * smoothstep(.0, a.x + .01, side); c = mix(c, mix(rail * .8, mix(vec3(1.25, 1.32, 1.36), vec3(.82, 1.02, 1.36), smoothstep(2.3, 2.9, q.y)), smoothstep(.022, .022 + a.x + .01, bar)), sky);
+        } else if (tx < ty) c = (q.y < B.w ? textureGrad(lo, q.zy / M.x, gx / M.x, gy / M.x).rgb : textureGrad(hi, q.zy / M.y, gx / M.y, gy / M.y).rgb) * (.55 + .5 * smoothstep(0., B.z, q.y)), c = mix(c, rail * .8 * (1. - .5 * smoothstep(B.w, B.w - .03, q.y)), (1. - smoothstep(.028, .034, abs(q.y - B.w)))); else if (d.y < 0.) c = textureLod(fl, vec2(q.x, B.x - q.z) / M.z, 1.5 + t * .25).rgb * .9;
         else { c = cc; if (L.x > 0.) { vec2 k = abs(fract(vec2((q.x - B.x) / L.x, q.z / L.y)) - .5) * vec2(L.x, L.y); c += warm * 3. * smoothstep(L.z + .03, L.z, k.x) * smoothstep(L.w + .03, L.w, k.y); } }
-        if (tx < ty && d.x < 0. && L.x > 0.) {
+        if (tx < ty && tx < tz && d.x < 0. && L.x > 0.) {
           vec2 off = q.yz - vec2(2.59, 2.34);
           vec2 area = 1. - smoothstep(vec2(.5, 1.82), vec2(.51, 1.83), abs(off));
           vec2 bars = abs(fract(off / vec2(.485, .9) + .5) - .5) * vec2(.485, .9);
-          float pane = smoothstep(.015, .032, min(bars.x, bars.y));
-          c = mix(c, mix(rail * .79, vec3(1.76, 2.01, 2.5), pane), area.x * area.y);
+          float pane = smoothstep(.008, .046, min(bars.x, bars.y));
+          c = mix(c, mix(rail * .79, vec3(1.3, 1.5, 1.85) * (.8 + .35 * smoothstep(-.5, .5, off.x)), pane), area.x * area.y);
         }
-        c *= warm * 1.05 * (.16 + .84 * exp(-max(q.z - 2., 0.) * .13)) * lit; c = mix(c, vec3(.5, .56, .58) * lit, haze + .05); float s = (vUv.x * size.x + vUv.y * size.y * .55) / (size.x + size.y * .55); c += .055 * lit * (smoothstep(.3, .33, s) * (1. - smoothstep(.49, .52, s)) + smoothstep(.56, .57, s) * (1. - smoothstep(.61, .62, s))) ; c = mix(c, vec3(.72, .8, .82) * lit, .5 * rim); gl_FragColor = vec4(c, 1.); }`,
+        c *= warm * 1.05 * (.32 + .68 * exp(-max(q.z - 2., 0.) * .13)) * lit; c = mix(c, vec3(.5, .56, .58) * lit, haze + .05); float s = (vUv.x * size.x + vUv.y * size.y * .55) / (size.x + size.y * .55); c += .035 * lit * smoothstep(.2, .5, s) * (1. - smoothstep(.5, .78, s)); c = mix(c, vec3(.72, .8, .82) * lit, .5 * rim); gl_FragColor = vec4(c, 1.); }`,
   });
   c.onPower((p) => { mat.uniforms.lit.value = 0.03 + 0.97 * p; }); return mat;
 }
@@ -345,8 +394,43 @@ export function plant(g, x, z, k = 1, { kind = 'monstera', pot = std(0xf0ede6, 0
 // --------------------------------------------------------- gilt and glamour
 /** Where a grand wall meets its ceiling. The top of it is at nought. */
 export const cornice = (len) => cached(`cornice${len.toFixed(2)}`, () => run([[0, -0.118], [0.011, -0.118, 0.003], [0.015, -0.103, 0.003], [0.024, -0.096, 0.004], [0.036, -0.062, 0.03], [0.074, -0.034, 0.014], [0.082, -0.021, 0.003], [0.096, -0.017, 0.005], [0.096, 0], [0, 0]], len));
-/** The moulding inside a coffer `w` by `d`, `deep` from the beams down to the panel, hung face down. */
-export const coffer = (w, d, deep) => cached(`coffer${w.toFixed(3)},${d.toFixed(3)}`, () => loop(w, d, 'coffer', [[-deep + 0.012, 0], [0, 0], [0, 0.082, 0.004], [-0.012, 0.082, 0.006], [-0.019, 0.07, 0.004], [-0.034, 0.052, 0.03], [-0.07, 0.03, 0.012], [-0.079, 0.018, 0.003], [-0.096, 0.016, 0.004], [-0.104, 0.007, 0.003], [-deep + 0.012, 0.007, 0.002]]).clone().rotateX(PI / 2));
+/** The moulding inside a coffer `w` by `d`, `deep` from the beams down to the panel, hung face down. What's painted on it, `carving`, goes round it about every 24 cm, a whole number of times along each side, and across it from the panel to the beams. */
+export const coffer = (w, d, deep) => cached(`coffer${w.toFixed(3)},${d.toFixed(3)}`, () => {
+  const g = loop(w, d, 'coffer', [[-deep + 0.012, 0], [0, 0], [0, 0.082, 0.004], [-0.012, 0.082, 0.006], [-0.019, 0.07, 0.004], [-0.034, 0.052, 0.03], [-0.07, 0.03, 0.012], [-0.079, 0.018, 0.003], [-0.096, 0.016, 0.004], [-0.104, 0.007, 0.003], [-deep + 0.012, 0.007]]).clone(), uv = g.attributes.uv, from = deep - 0.012 + 0.082, to = 0.437;
+  // Measured where it is, and not along the way round, or it leans over towards the mitres, as the inside of the moulding is shorter than the outside.
+  const p = g.attributes.position, n = g.attributes.normal; let row = 0; while (uv.getX(row) === uv.getX(0) && uv.getY(row) >= (row ? uv.getY(row - 1) : 0)) row++;
+  for (let i = 0; i < uv.count; i += row) { let up = 0; for (let j = 0; j < row; j++) up = max(up, abs(n.getX(i + j))); const side = (up > 0.5 ? d : w) - 0.1, eggs = Math.round(side / 0.24) / side; for (let j = i; j < i + row; j++) uv.setXY(j, (up > 0.5 ? p.getY(j) : p.getX(j)) * eggs, 1 - (uv.getY(j) - from) / (to - from)); }
+  return welded([[g, 0, 0, 0, PI / 2], ...leaves(w, d).map((q) => [q])]);
+});
+/**
+ * A carved leaf in each corner, lying over the mitre, with its tip curling off the bottom edge. Nobody ever carved an egg that turned a corner. It takes its gold from the middle of a painted egg: the nearer
+ * to nought `dull` is, the brighter.
+ */
+function leaves(w, d) {
+  const path = [[-0.122, 0.006], [-0.108, 0.014], [-0.096, 0.021], [-0.08, 0.025], [-0.068, 0.036], [-0.05, 0.047], [-0.034, 0.06], [-0.018, 0.076], [-0.004, 0.09]], R = 40, C = 24, N = 4;
+  const at = (t) => { const q = t * (path.length - 1), i = min(path.length - 2, Math.floor(q)), f = q - i; return [0, 1].map((k) => path[i][k] + (path[i + 1][k] - path[i][k]) * f); }, ridge = (t, a) => { const f = (((t * N - a * 0.85) % 1) + 1) % 1; return 1 - abs(2 * f - 1); }; // fingers that spread upwards from the rib
+  return [[-1, -1], [-1, 1], [1, -1], [1, 1]].map(([sx, sz]) => {
+    const pos = [], uv = [], idx = [], g = new THREE.BufferGeometry(); for (let j = 0; j <= R; j++) for (let i = 0; i <= C; i++) {
+      const t = j / R, u = (i / C) * 2 - 1, a = abs(u), [y, inn] = at(t), f = ridge(t, a), rib = exp(-((a / 0.1) ** 2)), wide = 0.004 + 0.082 * sin(PI * (0.06 + 0.86 * t)) ** 0.8 * (0.6 + 0.4 * sqrt(ridge(t, 1))), curl = max(0, 1 - t / 0.16) ** 2;
+      const lift = 0.003 + 0.011 * (1 - a * a) * (0.45 + 0.55 * f) + 0.004 * rib + 0.012 * curl, off = a * wide, dull = min(1, 0.12 + 0.95 * (1 - f) ** 1.6 * (1 - 0.8 * rib) + 0.35 * a ** 4 - 0.1 * curl);
+      pos.push(sx * (w / 2 - inn - lift - (u > 0 ? off : 0)), y - 0.4 * lift, sz * (d / 2 - inn - lift - (u < 0 ? off : 0))); uv.push(0.125, 1 - (0.347 - 0.122 * max(0, dull)));
+    }
+    for (let j = 0; j < R; j++) for (let i = 0; i < C; i++) { const a = j * (C + 1) + i, b = a + 1, c = a + C + 1, e = c + 1; if (sx * sz > 0) idx.push(a, b, c, b, e, c); else idx.push(a, c, b, b, c, e); }
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals(); const m = (R / 2) * (C + 1) + C / 2; if (g.attributes.normal.getY(m) > 0) { idx.reverse(); g.setIndex(idx); g.computeVertexNormals(); } return g;
+  });
+}
+/** Beads, then eggs and darts, then a plain fillet, all gilt, and a walnut board with a line let into it. Lit from below, as everything up there is. */
+export const carving = () => { const t = signTexture('carving', 512, 512, (c, w, h) => {
+  const band = (a, b, ...stops) => { const g = c.createLinearGradient(0, a * h, 0, b * h); stops.forEach(([at, ink]) => g.addColorStop(at, ink)); c.fillStyle = g; c.fillRect(0, a * h, w, (b - a) * h + 1); }, egg = (x, y, a, b, ...stops) => { const g = c.createRadialGradient(x, y + b * 0.42, 0, x, y, max(a, b) * 1.05); stops.forEach(([at, ink]) => g.addColorStop(at, ink)); c.fillStyle = g; c.beginPath(); c.ellipse(x, y, a, b, 0, 0, 7); c.fill(); };
+  band(0, 0.13, [0, '#3a1206'], [0.5, '#5a260a'], [1, '#2a0d04']); for (let i = 0; i < 16; i++) egg((i + 0.5) * w / 16, 0.066 * h, w * 0.026, h * 0.042, [0, '#fff0b8'], [0.4, '#e6ab3e'], [1, '#7a4310']);
+  band(0.13, 0.155, [0, '#8a5216'], [1, '#e9b850']); band(0.155, 0.5, [0, '#3d1a06'], [0.75, '#6d380c'], [1, '#8f5615']);
+  for (let i = 0; i < 4; i++) {
+    const x = (i + 0.5) * w / 4, y = 0.315 * h; c.lineWidth = w * 0.017; for (const [ink, d] of [['#30140499', 7], ['#c98a2c', 0], ['#f7d98a', -3]]) { c.strokeStyle = ink; c.lineWidth = w * (ink === '#f7d98a' ? 0.005 : 0.017); c.beginPath(); c.moveTo(x - w * 0.088 + d * 0.3, 0.17 * h); c.bezierCurveTo(x - w * 0.092, y + h * 0.2 + d, x + w * 0.092, y + h * 0.2 + d, x + w * 0.088 + d * 0.3, 0.17 * h); c.stroke(); }
+    egg(x, y - h * 0.022, w * 0.056, h * 0.128, [0, '#fff3c4'], [0.28, '#f0bd55'], [0.7, '#b87522'], [1, '#6d3a0d']); const X = i * w / 4; for (const [k, ink] of [[1, '#5a2c0a'], [0.62, '#e2a944']]) for (const o of i ? [0] : [0, w]) { c.fillStyle = ink; c.beginPath(); c.moveTo(X + o - w * 0.02 * k, 0.175 * h); c.lineTo(X + o + w * 0.02 * k, 0.175 * h); c.lineTo(X + o + w * 0.009 * k, 0.36 * h); c.lineTo(X + o + w * 0.022 * k, 0.375 * h); c.lineTo(X + o, 0.485 * h); c.lineTo(X + o - w * 0.022 * k, 0.375 * h); c.lineTo(X + o - w * 0.009 * k, 0.36 * h); c.fill(); }
+  }
+  band(0.5, 0.575, [0, '#4a2208'], [0.3, '#d99b36'], [0.62, '#ffe6a0'], [1, '#a5661c']); band(0.575, 0.6, [0, '#2c1005'], [1, '#4a2208']); band(0.6, 0.71, [0, '#8a4f14'], [0.45, '#f4c866'], [1, '#93561a']);
+  band(0.71, 1, [0, '#1d0a05'], [0.3, '#3d180b'], [1, '#4a1f0e']); c.globalAlpha = 0.16; for (let i = 0; i < 26; i++) { c.fillStyle = i % 2 ? '#000' : '#a3582c'; c.fillRect(0, h * (0.715 + 0.28 * ((i * 0.618) % 1)), w, 1 + (i % 3)); } c.globalAlpha = 1; band(0.815, 0.838, [0, '#b9792a'], [1, '#e9b654']);
+}); t.wrapS = THREE.RepeatWrapping; return t; };
 const hung = new Map();
 /** A picture from a file, kept from then on. It takes a moment to arrive, so whoever knows it will be wanted can ask early. */
 export const picture = (url) => { let t = hung.get(url); if (!t) { t = new THREE.TextureLoader().load(url); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.userData.shared = true; hung.set(url, t); } return t; };
@@ -412,10 +496,10 @@ export function towels(g, mat, x, y) {
   const sheet = cached('towel', () => { const q = new THREE.PlaneGeometry(0.17, 1, 12, 14), p = q.attributes.position; for (let i = 0; i < p.count; i++) { const u = p.getX(i) / 0.17, v = 0.5 - p.getY(i), fold = Math.abs(u); p.setXYZ(i, p.getX(i) * (1 + 0.03 * v) + 0.012 * v * v, -0.19 - 0.125 * v - 0.012 * v * u * 2, 0.07 + 0.03 * v * v + 0.016 * v * (0.5 - fold) * 2 + 0.004 * sin(u * 9 + v * 4) * v); } q.computeVertexNormals(); return q; });
   fit(t, sheet, std(0xf6f4ee, 0.95, 0, { side: THREE.DoubleSide })); return t;
 }
-/** Printed cloth tied up along a wall by its eyelets, sagging between them. `draw` paints it. */
-export function banner(g, key, draw, w, x, y, ties = 5) {
-  const h = w / 4, b = new THREE.Group(); b.position.set(x, y, 0); g.add(b);
-  const map = canvasTexture(1024, 256, (c, W, H) => { draw(c, W, H); c.strokeStyle = 'rgba(0,0,0,.2)'; c.lineWidth = 2; c.strokeRect(11, 11, W - 22, H - 22); c.strokeStyle = 'rgba(255,255,255,.35)'; c.setLineDash([7, 5]); c.lineWidth = 1.6; c.strokeRect(13, 13, W - 26, H - 26); });
+/** Printed cloth tied up along a wall by its eyelets, sagging between them, or hung by them from a pipe that passes `over` it. `draw` paints it. */
+export function banner(g, key, draw, w, x, y, { ties = 5, over = null, deep = 0.25 } = {}) {
+  const h = w * deep, b = new THREE.Group(); b.position.set(x, y, 0); g.add(b);
+  const map = canvasTexture(1024, Math.round(1024 * deep), (c, W, H) => { draw(c, W, H); c.strokeStyle = 'rgba(0,0,0,.2)'; c.lineWidth = 2; c.strokeRect(11, 11, W - 22, H - 22); c.strokeStyle = 'rgba(255,255,255,.35)'; c.setLineDash([7, 5]); c.lineWidth = 1.6; c.strokeRect(13, 13, W - 26, H - 26); });
   const at = Array.from({ length: ties }, (_, i) => -w / 2 + 0.035 + ((w - 0.07) * i) / (ties - 1)), step = at[1] - at[0], sag = (X) => { const u = min(1, max(0, (X - at[0]) / (at[ties - 1] - at[0]))) * (ties - 1), f = u - Math.floor(u); return sin(f * PI) ** 1.5; };
   const cloth = cached(`banner${key}`, () => {
     const q = new THREE.PlaneGeometry(w, h, ties * 18, 16), p = q.attributes.position; for (let i = 0; i < p.count; i++) {
@@ -425,7 +509,8 @@ export function banner(g, key, draw, w, x, y, ties = 5) {
   });
   const m = fit(b, cloth, std(0xffffff, 0.86, 0, { map, side: THREE.DoubleSide })); m.receiveShadow = true;
   const rings = at.flatMap((X) => [[X, h / 2 - 0.034, 0.04], [X, -h / 2 + 0.034, 0.04]]), I = new THREE.InstancedMesh(cached('eyelet', () => new THREE.TorusGeometry(0.0125, 0.0045, 8, 18)), std(0xd9c07a, 0.35, 1), rings.length), o = new THREE.Matrix4(); rings.forEach((p, i) => I.setMatrixAt(i, o.makeTranslation(...p))); I.computeBoundingSphere(); b.add(I);
-  fit(b, cached(`banner-ties${key}`, () => welded(rings.map(([X, Y], i) => { const up = Y > 0 ? 1 : -1; return [curve([[X, Y, 0.045], [X + 0.004, Y + up * 0.03, 0.035], [X + (i % 4 < 2 ? 0.01 : -0.01), Y + up * 0.07, 0.006]], 0.0032, 8, 5)]; }))), std(0xe9e6da, 0.8), 0, 0, 0, { cast: false }); return b;
+  fit(b, cached(`banner-ties${key}`, () => welded(rings.map(([X, Y], i) => { const up = Y > 0 ? 1 : -1; if (over && up > 0) { const Q = over.y - y, R = over.r + 0.004, z = over.z, lean = i % 4 < 2 ? 0.006 : -0.006; return [curve([[X, Y - 0.006, 0.046], [X, Y + 0.012, 0.075], [X + lean, Q - 0.012, z + R], [X + lean, Q + R * 0.72, z + R * 0.72], [X + lean, Q + R, z], [X + lean, Q + R * 0.3, z - R], [X, Y + 0.02, 0.05], [X, Y - 0.006, 0.036]], 0.0032, 40, 5)]; }
+    return [curve([[X, Y, 0.045], [X + 0.004, Y + up * 0.03, 0.035], [X + (i % 4 < 2 ? 0.01 : -0.01), Y + up * 0.07, 0.006]], 0.0032, 8, 5)]; }))), std(0xe9e6da, 0.8), 0, 0, 0, { cast: false }); return b;
 }
 
 // ------------------------------------------------- what forgot about gravity
@@ -508,6 +593,34 @@ export function pendant(g, lamp, c, top, enamel) {
   const m = glow(0xffc987, 2.1); Object.assign(m, { vertexColors: true, side: THREE.DoubleSide }); c.emitMesh(fit(lamp, cached('lamp-lining', () => paint(turned([[0.2033, -0.39], [0.1955, -0.374, 0.01], [0.191, -0.359, 0.05], [0.148, -0.307, 0.11], [0.074, -0.256, 0.045], [0, -0.25]], { around: 40, seg: 5 }), (x, y, z) => { const k = 0.3 + 0.7 * max(0, 1 - hypot(x, z) / 0.2); return [k, k * (0.8 + 0.2 * k), k * (0.62 + 0.38 * k)]; })), m, 0, 0, 0, { cast: false }));
 }
 
+// ------------------------------------------- what sits in a suspended ceiling
+/** The same thing in many places at once, for one draw. */
+const copies = (g, geo, mat, at) => { const m = new THREE.InstancedMesh(geo, mat, at.length), o = new THREE.Matrix4(); at.forEach((p, i) => m.setMatrixAt(i, o.makeTranslation(...p))); m.computeBoundingSphere(); m.receiveShadow = true; g.add(m); return m; };
+/** The face of a flat lamp: ribbed plastic with two tubes behind it, dimmer towards its edges and where its ends are shaded by the tray. */
+const panelFace = () => signTexture('panel-face', 256, 128, (c, w, h) => {
+  const d = c.createImageData(w, h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const v = (y + 0.5) / h, u = (x + 0.5) / w, tube = exp(-(((v - 0.29) / 0.12) ** 2)) + exp(-(((v - 0.71) / 0.12) ** 2)), end = min(1, min(u, 1 - u) / 0.09), side = min(1, min(v, 1 - v) / 0.1), k = (0.5 + 0.5 * tube) * (0.52 + 0.48 * sqrt(end)) * (0.5 + 0.5 * sqrt(side)) * (0.97 + 0.03 * ((x >> 1) & 1)), i = (y * w + x) * 4; d.data[i] = 255 * k ** 0.4545 * 0.985; d.data[i + 1] = 255 * k ** 0.4545; d.data[i + 2] = 255 * k ** 0.4545; d.data[i + 3] = 255; } c.putImageData(d, 0, 0);
+});
+/** Flat lamps in place of two tiles each, in a row at `z` out from the wall. The lip of each rests on the grid, and its face is set back a little inside that. */
+export function troffers(g, c, xs, z, k) {
+  const W = 1.178, D = 0.578, at = xs.map((x) => [x, c.H, z]); copies(g, cached('troffer', () => loop(W, D, 'troffer', [[-0.0005, 0], [-0.013, 0, 0.003], [-0.013, 0.017, 0.005], [-0.0035, 0.027, 0.002], [-0.0005, 0.027]]).clone().rotateX(PI / 2)), c.s.trim, at);
+  c.emitMesh(copies(g, cached('troffer-face', () => new THREE.PlaneGeometry(W - 0.05, D - 0.05).rotateX(PI / 2).translate(0, -0.0032, 0)), new THREE.MeshBasicMaterial({ map: panelFace(), color: new THREE.Color(0xf4fbff).multiplyScalar(k) }), at));
+}
+/** Where the air comes in, in place of one tile: square rings of sloping blades, one inside another. They're painted, as from across the room each is thinner than a pixel. */
+const blades = () => signTexture('air-blades', 256, 256, (c, w) => {
+  c.fillStyle = '#f4f4f0'; c.fillRect(0, 0, w, w); for (let i = 0; i < 5; i++) { const a = w * (0.03 + i * 0.09), b = w * (0.03 + (i + 0.72) * 0.09), quad = (ink, p) => { c.fillStyle = ink; c.beginPath(); p.forEach(([x, y], k) => c[k ? 'lineTo' : 'moveTo'](x, y)); c.fill(); }; c.fillStyle = '#34332f'; c.fillRect(b, b, w - 2 * b, w - 2 * b); const e = w * (0.03 + (i + 1) * 0.09);
+    for (const [ink, side] of [['#d9d8d2', 0], ['#f3f2ed', 2], ['#e4e3dd', 1], ['#e4e3dd', 3]]) { const turn = ([x, y]) => (side === 0 ? [x, y] : side === 1 ? [w - y, x] : side === 2 ? [w - x, w - y] : [y, w - x]); quad(ink, [[a, a], [w - a, a], [w - b, b], [b, b]].map(turn)); } if (i === 4) { c.fillStyle = '#ecebe6'; c.fillRect(e, e, w - 2 * e, w - 2 * e); } }
+});
+export function airVents(g, c, at) {
+  if (!at.length) return; const on = at.map(([x, z]) => [x, c.H, z]); copies(g, cached('air-vent', () => loop(0.578, 0.578, 'vent-lip', [[-0.0005, 0], [-0.011, 0, 0.003], [-0.011, 0.02, 0.004], [-0.004, 0.026], [-0.0005, 0.026]]).clone().rotateX(PI / 2)), c.s.trim, on);
+  const mat = std(0xffffff, 0.6, 0, { map: blades(), emissive: 0xffffff, emissiveMap: blades(), emissiveIntensity: 0.2 }); c.emit(mat); copies(g, cached('air-blades', () => new THREE.PlaneGeometry(0.53, 0.53).rotateX(PI / 2).translate(0, -0.0045, 0)), mat, on);
+}
+/** Smoke detectors: a white plastic dome with a slot round it, and a red light the size of a match head. */
+export function detectors(g, c, at) {
+  if (!at.length) return; const on = at.map(([x, z]) => [x, c.H, z]);
+  copies(g, cached('detector', () => turned([[0, -0.044], [0.019, -0.044, 0.004], [0.024, -0.036, 0.003], [0.036, -0.032, 0.004], [0.036, -0.0275], [0.031, -0.0265], [0.031, -0.0225], [0.046, -0.0215, 0.003], [0.052, -0.006, 0.003], [0.052, 0]], { around: 36 })), c.s.trim, on);
+  c.emitMesh(copies(g, cached('detector-light', () => new THREE.SphereGeometry(0.0034, 10, 6).translate(0.022, -0.0375, 0.018)), glow(0xff2a1c, 2.4), on));
+}
+
 // ------------------------------------------------------------- tube lights
 const TUBE = 1.32; // from one block to the other
 /** The steel of a tube light: a pressed spine, a block at each end to plug the tube into, and two rods up to the slab it hangs from, which is `drop` above the middle of the tube. */
@@ -519,5 +632,7 @@ const ends = () => cached('batten-caps', () => welded([-1, 1].map((s) => [turned
 /** Tube lights along x, each with its middle at one of `at`: [x, z, how bright, something to be told when it falters]. `steel` is their paint, and should shine a little: nothing lights a ceiling but what comes back up off the floor. */
 export function battens(g, c, at, y, steel) {
   const all = (geo, mat) => { const m = new THREE.InstancedMesh(geo, mat, at.length), o = new THREE.Matrix4(); at.forEach(([x, z], i) => m.setMatrixAt(i, o.makeTranslation(x, y, z))); m.computeBoundingSphere(); m.receiveShadow = true; g.add(m); };
-  c.emit(steel); all(batten(c.H - y), steel); all(ends(), std(0xb4b8b4, 0.4, 0.8)); for (const [x, z, k, falter] of at) { const m = glow(0xf6ffe2, k); m.vertexColors = true; c.emitMesh(fit(g, lit(), m, x, y, z, { cast: false }), falter); }
+  c.emit(steel); all(batten(c.H - y), steel); all(ends(), std(0xb4b8b4, 0.4, 0.8)); for (const [x, z, k, falter] of at) { const m = glow(0xf6ffe2, k); m.vertexColors = true; c.emitMesh(fit(g, lit(), m, x, y, z, { cast: false }), falter);
+    const wash = new THREE.MeshBasicMaterial({ map: glowTexture(), color: new THREE.Color(0xf0f6d4).multiplyScalar(k * 0.085), ...ADD }), pool = plane(g, wash, 3.5, 2.6, x, c.H - 0.004, z); pool.rotation.x = PI / 2; pool.castShadow = pool.receiveShadow = false; c.emitMesh(pool, falter); c.noReflect(pool); // on the slab over it
+  }
 }

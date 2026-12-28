@@ -36,8 +36,9 @@ export function carriageMood(c) {
   };
 }
 
-const WIN = { w: 1.4, h: 0.7, y: 2.51, r: 0.13 };
-const paneGeo = () => cached('train-pane', () => { const s = new THREE.Shape(), { w, h, r } = WIN, x = -w / 2, y = -h / 2; s.moveTo(x + r, y); s.lineTo(x + w - r, y); s.absarc(x + w - r, y + r, r, -Math.PI / 2, 0); s.lineTo(x + w, y + h - r); s.absarc(x + w - r, y + h - r, r, 0, Math.PI / 2); s.lineTo(x + r, y + h); s.absarc(x + r, y + h - r, r, Math.PI / 2, Math.PI); s.lineTo(x, y + r); s.absarc(x + r, y + r, r, Math.PI, Math.PI * 1.5); return new THREE.ShapeGeometry(s, 10); });
+const WIN = { w: 1.4, h: 0.64, y: 2.61, r: 0.13 }, VIEW = { ...WIN, h: 0.7 }; // high enough that the numbers hang clear of them, and the view goes on behind the frame
+const paneGeo = () => cached('train-pane', () => { const s = new THREE.Shape(), lap = 0.022, w = WIN.w + 2 * lap, h = WIN.h + 2 * lap, r = WIN.r + lap, x = -w / 2, y = -h / 2; // it goes in under the rubber all round
+   s.moveTo(x + r, y); s.lineTo(x + w - r, y); s.absarc(x + w - r, y + r, r, -Math.PI / 2, 0); s.lineTo(x + w, y + h - r); s.absarc(x + w - r, y + h - r, r, 0, Math.PI / 2); s.lineTo(x + r, y + h); s.absarc(x + r, y + h - r, r, Math.PI / 2, Math.PI); s.lineTo(x, y + r); s.absarc(x + r, y + r, r, Math.PI, Math.PI * 1.5); return new THREE.ShapeGeometry(s, 10); });
 
 // The aluminium pressing rolls back to the wall on the outside. A dark double lip
 // grips the pane and tucks into the inside of the pressing. Both follow its corners.
@@ -52,9 +53,10 @@ const surround = (rubber) => cached(rubber ? 'train-seal' : 'train-rim', () => {
   return swept(bar(WIN.w, WIN.h, WIN.r), shape, { closed: true, seg: 12, fine: 3 }).rotateY(Math.PI / 2);
 });
 
-// A pleated blind, so many folds of it let down, and what it hangs from and ends in: a rail at the top, and one at the bottom with a wide flat grip to pull (a half-round one looked like a second moon).
-const FOLD = 0.0245, pleats = (n) => cached(`pleats${n}`, () => { const o = [[-0.003, 0]]; for (let i = 0; i <= n * 2; i++) o.unshift([i % 2 ? 0.0115 : 0.002, -i * FOLD / 2, 0.0044]); o.unshift([-0.003, -n * FOLD]); return run(o, WIN.w - 0.014); });
-const rounded = (w, h, d, r) => new RoundedBoxGeometry(w, h, d, 2, r), blindRails = (n) => cached(`blind-rails${n}`, () => { const y = -n * FOLD, tab = rounded(0.15, 0.03, 0.007, 0.0034); return welded([[rounded(WIN.w, 0.034, 0.03, 0.007), 0, 0.008, 0.004], [rounded(WIN.w - 0.004, 0.022, 0.026, 0.008), 0, y - 0.006, 0.006], [tab, 0, y - 0.022, 0.014], [rounded(0.13, 0.006, 0.01, 0.0028), 0, y - 0.031, 0.018]]); });
+// A pleated blind, so many folds of it let down, and the rail it ends in, with a wide flat grip to pull (a half-round one looked like a second moon). It runs between the glass
+// and the rubber lip, so that its square corners are out of sight behind the round ones of the frame.
+const FOLD = 0.0245, SLOT = 0.0195, pleats = (n) => cached(`pleats${n}`, () => { const o = [[-0.003, 0]]; for (let i = 0; i <= n * 2; i++) o.unshift([i % 2 ? 0.0115 : 0.002, -i * FOLD / 2, 0.0044]); o.unshift([-0.003, -n * FOLD]); return run(o, WIN.w); });
+const rounded = (w, h, d, r) => new RoundedBoxGeometry(w, h, d, 2, r), blindRails = (n) => cached(`blind-rails${n}`, () => { const y = -n * FOLD, tab = rounded(0.15, 0.03, 0.007, 0.0034); return welded([[rounded(WIN.w, 0.022, 0.0145, 0.006), 0, y - 0.006, 0.006], [tab, 0, y - 0.022, 0.014], [rounded(0.13, 0.006, 0.01, 0.0028), 0, y - 0.031, 0.018]]); });
 
 let travelled = 0, lastView = -1; // keep moving along the same stretch of line between rounds
 
@@ -96,16 +98,16 @@ export const EXPRESS = {
     if (sc.kind !== lastView) { travelled = 0; lastView = sc.kind; }
     // ---- windows
     const blind = std(0xe0742f, 0.85, 0, { emissive: new THREE.Color(sc.hor).lerp(new THREE.Color(0xff7a2c), 0.75), emissiveIntensity: 0.16 }), rim = std(0xb9c0c0, 0.5, 0.35), far = -c.dir * (c.row / 2 + 1.2), near = c.dir * (c.row / 2 + 0.3), at = spread(Math.min(far, near), Math.max(far, near), 1.74); // stops short of the exit sign
-    const home = c.dir * 0.375, focus = at.reduce((a, x) => Math.abs(x + c.dir * 1.6) < Math.abs(a + c.dir * 1.6) ? x : a), sun = focus - 0.12 - home, sky = outside(sc, WIN, sun, { hue: m.lost * 0.85 });
+    const home = c.dir * 0.375, focus = at.reduce((a, x) => Math.abs(x + c.dir * 1.6) < Math.abs(a + c.dir * 1.6) ? x : a), sun = focus - 0.12 - home, sky = outside(sc, VIEW, sun, { hue: m.lost * 0.85 });
     const shadeAt = at.indexOf(focus) % 3 === 1 ? 2 : 1;
     at.forEach((x, i) => {
       fit(g, surround(false), rim, x, WIN.y);
       fit(g, surround(true), dark, x, WIN.y, 0, { cast: false });
-      const p = new THREE.Mesh(paneGeo(), sky); p.position.set(x, WIN.y, 0.0265); g.add(p);
+      const p = new THREE.Mesh(paneGeo(), sky); p.position.set(x, WIN.y, 0.0075); g.add(p);
       if (i % 3 === shadeAt) {
         const n = [6, 4, 9][(i / 3 | 0) % 3];
-        fit(g, pleats(n), blind, x, WIN.y + 0.35, 0.064);
-        fit(g, blindRails(n), rim, x, WIN.y + 0.35, 0.064);
+        fit(g, pleats(n), blind, x, WIN.y + WIN.h / 2, SLOT);
+        fit(g, blindRails(n), rim, x, WIN.y + WIN.h / 2, SLOT);
       }
     });
 
@@ -119,10 +121,10 @@ export const EXPRESS = {
     box(g, dark, 2.5, 0.21, 0.09, bx, 2.965, 0.3, { r: 0.02 }); plane(g, lm, 2.4, 0.14, bx, 2.965, 0.347).receiveShadow = false; for (const s of [-1, 1]) cyl(g, steel, 0.012, 0.012, 0.18, bx + s * 1.1, 3.16, 0.3, { cast: false });
 
     // ---- ceiling: curved down to the walls, lit in strips, with air coming out along the middle. An upright screen sees a long way back along it
-    fit(g, cove(W), c.s.cove, mid, c.H, 0, { cast: false }); for (const [x, o] of [[c.left, 1], [c.right, -1]]) fit(g, cove(17.5), c.s.cove, x, c.H, 8.75, { cast: false }).rotation.y = o * Math.PI / 2;
+    c.emit(c.s.cove); fit(g, cove(W), c.s.cove, mid, c.H, 0, { cast: false }); for (const [x, o] of [[c.left, 1], [c.right, -1]]) fit(g, cove(17.5), c.s.cove, x, c.H, 8.75, { cast: false }).rotation.y = o * Math.PI / 2;
     const VENTS = [2.12, 4.05, 6.9, 9.6, 12.3], bays = []; for (let x = Math.ceil(c.left / 1.92) * 1.92 - 0.96; x < c.right; x += 1.92) if (x - 0.5 > c.left && x + 0.5 < c.right) bays.push(x);
     many(g, grille, 1.02, 0.012, 0.17, bays.flatMap((x) => VENTS.map((z) => [x, c.H - 0.004, z])), { r: 0.005 }); many(g, dark.clone(), 0.94, 0.006, 0.013, bays.flatMap((x) => VENTS.flatMap((z) => [-1.5, -0.5, 0.5, 1.5].map((k) => [x, c.H - 0.0085, z + k * 0.034]))), { r: 0.002 });
-    for (const z of [1.15, 2.6, 5.35, 8.1, 10.9, 13.6]) { box(g, steel, W, 0.04, 0.2, mid, c.H - 0.01, z, { cast: false }); c.emitMesh(box(g, glow(0xffedcb, 3.1), W, 0.02, 0.11, mid, c.H - 0.034, z, { cast: false })); }
+    for (const z of [1.15, 2.6, 5.35, 8.1, 10.9, 13.6]) { box(g, steel, W, 0.04, 0.2, mid, c.H - 0.01, z, { cast: false }); c.emitMesh(box(g, glow(0xffedcb, 3.1), W, 0.02, 0.11, mid, c.H - 0.034, z, { cast: false })); if (z < 3) c.streak(mid, c.H - 0.04, z, W / 2, 0xffedcb, 1.3); }
     // a grab rail and its straps
     const rail = cyl(g, steel, 0.017, 0.017, W, mid, 3.03, 1.75, { cast: false }); rail.rotation.z = Math.PI / 2;
     const band = std(0x22302f, 0.7), grip = std(0xf0561d, 0.4), ring = cached('strap-grip', () => new THREE.TorusGeometry(0.052, 0.011, 8, 20)), straps = [];

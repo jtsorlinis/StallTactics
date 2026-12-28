@@ -26,8 +26,8 @@ export const full = {
 };
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 const stars = (n) => `<span class="s" role="img" aria-label="${n} of 3 stars">${[0, 1, 2].map((i) => ICON.star.replace('<svg', `<svg class="${i < n ? 'got' : ''}"`)).join('')}</span>`;
-const starOn = (name) => (name === 'airport' ? ['#fff', VENUES[name].sign.fg] : ['#ffc400', 'transparent']); // yellow stars vanish on a yellow sign: there they're white, with an edge
-const vars = (name) => { const s = VENUES[name].sign, [star, edge] = starOn(name); return `--sign-bg:${s.bg};--sign-fg:${s.fg};--star:${star};--star-edge:${edge}`; };
+const starOn = (name) => (name === 'airport' ? VENUES[name].sign.fg : '#ffc400'); // yellow stars vanish on a yellow sign: there they're as black as its lettering
+const vars = (name) => { const s = VENUES[name].sign; return `--sign-bg:${s.bg};--sign-fg:${s.fg};--star:${starOn(name)}`; };
 
 export class UI {
   constructor(root, audio) {
@@ -40,14 +40,14 @@ export class UI {
       <div class="inplay"></div><div class="aim" aria-hidden="true"></div><div class="turn" role="status">Hold and slide to preview. Release to choose.</div></div>`);
     this.labels = el('<div class="labels"></div>');
     root.append(this.hud, this.labels); // the read-out's pins go over the plates: on a short window the two can meet
-    this.q = (s) => this.hud.querySelector(s);
+    this.q = (s) => this.hud.querySelector(s); this.corners = () => ['.place', '.lives', '.score', '.tools'].map((s) => { const n = this.q(s); let x = 0, y = 0; for (let o = n; o; o = o.offsetParent) { x += o.offsetLeft; y += o.offsetTop; } return [x, y, x + n.offsetWidth, y + n.offsetHeight]; }); // where they come to rest, for whatever has to keep clear of them
     this.pointer = this.q('.aim');
     this.cv = this.q('canvas'); this.cx = this.cv.getContext('2d');
     this.hud.addEventListener('click', (e) => { const a = e.target.closest('[data-a]')?.dataset.a; if (a) { audio.fx('click'); this.onTool?.(a); } });
     root.addEventListener('pointerover', (e) => { const b = e.target.closest?.('button:not(:disabled)'); if (b && b !== this.over) audio.fx('hover'); this.over = b; });
   }
 
-  theme(name) { const s = VENUES[name].sign, r = document.documentElement.style; r.setProperty('--sign-bg', s.bg); r.setProperty('--sign-fg', s.fg); r.setProperty('--accent', VENUES[name].accent); const [star, edge] = starOn(name); r.setProperty('--star', star); r.setProperty('--star-edge', edge); }
+  theme(name) { const s = VENUES[name].sign, r = document.documentElement.style; r.setProperty('--sign-bg', s.bg); r.setProperty('--sign-fg', s.fg); r.setProperty('--accent', VENUES[name].accent); r.setProperty('--star', starOn(name)); }
   /** `long` is a row that an upright phone can only show small. */
   choosing(on, long = false) { this.hud.classList.toggle('choosing', on); this.hud.classList.toggle('long', long); if (!on) this.aim(null); else this.sizePreview(); }
   sizePreview() { this.detailHeight = this.q('.inplay').offsetTop - innerHeight * 0.5 - 38; }
@@ -89,7 +89,7 @@ export class UI {
   setScore(v, bump = true) { this.score = v; if (bump) this.bump(); else this.shown = v - 1e-6; }
   bump() { const b = this.q('.score b'); b.classList.remove('bump'); void b.offsetWidth; b.classList.add('bump'); }
   streak(n, mult) { const s = this.q('.score em'), on = n >= 2; s.classList.toggle('off', !on); if (on) { s.innerHTML = `×${mult}<small>${n} in a row</small>`; s.classList.remove('bump'); void s.offsetWidth; s.classList.add('bump'); } }
-  inPlay(keys) { this.q('.inplay').style.setProperty('--n', keys.length); this.q('.inplay').innerHTML = keys.map((k, i) => `<i data-k="${k}" data-tip="${RULES[k].title}" style="--i:${i}">${ICON[k]}</i>`).join(''); }
+  inPlay(keys) { const n = keys.length, two = n > 7, box = this.q('.inplay'); box.classList.toggle('two', two); box.style.setProperty('--n', n); box.style.setProperty('--row', Math.ceil(n / 2)); box.innerHTML = keys.map((k, i) => `<i data-k="${k}" data-tip="${RULES[k].title}" style="--i:${i}">${ICON[k]}</i>`).join(''); }
   muted(m) { const b = this.q('[data-a=mute]'); b.innerHTML = m ? ICON.mute : ICON.sound; b.setAttribute('aria-label', m ? 'Unmute sound' : 'Mute sound'); }
   bladder(k, secs) { this.fill = k; this.secs = secs; this.q('.gauge').classList.toggle('hot', k > 0.78 && k < 1); }
 
@@ -240,22 +240,15 @@ export class UI {
       const top = v.getBoundingClientRect().top, tools = this.q('.tools').getBoundingClientRect();
       const x0 = clamp(Math.max(a.left + a.width / 2, innerWidth * 0.67), 58, innerWidth - 58);
       const x1 = b.left + b.width / 2, y1 = b.top + b.height / 2;
-      // On desktop, approach the score from the left of the buttons below it.
-      const end = tools.top < innerHeight / 2 && innerHeight > 520 ? tools.left - 42 : x1;
+      // Where there are buttons under the score, go up to the left of them and turn in towards it, and not through them.
+      const end = tools.top < innerHeight / 2 && innerHeight > 520 ? tools.left - 46 : x1;
       const n = el(`<div class="flyer" aria-hidden="true">+${fmt(gain)}</div>`);
       this.root.append(n);
-      const frame = (offset, x, y, size, opacity) => ({
-        offset, opacity,
-        transform: `translate(${lerp(x0, end, x)}px, ${lerp(top - 19, y1, y)}px) scale(${size})`,
-      });
-      n.animate([
-        frame(0, 0, 0, 0.58, 0),
-        frame(0.15, 0.085, 0.044, 1.14, 1),
-        frame(0.32, 0.2, 0.16, 1.18, 1),
-        frame(0.69, 0.62, 0.69, 0.96, 1),
-        frame(0.9, 1, 0.96, 0.52, 0.09),
-        { offset: 1, transform: `translate(${x1}px, ${y1}px) scale(0.18)`, opacity: 0 },
-      ], { duration: 620, easing: 'cubic-bezier(.45, 0, .58, 1)', fill: 'both' }).onfinish = () => {
+      const way = [[x0, top - 19], [end, lerp(top, y1, 0.36)], [end, y1], [x1, y1]], curve = (t, k) => { const u = 1 - t; return u * u * u * way[0][k] + 3 * u * u * t * way[1][k] + 3 * u * t * t * way[2][k] + t * t * t * way[3][k]; };
+      n.animate(Array.from({ length: 25 }, (_, i) => {
+        const t = i / 24, along = t * t * (3 - 2 * t), size = t < 0.18 ? lerp(0.5, 1.2, ease.out(t / 0.18)) : lerp(1.2, 0.62, ((t - 0.18) / 0.82) ** 2);
+        return { offset: t, opacity: Math.min(1, t / 0.08, (1 - t) / 0.05), transform: `translate(${curve(along, 0)}px, ${curve(along, 1)}px) scale(${size})` };
+      }), { duration: 700, fill: 'both' }).onfinish = () => {
         n.remove(); this.bump(); this.audio.fx('coin');
       };
     }, 620);
@@ -287,14 +280,14 @@ export class UI {
     const r = RULES[key];
     return new Promise((res) => {
       this.audio.fx('card');
-      const n = el(`<div class="card"><i class="cord"></i><i class="cord"></i><div class="sign"><header><span class="tag">New rule</span>${ICON[key]}</header><div class="body">${diagram(r.row, { door: r.door })}<h2>${r.title}</h2><p>${r.text}</p><button class="btn">Got it<kbd>Space</kbd></button></div></div></div>`);
+      const n = el(`<div class="card"><i class="cord"></i><i class="cord"></i><div class="sign"><header><span class="tag">New rule</span>${ICON[key]}</header><div class="body">${diagram(r.row, r)}<h2>${r.title}</h2><p>${r.text}</p><button class="btn">Got it<kbd>Space</kbd></button></div></div></div>`);
       const done = () => { this.audio.fx('click'); this.close(); res(); };
       this.open(n, { onKey: done, cls: 'top' }); n.querySelector('button').onclick = done;
     });
   }
 
   handbook(known, onClose) {
-    const n = this.sign('The handbook', `<ul>${Object.entries(RULES).map(([k, r]) => known.has(k) ? `<li>${diagram(r.row, { door: r.door })}<b>${r.title}</b><p>${r.text}</p></li>` : `<li class="locked">${ICON.lock}<span>You’ll learn this one at ${r.where}</span></li>`).join('')}<li class="hush">${HUSH}<b>And no talking</b><p>Nobody keeps score of it. Everybody knows.</p></li></ul>`, 'book', '<button class="btn alt small">Close</button>');
+    const n = this.sign('The handbook', `<ul>${Object.entries(RULES).map(([k, r]) => known.has(k) ? `<li>${diagram(r.row, r)}<b>${r.title}</b><p>${r.text}</p></li>` : `<li class="locked">${ICON.lock}<span>You’ll learn this one at ${r.where}</span></li>`).join('')}<li class="hush">${HUSH}<b>And no talking</b><p>Nobody keeps score of it. Everybody knows.</p></li></ul>`, 'book', '<button class="btn alt small">Close</button>');
     const c = () => { this.audio.fx('click'); this.close(); onClose(); }; this.open(n, { onKey: c }); n.querySelector('button').onclick = c;
   }
 

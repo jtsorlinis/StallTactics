@@ -6,6 +6,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { Pass } from 'three/addons/postprocessing/Pass.js';
 import { N8AOPass } from 'n8ao';
 import { hookLights } from '../world/lights.js';
 import { held } from '../world/kit.js';
@@ -37,7 +38,7 @@ const GRADE = {
     uShadow: { value: new THREE.Color(0, 0, 0) }, uHigh: { value: new THREE.Color(1, 1, 1) },
     uDanger: { value: 0 }, uDangerColor: { value: srgb(0xff7a1a) },
     uShame: { value: 0 }, uFlash: { value: 0 }, uDim: { value: 0 },
-    uSpot: { value: new THREE.Vector4() }, uMen: { value: [0, 1].map(() => new THREE.Vector2(99, 99)) }, uArms: { value: Array.from({ length: 8 }, () => new THREE.Vector3(99, 99, 99)) }, uWare: { value: Array.from({ length: 4 }, () => new THREE.Vector3(1, 1, 1)) }, uToWorld: { value: new THREE.Matrix4() }, tDepth: { value: null },
+    uSpot: { value: new THREE.Vector4() }, uAlso: { value: new THREE.Vector3() }, uToWorld: { value: new THREE.Matrix4() }, tDepth: { value: null }, tThem: { value: null }, tHaze: { value: null }, uReach: { value: new THREE.Vector2(0.1, 80) }, uOvals: { value: [0, 0, 0].map(() => new THREE.Vector4()) },
     uTitleScale: { value: 0 }, uIris: { value: 99 }, uIrisAt: { value: new THREE.Vector2(0.5, 0.5) }, uIrisColor: { value: srgb(0x0d1420) },
     uRim: { value: srgb(0xffc400) },
     uWindow: { value: new THREE.Vector4() }, uInspect: { value: new THREE.Vector4() },
@@ -50,16 +51,26 @@ const GRADE = {
     uniform float uTime, uAspect, uVignette, uSat, uContrast, uDanger, uShame, uFlash, uDim, uIris, uTitleScale, uLines;
     uniform vec3 uShadow, uHigh, uDangerColor, uIrisColor, uRim;
     uniform vec4 uWindow, uInspect;
-    uniform vec2 uIrisAt, uLinesAt, uMen[2]; uniform vec3 uArms[8], uWare[4]; uniform vec4 uSpot; uniform mat4 uToWorld; uniform sampler2D tDepth;
-    // Whether what's here belongs to the two men the scene is about: whatever is close about either of them and out from the wall, their arms, which do reach that far, and the floor at their feet.
-    // A hand is taken whole, thumb and all, by going well out from the arm and then leaving out the porcelain it's reaching over, whose shape is known.
-    float spot(vec2 uv){
-      vec4 q = uToWorld * vec4(vec3(uv, texture2D(tDepth, uv).x) * 2.0 - 1.0, 1.0); vec3 p = q.xyz / q.w; float on = smoothstep(0.64, 0.7, p.z) * (1.0 - smoothstep(0.62, 0.75, p.y)) * (1.0 - smoothstep(0.3, 0.95, length(vec2(max(0.0, abs(p.x - uSpot.x) - uSpot.y), p.z - uSpot.w))));
-      for (int i = 0; i < 2; i++) on = max(on, smoothstep(0.49, 0.55, p.z) * (1.0 - smoothstep(0.46, 0.52, distance(p.xz, uMen[i]))));
-      float arm = 9.0; for (int i = 0; i < 8; i += 2) { vec3 a = p - uArms[i], d = uArms[i + 1] - uArms[i]; arm = min(arm, length(a - d * clamp(dot(a, d) / max(dot(d, d), 1e-5), 0.0, 1.0))); }
-      p.x -= uMen[0].x; p.x -= 0.96 * floor(p.x / 0.96 + 0.5); vec3 b = abs(p - uWare[0]) - uWare[1]; float ware = min(max(b.x, max(b.y, b.z)), (length((p - uWare[2]) / uWare[3]) - 1.0) * 0.24);
-      on = max(on, smoothstep(0.0, 0.012, ware) * (1.0 - smoothstep(0.15, 0.18, arm)));
+    uniform vec2 uIrisAt, uLinesAt, uReach; uniform vec4 uSpot, uOvals[3]; uniform vec3 uAlso; uniform mat4 uToWorld; uniform sampler2D tDepth, tThem, tHaze;
+    // Whether what's here belongs to the two men the scene is about. They and what they've got to say have been drawn once more by themselves: wherever that is as far off as what the
+    // picture shows, it's them. So is the floor at their feet.
+    float pool(vec2 p, vec2 at, float reach){ return 1.0 - smoothstep(0.3, 0.95, length(vec2(max(0.0, abs(p.x - at.x) - reach), p.y - at.y))); }
+    float metres(float z){ return uReach.x * uReach.y / (uReach.y - z * (uReach.y - uReach.x)); }
+    float spot(vec2 uv, vec2 px){
+      float z = texture2D(tDepth, uv).x, here = metres(z), them = metres(texture2D(tThem, uv).x), off = abs(here - them);
+      // One of the two pictures has its edges smoothed and the other hasn't, so where an arm passes in front of a chest they can be a pixel out. It will do if what's next door agrees.
+      off = min(off, min(min(abs(here - metres(texture2D(tThem, uv + vec2(px.x, 0.0)).x)), abs(here - metres(texture2D(tThem, uv - vec2(px.x, 0.0)).x))), min(abs(here - metres(texture2D(tThem, uv + vec2(0.0, px.y)).x)), abs(here - metres(texture2D(tThem, uv - vec2(0.0, px.y)).x)))));
+      float on = 1.0 - smoothstep(0.015, 0.035, off); if (them < uReach.y * 0.98 && here > them + 1.0) on = 1.0;
+      vec4 q = uToWorld * vec4(vec3(uv, z) * 2.0 - 1.0, 1.0); vec3 p = q.xyz / q.w;
+      on = max(on, (1.0 - smoothstep(0.012, 0.022, p.y)) * // the floor and what's painted on it, but not the feet of what stands on it
+        max(pool(p.xz, uSpot.xw, uSpot.y), uAlso.z * pool(p.xz, uAlso.xy, 0.0)));
       return on;
+    }
+    // The light catches in the smoke round them too.
+    float haze(vec2 uv){
+      float h = texture2D(tHaze, uv).r; if (h < 0.01) return 0.0;
+      vec4 a = uToWorld * vec4(uv * 2.0 - 1.0, 0.0, 1.0), b = uToWorld * vec4(uv * 2.0 - 1.0, 0.9, 1.0); vec3 p = a.xyz / a.w, q = b.xyz / b.w; float x = mix(p.x, q.x, (uSpot.w - p.z) / (q.z - p.z));
+      return 0.92 * smoothstep(0.02, 0.4, h) * (1.0 - smoothstep(0.25, 1.15, abs(x - uSpot.x) - uSpot.y));
     }
     float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
     float rbox(vec2 p, vec2 b, float r){ vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
@@ -96,32 +107,24 @@ const GRADE = {
       float r2 = dot(c, c);
       float ab = 0.0004 * r2 * 4.0 + uShame * 0.0024 * r2 * 4.0;
       vec3 col = vec3(texture2D(tDiffuse, vUv + c * ab).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - c * ab).b);
-      // Inspect a narrow row with a crop from this very frame. No second
-      // scene render and no canvas readback on a phone.
+      // The frame and the shadow of the window that shows part of a narrow row larger. What's in it was put there by Inspect.
       float rim = 99., shade = 1.;
       if (uWindow.w > 0.) {
         vec2 d = (vUv - uWindow.xy) * vec2(uAspect, 1.);
         float px = uInspect.w;
         rim = rbox(d, uWindow.zw, px * 16.) / px;
         shade = .62 + .38 * smoothstep(0., 14., rbox(d + vec2(0., 5. * px), uWindow.zw, px * 19.) / px);
-        if (rim < 0.) {
-          vec2 p = uInspect.xy + (vUv - uWindow.xy) / uInspect.z;
-          vec2 texel = 1. / vec2(textureSize(tDiffuse, 0));
-          col = textureLod(tDiffuse, p, 0.).rgb;
-          vec3 near = textureLod(tDiffuse, p + vec2(texel.x,0.), 0.).rgb + textureLod(tDiffuse, p - vec2(texel.x,0.), 0.).rgb
-                    + textureLod(tDiffuse, p + vec2(0.,texel.y), 0.).rgb + textureLod(tDiffuse, p - vec2(0.,texel.y), 0.).rgb;
-          col = clamp(col + .16 * (4. * col - near), 0., 1.);
-        }
+        if (rim < 0.) col = textureLod(tDiffuse, vUv, 0.).rgb;
       }
-      float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      float l = dot(col, vec3(0.2126, 0.7152, 0.0722)), lamp = 1.0 - 0.85 * smoothstep(0.88, 0.985, 0.5 * (col.r + col.g)) * smoothstep(0.42, 0.75, col.b); // a lamp is still a lamp in a dark corner: grey ones look like paper. They all hang over everyone's heads, and whatever's as bright as that lower down is only china
       // shame: the room goes cold and dark, and leaves the two of them in the light
-      float away = 0.0; if (uShame > 0.002) { if (uSpot.z > 0.0) { vec2 e = fwidth(vUv) * 0.75; away = uShame * (1.0 - smoothstep(0.4, 1.0, 0.25 * (spot(vUv + e) + spot(vUv - e) + spot(vUv + vec2(e.x, -e.y)) + spot(vUv - vec2(e.x, -e.y))))); } else away = uShame * smoothstep(0.12, 0.5, length(c * vec2(0.8, 0.92))); }
+      float away = 0.0; if (uShame > 0.002) { if (uSpot.z > 0.0) { vec2 px = fwidth(vUv), e = px * 0.75; vec4 at = uToWorld * vec4(vec3(vUv, texture2D(tDepth, vUv).x) * 2.0 - 1.0, 1.0); lamp = mix(1.0, lamp, smoothstep(2.0, 2.15, at.y / at.w)); away = uShame * (1.0 - smoothstep(0.25, 0.85, 0.25 * (spot(vUv + e, px) + spot(vUv - e, px) + spot(vUv + vec2(e.x, -e.y), px) + spot(vUv - vec2(e.x, -e.y), px)))) * (1.0 - haze(vUv)); } else { float near = 9.0; for (int i = 0; i < 3; i++) if (uOvals[i].z > 0.0) near = min(near, length((vUv - uOvals[i].xy) / uOvals[i].zw)); away = uShame * smoothstep(0.7, 1.5, near); } }
       col = mix(vec3(l), col, uSat * (1.0 - away * 0.72));
       col = (col - 0.5) * uContrast + 0.5;
       col = col * uHigh + uShadow * (1.0 - smoothstep(0.0, 0.55, l));
-      col *= mix(vec3(1.0), vec3(0.6, 0.68, 0.86), away);
+      col *= mix(vec3(1.0), vec3(0.6, 0.68, 0.86), away * lamp);
       float v = smoothstep(0.18, 0.86, length(c * vec2(1.0, 0.86)) * 1.28);
-      col *= 1.0 - v * (uVignette + away * 0.5) * step(0., rim);
+      col *= 1.0 - v * (uVignette + away * 0.5) * step(0., rim) * lamp;
       col *= 1.0 - uDim;
       float edge = smoothstep(0.24, 0.74, length(c * vec2(1.0, 0.9)));
       col = mix(col, uDangerColor, edge * uDanger * 0.55);
@@ -134,13 +137,13 @@ const GRADE = {
       float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
       col += (dither - 0.5) / 255.0;
       if (uLines > 0.002) {
-        // Two sets of wedges, broad and fine, that come to a point on the way in. They're drawn afresh fourteen times a second, as if by hand.
-        vec2 q = (vUv - uLinesAt) * vec2(uAspect, 1.0); float r = length(q), t = floor(uTime * 14.0), turn = atan(q.y, q.x) / 6.2832 + 0.5, px = fwidth(vUv.y), ink = 0.0;
+        // Two sets of wedges, broad and fine, that come to a point on the way in. They're drawn afresh twelve times a second, as if by hand, and always in solid ink: they go by flying off the edge.
+        vec2 q = (vUv - uLinesAt) * vec2(uAspect, 1.0); float r = length(q), t = floor(uTime * 12.0), gone = 1.0 - uLines, turn = atan(q.y, q.x) / 6.2832 + 0.5, px = fwidth(vUv.y), ink = 0.0;
         for (int j = 0; j < 2; j++) {
-          float n = j == 0 ? 44.0 : 116.0, a = turn * n, i = floor(a), h = hash(vec2(i + float(j) * 71.0, t)), k = hash(vec2(t + 9.0, i * 1.7 + float(j))), from = (j == 0 ? 0.5 : 0.4) + 0.42 * k + (1.0 - uLines) * 0.5, aa = n / (6.2832 * max(r, 0.05)) * px;
+          float n = j == 0 ? 44.0 : 116.0, a = turn * n, i = floor(a), h = hash(vec2(i + float(j) * 71.0, t)), k = hash(vec2(t + 9.0, i * 1.7 + float(j))), from = (j == 0 ? 0.5 : 0.4) + 0.42 * k + gone * (0.22 + 0.46 * gone), aa = n / (6.2832 * max(r, 0.05)) * px;
           ink = max(ink, step(j == 0 ? 0.42 : 0.3, h) * smoothstep(aa, -aa, abs(a - i - 0.5) - min(0.42, (r - from) * (j == 0 ? 0.62 : 0.8))) * step(from, r));
         }
-        col = mix(col, vec3(0.015, 0.014, 0.022), ink * min(1.0, uLines * 1.25) * 0.92);
+        col = mix(col, vec3(0.015, 0.014, 0.022), ink * 0.94);
       }
       if (uIris < 90.0 && uTitleScale > 0.0) {
         col = titleIris((vUv - uIrisAt) * vec2(uAspect, 1.0), col);
@@ -154,6 +157,7 @@ const GRADE = {
 };
 
 // Depth of field for close-ups: a golden-angle gather sized by distance from the focal plane.
+const LAMPS = 12; // how many lamps a floor can draw out into streaks
 const FOCUS = {
   uniforms: { tDiffuse: { value: null }, tDepth: { value: null }, uNear: { value: 0.1 }, uFar: { value: 80 }, uFocus: { value: 5 }, uTilt: { value: 0 }, uAmount: { value: 0 }, uMax: { value: 12 }, uTaps: { value: 41 }, uPx: { value: new THREE.Vector2() } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -192,6 +196,33 @@ const FOCUS = {
     }`,
 };
 
+/**
+ * Part of the room seen larger, in a window in the picture: on an upright phone a long row of men is too small to judge. Enlarged from the picture it would be soft, so it's drawn as a view of its own,
+ * as sharp as everything round it. It goes in before the glow and the film curve, which then treat both alike. It's about a seventh of the picture's pixels, and only while a finger is down.
+ */
+class Inspect extends Pass {
+  constructor(engine) {
+    super(); this.needsSwap = false; this.engine = engine; this.eye = new THREE.PerspectiveCamera(); this.eye.matrixAutoUpdate = this.eye.matrixWorldAutoUpdate = false;
+    this.view = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
+    this.pane = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ uniforms: { tView: { value: this.view.texture }, uAt: { value: new THREE.Vector4() }, uHalf: { value: new THREE.Vector2() } }, depthTest: false, depthWrite: false, toneMapped: false,
+      vertexShader: 'uniform vec4 uAt; varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(uAt.xy + position.xy * uAt.zw, 0.0, 1.0); }', fragmentShader: 'uniform sampler2D tView; uniform vec2 uHalf; varying vec2 vUv; void main(){ if (length(max(abs(vUv * 2.0 - 1.0) * uHalf - uHalf + 16.0, 0.0)) > 18.0) discard; /* its corners are round, and end under the frame */ gl_FragColor = texture2D(tView, vUv); }' }));
+    this.pane.frustumCulled = false;
+  }
+
+  render(r, _, picture) {
+    const { camera, scene, fx, ao } = this.engine, { x, y, z, w } = fx.uWindow.value, at = fx.uInspect.value, wide = (2 * z) / camera.aspect, high = 2 * w, edges = ao.beautyRenderTarget.samples, eye = this.eye;
+    if (this.view.samples !== edges) { this.view.samples = edges; this.view.dispose(); }
+    this.view.setSize(Math.round(wide * picture.width), Math.round(high * picture.height));
+    // The same eye, with only that part of what it sees spread over the whole window
+    const p = camera.projectionMatrix.elements, e = eye.projectionMatrix.copy(camera.projectionMatrix).elements, [kx, ky, cx, cy] = [at.z / wide, at.z / high, 2 * at.x - 1, 2 * at.y - 1];
+    for (let j = 0; j < 16; j += 4) { e[j] = kx * (p[j] - cx * p[j + 3]); e[j + 1] = ky * (p[j + 1] - cy * p[j + 3]); }
+    eye.projectionMatrixInverse.copy(eye.projectionMatrix).invert(); eye.matrixWorld.copy(camera.matrixWorld); eye.matrixWorldInverse.copy(camera.matrixWorldInverse); eye.near = camera.near; eye.far = camera.far;
+    const moves = scene.matrixWorldAutoUpdate, clear = r.autoClear; scene.matrixWorldAutoUpdate = r.autoClear = false;
+    r.setRenderTarget(this.view); r.clear(); r.render(scene, eye);
+    this.pane.material.uniforms.uAt.value.set(2 * x - 1, 2 * y - 1, wide, high); this.pane.material.uniforms.uHalf.value.set(z / at.w, w / at.w); r.setRenderTarget(picture); r.render(this.pane, eye); scene.matrixWorldAutoUpdate = moves; r.autoClear = clear;
+  }
+}
+
 // Shortest time between frames, in ms: no limit in play, about 30 a second for scenes behind a title,
 // and a once-a-second touch-up of a frozen picture that is covered by a menu.
 export const PLAY = { gap: 0 }, REST = { gap: 29 }, STILL = { gap: 1000 };
@@ -215,6 +246,9 @@ export class Engine {
     this.mirrorRT = new THREE.WebGLRenderTarget(512, 512, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, samples: 0, depthTexture: new THREE.DepthTexture(512, 512) });
     this.mirrorMat = new THREE.Matrix4();
     this.stamp = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType }); // for the rehearsal
+    // Whoever stays in the light when the rest of the picture goes dark, drawn once more by themselves, and only for how far off they are.
+    this.lit = []; this.haze = []; this.said = []; this.also = null; this.themRT = new THREE.WebGLRenderTarget(4, 4, { format: THREE.RedFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthTexture: new THREE.DepthTexture(4, 4) });
+    this.them = new THREE.Scene(); this.them.matrixWorldAutoUpdate = false; this.them.overrideMaterial = new THREE.MeshBasicMaterial({ colorWrite: false });
     this.mirrorUniforms = { uRefl: { value: this.mirrorRT.texture }, uReflZ: { value: this.mirrorRT.depthTexture }, uReflMat: { value: this.mirrorMat }, uReflCam: { value: new THREE.Vector3() }, uReflOn: { value: 1 } };
     this.noReflect = new Set();
 
@@ -243,7 +277,8 @@ export class Engine {
     const high = this.bloom.materialHighPassFilter, plainly = 'vec4 texel = texture2D( tDiffuse, vUv );'; high.fragmentShader = high.fragmentShader.replace(plainly, `${plainly} texel = min(max(texel, vec4(0.0)), vec4(6.0));`);
     this.grade = new ShaderPass(GRADE); this.lens = new ShaderPass(FOCUS); this.lens.enabled = false; this.focus = { at: 5, amount: 0 };
     this.smaa = new SMAAPass(); this.smaa._materialWeights.defines.SMAA_MAX_SEARCH_STEPS = '24'; // as it comes, it gives up on the long shallow steps of a door frame or a pole, and leaves them looking drawn by hand
-    for (const p of [this.ao, this.plain, this.lens, this.bloom, new OutputPass(), this.smaa, this.grade]) this.composer.addPass(p);
+    this.inspect = new Inspect(this);
+    for (const p of [this.ao, this.plain, this.inspect, this.lens, this.bloom, new OutputPass(), this.smaa, this.grade]) this.composer.addPass(p);
     this.fx = this.grade.uniforms;
 
     this.updaters = [];
@@ -330,16 +365,24 @@ export class Engine {
     // let the target resize its depth texture before a sampler can upload it
     // using the previous dimensions and leave the framebuffer incomplete.
     r.initRenderTarget(this.mirrorRT);
-    r.shadowMap.autoUpdate = true; r.setRenderTarget(this.stamp); r.render(this.scene, this.camera); r.setRenderTarget(null); for (const f of undo) f();
+    r.shadowMap.autoUpdate = true; r.setRenderTarget(this.stamp); r.render(this.scene, this.camera); r.setRenderTarget(null); if (!this.drilled) { this.drilled = true; this.drawThem([this.scene]); } for (const f of undo) f();
   }
 
   /** Lets a standard material mirror the room; used by floors and puddles. */
-  /** `walk` is for the floor itself: [where it starts to fall into shade towards you, how much of its pattern goes there, how much of its light, and how worn the way along the row is]. */
-  reflective(mat, { strength = 0.6, base = 0.08, haze = 1, distort = 0.08, power = 4, wet = false, walk = null } = {}) {
+  /** `fade` melts what's far off the floor, so that a bright shirt doesn't lie in it as a patch by itself, a long way from the shoes it goes with. `walk` is for the floor itself: [where it starts to fall into shade towards you, how much of its pattern goes there, how much of its light, and how worn the way along the row is]. */
+  reflective(mat, { strength = 0.6, base = 0.08, haze = 1, distort = 0.08, power = 4, fade = 0, wet = false, walk = null } = {}) {
     const u = this.mirrorUniforms;
     // The mirror has the lamps in it already, and shows them as they are. Left alone, each would also be a round white blob with nothing above it to explain it.
     const dull = 'vec3 spot = reflectedLight.directSpecular; outgoingLight += spot * (.3 / (1. + 4. * max(spot.r, max(spot.g, spot.b))) - 1.);';
-    const own = { uRStr: { value: strength }, uRBase: { value: base }, uRHaze: { value: haze }, uRDist: { value: distort }, uRPow: { value: power }, ...(walk && { uWalk: { value: new THREE.Vector4(...walk) } }) };
+    // Whatever lights the room is drawn out into a long streak towards you, as on any floor that has been polished and then walked on. Most lamps hang too high for the mirror, which only sees as much of the room as the picture does.
+    const streaks = `vec3 foot = vec3(vAt.x, 0., vAt.y), toEye = normalize(cameraPosition - foot), away = reflect(-toEye, nW); float al = .07 + 1.25 * rg * rg; al *= al;
+          for (int i = 0; i < ${LAMPS}; i++) {
+            vec4 l = uLampAt[i]; if (l.y < .1) continue; // half of l.w to either side of l.x, and from all that the part that's nearest to where the eye is sent
+            vec3 to = vec3(clamp(foot.x + away.x * (l.y / max(away.y, .06)), l.x - l.w, l.x + l.w), l.yz) - foot; float far2 = dot(to, to); vec3 half_ = normalize(to * inversesqrt(far2) + toEye);
+            float nh = clamp(dot(nW, half_), 0., 1.), q = nh * nh * (al - 1.) + 1., glaze = .06 + .94 * pow(1. - clamp(dot(toEye, half_), 0., 1.), 5.);
+            outgoingLight += uLampC[i] * (.022 * al / (q * q)) * glaze / (1. + .1 * far2); // the rougher it is, the wider and fainter
+          }`;
+    const own = { uRStr: { value: strength }, uRBase: { value: base }, uRHaze: { value: haze }, uRDist: { value: distort }, uRPow: { value: power }, uRFade: { value: fade }, ...(walk && { uWalk: { value: new THREE.Vector4(...walk) }, uLampAt: { value: Array.from({ length: LAMPS }, () => new THREE.Vector4()) }, uLampC: { value: Array.from({ length: LAMPS }, () => new THREE.Color(0)) } }) };
     mat.userData.refl = own;
     mat.onBeforeCompile = (s) => {
       hookLights(s); Object.assign(s.uniforms, u, own);
@@ -348,7 +391,7 @@ export class Engine {
       if (walk) {
         s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vAt;').replace('#include <project_vertex>', '#include <project_vertex>\nvAt = (modelMatrix * vec4(transformed, 1.0)).xz;');
         s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-          varying vec2 vAt; uniform vec4 uWalk; float dent(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+          varying vec2 vAt; uniform vec4 uWalk, uLampAt[${LAMPS}]; uniform vec3 uLampC[${LAMPS}]; float dent(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
           float scuff(vec2 p){ vec2 i = floor(p), f = p - i; f *= f * (3. - 2. * f); return mix(mix(dent(i), dent(i + vec2(1., 0.)), f.x), mix(dent(i + vec2(0., 1.)), dent(i + 1.), f.x), f.y); }`)
           .replace('#include <map_fragment>', `#include <map_fragment>
           float trod = uWalk.w * smoothstep(.35, 1.15, vAt.y) * (1. - smoothstep(1.7, 3.1, vAt.y)) * smoothstep(.22, .78, scuff(vAt * vec2(1.1, 2.3)) * .62 + scuff(vAt * vec2(4.1, 9.) + 7.) * .38), off = smoothstep(uWalk.x, uWalk.x + 3.4, vAt.y);
@@ -357,7 +400,7 @@ export class Engine {
           roughnessFactor = min(1., roughnessFactor + trod * .16);`);
       }
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-        uniform sampler2D uRefl; uniform highp sampler2D uReflZ; uniform vec3 uReflCam; uniform float uReflOn, uRStr, uRBase, uRHaze, uRDist, uRPow; varying vec4 vRefl;
+        uniform sampler2D uRefl; uniform highp sampler2D uReflZ; uniform vec3 uReflCam; uniform float uReflOn, uRStr, uRBase, uRHaze, uRDist, uRPow, uRFade; varying vec4 vRefl;
         float beyondAt(vec2 at, float none) { float z = textureLod(uReflZ, at, 0.).r; return z > .9999 ? none : clamp(1. - vRefl.w * (uReflCam.y + uReflCam.z - (z * 2. - 1.) * (uReflCam.z - uReflCam.y)) / (2. * uReflCam.y * uReflCam.z), 0., 1.); }`)
         .replace('#include <opaque_fragment>', `{
           vec3 nW = inverseTransformDirection(normal, viewMatrix);
@@ -365,14 +408,17 @@ export class Engine {
           // Half the angle the floor scatters light over, as a share of the picture's height, and how much of the way there lies beyond the floor: none where something touches it.
           float rg = clamp(roughnessFactor, 0.0, 1.0), cone = (.015 + 2. * rg * rg) * uRHaze * uReflCam.x, here = beyondAt(ruv, 0.), beyond = here * .2;
           for (int i = 0; i < 4; i++) beyond += .2 * beyondAt(ruv + vec2(0., (float(i) - 1.5) * .5 * cone * here), here);
+          float melt = uRFade * smoothstep(.08, .36, beyond); cone *= 1. + 3. * melt;
           ruv += nW.xz * uRDist * beyond; // a bump bends it by more the further off it is
           // Seen at a slant it's smeared towards you, a few times as long as it is wide.
           float gap = max(cone * beyond * .25, .32 / size.y), lod = max(.4, log2(gap * size.y) + .35), sum = 0.; vec3 acc = vec3(0.);
+          ${wet ? 'vec2 turn = fwidth(nW.xz) * uRDist * beyond * size; lod = max(lod, log2(max(1., max(turn.x, turn.y))));' : '' /* along the lip of a puddle one dot of the screen takes in half the room. Picking a single point out of all that would make the glint there a row of dots */}
           for (int i = 0; i < 9; i++) { float t = float(i) - 4., k = exp(-.14 * t * t); acc += k * min(textureLod(uRefl, ruv + gap * vec2((mod(float(i), 2.) - .5) * 1.5 * size.y / size.x, t), lod).rgb, vec3(6.)); sum += k; }
-          acc /= sum;
+          acc *= (1. - .86 * melt) / sum;
           ${wet ? '' : dull}
           float fr = uRBase + (1.0 - uRBase) * pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), uRPow);
           outgoingLight += acc * fr * uRStr * (1.0 - rg * 0.75) * uReflOn;
+          ${walk ? streaks : ''}
         }
         #include <opaque_fragment>`);
     };
@@ -423,10 +469,29 @@ export class Engine {
 
   /** Blurs whatever is far from `focus.at` metres. Needs the AO pass's depth, so it's off on the lowest tier. */
   aim() {
-    const { uSpot, uToWorld, tDepth } = this.fx; uSpot.value.z = this.q.ao ? 1 : 0; if (this.q.ao && this.fx.uShame.value > 0.002) { tDepth.value = this.ao.beautyRenderTarget.depthTexture; uToWorld.value.multiplyMatrices(this.camera.matrixWorld, this.camera.projectionMatrixInverse); }
+    const { uSpot, uAlso, uToWorld, uReach, tDepth, tThem } = this.fx, { x, z } = this.also?.position ?? uAlso.value; uSpot.value.z = this.q.ao ? 1 : 0; uAlso.value.set(x, z, this.also ? 1 : 0); if (!this.q.ao && this.fx.uShame.value > 0.002) this.ovals();
+    if (this.q.ao && this.fx.uShame.value > 0.002) { tDepth.value = this.ao.beautyRenderTarget.depthTexture; tThem.value = this.themRT.depthTexture; this.fx.tHaze.value = this.themRT.texture; uReach.value.set(this.camera.near, this.camera.far); uToWorld.value.multiplyMatrices(this.camera.matrixWorld, this.camera.projectionMatrixInverse); this.drawThem(this.lit); }
     const u = this.lens.uniforms, a = this.q.ao ? this.focus.amount : 0; this.lens.enabled = a > 0.02; if (!this.lens.enabled) return;
     u.tDepth.value = this.ao.beautyRenderTarget.depthTexture; u.uFocus.value = this.focus.at; u.uTilt.value = this.focus.tilt ?? 0; u.uAmount.value = a; u.uNear.value = this.camera.near; u.uFar.value = this.camera.far;
     const s = this.renderer.getDrawingBufferSize(new THREE.Vector2()); u.uPx.value.set(1 / s.x, 1 / s.y); u.uMax.value = s.y * 0.0115; u.uTaps.value = Math.round(Math.min(80, Math.max(41, u.uMax.value * 3.3)));
+  }
+  /** Without a depth picture to tell them from the room by, each of them gets an oval of light to himself, from his shoes to whatever he's got to say. */
+  ovals() {
+    const c = this.camera, at = new THREE.Vector3(), k = 0.5 / Math.tan(c.fov * Math.PI / 360);
+    this.fx.uOvals.value.forEach((o, i) => {
+      const q = this.lit[i]; if (!q) { o.z = 0; return; } const tall = q.userData.tall ?? 1.25; q.getWorldPosition(at); at.y += tall; at.applyMatrix4(c.matrixWorldInverse); const near = k / Math.max(0.3, -at.z);
+      at.applyMatrix4(c.projectionMatrix); o.set(at.x * 0.5 + 0.5, at.y * 0.5 + 0.5, near * (0.25 + tall * 0.4) / c.aspect, near * tall);
+    });
+  }
+
+  drawThem(who) {
+    const r = this.renderer, s = r.getDrawingBufferSize(new THREE.Vector2()), on = r.shadowMap.autoUpdate; if (this.themRT.width !== s.x || this.themRT.height !== s.y) this.themRT.setSize(s.x, s.y);
+    this.them.children = who; r.shadowMap.autoUpdate = false; r.setRenderTarget(this.themRT); r.clear(); r.render(this.them, this.camera);
+    // What a man's own shader moves has to be moved here too, or the light falls on where he would have been without it.
+    const plain = this.them.overrideMaterial, clear = r.autoClear; r.autoClear = false; for (const m of who) m.traverse((o) => { const { melted } = o.userData; if (melted) { this.them.children = melted.parts; this.them.overrideMaterial = melted.shape; r.render(this.them, this.camera); } });
+    if (this.haze.length) { this.them.children = this.haze; this.them.overrideMaterial = null; r.render(this.them, this.camera); } // how thick the smoke is, in the red
+    if (this.said.length) { const was = this.said.map(({ material: m }) => { const { colorWrite } = m; m.colorWrite = false; return colorWrite; }); this.them.children = this.said; this.them.overrideMaterial = null; r.render(this.them, this.camera); this.said.forEach(({ material: m }, i) => { m.colorWrite = was[i]; }); } // and what they've got to say, all of it, or the dark would cut it in two at the height of their heads
+    r.autoClear = clear; this.them.overrideMaterial = plain; r.setRenderTarget(null); r.shadowMap.autoUpdate = on; this.them.children = [];
   }
 
   step(dtRaw) {
@@ -436,7 +501,7 @@ export class Engine {
     if (this.idle || !this.warmed()) return; // nothing to see yet: what was last drawn stays up
     this.fx.uTime.value = this.time % 10;
     this.renderer.shadowMap.autoUpdate = true;
-    this.renderMirror(); this.aim();
+    this.renderMirror(); this.aim(); this.inspect.enabled = this.fx.uWindow.value.w > 0;
     this.composer.render(dtRaw);
   }
 
