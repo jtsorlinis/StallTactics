@@ -1,6 +1,7 @@
 // Signed-distance modelling + surface-nets mesher. Every organic shape in the
 // game (porcelain, people, hats, bin bags) is sculpted with these.
 import { BufferGeometry, BufferAttribute } from 'three';
+import { PHONE } from './device.js';
 
 const { min, max, abs, sqrt } = Math;
 // Math.hypot minds about overflow, and takes ten times as long over it. A crowd is made of tens of millions of these.
@@ -41,7 +42,7 @@ export const smax = (a, b, k) => -smin(-a, -b, k);
 const EDGES = Uint8Array.from([0, 1, 2, 3, 4, 5, 6, 7].flatMap((a) => [0, 1, 2].filter((axis) => !(a & (1 << axis))).flatMap((axis) => [a, a | (1 << axis), axis])));
 
 /** Splits the edges the surface bends over by more than `most` allows, `times` over, and puts the new points on the surface. For lips and rims, which are too tight for a mesh as even as `meshSDF` makes them. `only` can leave places out. */
-export function finer(geo, f, uv = null, { times = 2, most = 0.968, only = null, e = 0.002 } = {}) {
+export function finer(geo, f, uv = null, { times = PHONE ? 1 : 2, most = PHONE ? 0.93 : 0.968, only = null, e = 0.002 } = {}) {
   const P = [...geo.attributes.position.array], N = [...geo.attributes.normal.array], U = [...geo.attributes.uv.array]; let idx = [...geo.index.array];
   for (let pass = 0; pass < times; pass++) {
     const mids = new Map(), out = [];
@@ -80,8 +81,11 @@ export function finer(geo, f, uv = null, { times = 2, most = 0.968, only = null,
  *
  * A shape made of several parts can help with `f.near(x, y, z, r)`: its value there, and a function
  * that is just as good within `r` of there but only asks the parts which matter.
+ *
+ * On a phone the cells are half as large again, which takes less than half as many triangles, unless it's told that `every` one counts.
  */
-export function meshSDF(f, [x0, y0, z0, x1, y1, z1], cell, uv = null) {
+export function meshSDF(f, [x0, y0, z0, x1, y1, z1], fine, uv = null, { every = false } = {}) {
+  const cell = PHONE && !every ? fine * 1.5 : fine;
   const nx = Math.ceil((x1 - x0) / cell) + 1;
   const ny = Math.ceil((y1 - y0) / cell) + 1;
   const nz = Math.ceil((z1 - z0) / cell) + 1;
@@ -108,7 +112,7 @@ export function meshSDF(f, [x0, y0, z0, x1, y1, z1], cell, uv = null) {
 
   const ids = new Int32Array(nxy * nz).fill(-1);
   const pos = [], nor = [], uvs = [], idx = [], V = new Float64Array(8);
-  const e = cell * 0.35;
+  const e = fine * 0.35;
 
   for (let k = 0; k < nz - 1; k++) for (let j = 0; j < ny - 1; j++) for (let i = 0, row = bx * ((j >> 2) + by * (k >> 2)), o = at(0, j, k); i < nx - 1; i++) {
     if (!(i & 3) && quiet[row + (i >> 2)]) { i += 3; continue; }

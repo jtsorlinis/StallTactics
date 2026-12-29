@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { cached, paint } from '../core/sdf.js';
 import { turned, run, welded } from '../core/forge.js';
+import { PHONE, fewer } from '../core/device.js';
 import { tube, plane, std, glow, signTexture, FONT } from './kit.js';
 import { several } from './pipes.js';
 import { fit } from './fittings.js';
@@ -17,7 +18,7 @@ const slot = (S, w, h) => { const r = h / 2, a = w / 2 - r; S.moveTo(-a, -r); S.
 const lip = () => cached('frame-lip', () => {
   const s = slot(new THREE.Shape(), 0.23, 0.076);
   s.holes.push(slot(new THREE.Path(), 0.206, 0.052));
-  const rim = new THREE.ExtrudeGeometry(s, { depth: 0.004, bevelThickness: 0.005, bevelSize: 0.004, bevelSegments: 2, curveSegments: 7 });
+  const rim = new THREE.ExtrudeGeometry(s, { depth: 0.004, bevelThickness: 0.005, bevelSize: 0.004, bevelSegments: fewer(2), curveSegments: fewer(7) });
   // Hundreds of these run across the ceiling. Skip the triangles completely
   // buried in the frame, keeping the bevel that meets it at grazing angles.
   const p = rim.attributes.position, outside = [];
@@ -69,9 +70,9 @@ export function overheads(g, c, zs, xs) {
 // ------------------------------------------------------------------ hoses
 /** A ribbed hose along `curve`, `r` to the crest of a rib, with one every `pitch`. */
 function ribbed(curve, r, pitch, deep) {
-  const n = Math.round(curve.getLength() / pitch) * 6, t = new THREE.TubeGeometry(curve, n, r, 16), P = t.attributes.position, N = t.attributes.normal, ring = t.parameters.radialSegments + 1, color = new Float32Array(P.count * 3);
+  const each = PHONE ? 4 : 6, n = Math.round(curve.getLength() / pitch) * each, t = new THREE.TubeGeometry(curve, n, r, fewer(16)), P = t.attributes.position, N = t.attributes.normal, ring = t.parameters.radialSegments + 1, color = new Float32Array(P.count * 3);
   for (let i = 0; i < P.count; i++) {
-    const j = floor(i / ring), a = ((j % 6) / 6) * 2 * PI, in_ = deep * (0.5 - 0.5 * Math.cos(a)), lean = ((deep * PI) / pitch) * Math.sin(a), T = t.tangents[j], x = N.getX(i), y = N.getY(i), z = N.getZ(i), l = Math.sqrt(1 + lean * lean), k = 1 - 0.5 * (in_ / deep) ** 1.5;
+    const j = floor(i / ring), a = ((j % each) / each) * 2 * PI, in_ = deep * (0.5 - 0.5 * Math.cos(a)), lean = ((deep * PI) / pitch) * Math.sin(a), T = t.tangents[j], x = N.getX(i), y = N.getY(i), z = N.getZ(i), l = Math.sqrt(1 + lean * lean), k = 1 - 0.5 * (in_ / deep) ** 1.5;
     P.setXYZ(i, P.getX(i) - x * in_, P.getY(i) - y * in_, P.getZ(i) - z * in_); N.setXYZ(i, (x + T.x * lean) / l, (y + T.y * lean) / l, (z + T.z * lean) / l); color.fill(k, i * 3, i * 3 + 3);
   }
   t.setAttribute('color', new THREE.BufferAttribute(color, 3)); return t;

@@ -3,9 +3,11 @@ import { PerspectiveCamera, Ray, Vector3 } from 'three';
 import { CameraRig } from '../src/game/camera.js';
 import { Character } from '../src/world/character.js';
 import { PLAYER_HEAD } from '../src/world/faces.js';
+import { layOut, SLOT } from '../src/world/row.js';
 
 // A projection test needs the lens and the actor, but no WebGL context.
 globalThis.matchMedia = () => ({ matches: false });
+globalThis.innerWidth = 1600;
 globalThis.innerHeight = 900;
 const camera = new PerspectiveCamera(32, 16 / 9, 0.1, 80);
 const rig = new CameraRig({ camera, focus: { at: 4, amount: 0 } });
@@ -51,25 +53,35 @@ const visible = p => {
   assert.ok(Math.max(Math.abs(screen.x), Math.abs(screen.y), Math.abs(screen.z)) < 1,
     `actor left frame at aspect ${camera.aspect} (${screen.toArray()})`);
 };
-function washroom(dir, n) {
-  const row = n * 0.96, half = row / 2;
+function washroom(dir, n, wet = false) {
+  const { pitch, row, toDoor } = layOut(n, rig.portrait()), half = row / 2;
+  // `wet` puts a warning on the floor at the place furthest from the door, which stands a little past the end of the row.
+  const slots = Array.from({ length: n }, (_, i) => ({ sign: wet && i === (dir > 0 ? 0 : n - 1) }));
   return {
-    n, row, dir, cx: dir * 0.2, doorX: dir * (half + 1),
-    rowLeft: -half - (dir < 0 ? 1.54 : 0.24), rowRight: half + (dir > 0 ? 1.54 : 0.24),
+    slots, n, row, pitch, dir, cx: dir * 0.2, doorX: dir * toDoor, exitX: dir * (toDoor - (rig.portrait() ? 0.16 : 0)), numbers: 2.16, overPlates: 2.46,
     frameLeft: -half - (dir < 0 ? 1.75 : 1), frameRight: half + (dir > 0 ? 1.75 : 1),
   };
 }
+// Phones with and without the browser's own bars, a tablet, and the squarest that still counts as upright. Then everything wider.
+// Between the timer and the chips an upright screen has this much for the room.
+const UPRIGHT = [[360, 640], [390, 664], [375, 553], [390, 844], [412, 915], [360, 900], [768, 1024], [765, 900]];
+const WIDE = [[774, 900], [900, 900], [1200, 900], [1600, 900], [2100, 900]];
+function screen([w, h]) {
+  globalThis.innerWidth = w; globalThis.innerHeight = h; camera.aspect = w / h; camera.updateProjectionMatrix();
+  rig.free = () => w > 700 ? [94, h - 118] : h > 760 ? [174, h - 164] : [142, h - 112];
+}
+const across = (p) => p.clone().project(camera).x * innerWidth / 2, down = (p) => (1 - p.clone().project(camera).y) * innerHeight / 2;
 
-// A finger can pull the camera either way. In portrait the waiting
-// player's head must clear the first pair of footprints or, on longer
-// rows, the larger no-entry disc. Exercise the full dance and lean.
+// A finger can pull the camera either way. The waiting player must clear
+// what's at the place by the door: on an upright screen the urinal itself,
+// and on a wide one the first pair of footprints or, on longer rows, the
+// larger no-entry disc. Exercise the full dance and lean.
 for (const dir of [-1, 1]) for (let n = 3; n <= 10; n++) {
-  for (const aspect of [360 / 900, 390 / 844, 320 / 568, 0.61, 0.71, 3 / 4, 0.85, 0.86, 1, 4 / 3, 16 / 9]) {
-    const room = washroom(dir, n);
-    camera.aspect = aspect;
-    camera.updateProjectionMatrix();
+  for (const size of [...UPRIGHT, ...WIDE]) {
+    screen(size);
+    const aspect = camera.aspect, room = washroom(dir, n, n % 2 === 0);
     rig.wide(room, { cut: true });
-    const spot = rig.waitSpot(room), x = dir * (room.row / 2 - 0.48);
+    const spot = rig.waitSpot(room), x = dir * (room.row - room.pitch) / 2;
     hero.place(spot, Math.PI + dir * (rig.portrait() ? 0.42 : 0.55));
     hero.headLift = rig.waitLift(spot);
     if (aspect === 16 / 9) assert.equal(hero.headLift, 0, 'the regular wide shot needs no correction');
@@ -86,7 +98,17 @@ for (const dir of [-1, 1]) for (let n = 3; n <= 10; n++) {
         center: hero.headWorld(),
         fold: hero.spine.localToWorld(new Vector3(0, 0.451, 0.07)),
         shoulders: [hero.L, hero.R].map(arm => arm.sh.getWorldPosition(new Vector3())),
+        toes: [hero.L, hero.R].map(leg => leg.toe.localToWorld(new Vector3(0, 0, 0.093))),
       });
+    }
+    if (rig.portrait()) {
+      // The whole row, the exit sign over the door and both his feet, all of them between the timer and the chips
+      const [top, low] = rig.free(), far = new Vector3(-dir * room.row / 2, 1, 0.79), sign = new Vector3(room.exitX + dir * 0.28, 2.565, 0.09);
+      assert.ok(across(far) * -dir <= innerWidth / 2 + 0.5 && across(sign) * dir < innerWidth / 2, `row off the side at ${size}, ${n} fixtures`);
+      assert.ok(down(sign) > top, `exit sign behind the timer at ${size}, ${n} fixtures`);
+      if (n % 2 === 0) { const board = new Vector3(-dir * ((room.row - room.pitch) / 2 + 0.38 * room.pitch / SLOT + 0.14), 0.3, 1); assert.ok(across(board) * -dir <= innerWidth / 2, `floor sign off the side at ${size}, ${n} fixtures`); }
+      for (const { toes } of poses) for (const toe of toes) assert.ok(down(toe) < low, `feet behind the chips at ${size}, ${n} fixtures`);
+      assert.ok(rig.slotPx(room) > (innerWidth < 380 ? 29 : 32), `${n} fixtures too small at ${size}`);
     }
     for (const side of [-1, 1]) {
       rig.px = rig.py = rig.parallax * side;
@@ -100,6 +122,13 @@ for (const dir of [-1, 1]) for (let n = 3; n <= 10; n++) {
           assert.ok(clearance(p) > 0.0675 + pixel, `hidden shoulder at aspect ${aspect}, ${n} fixtures`);
         }
       }
+      if (rig.portrait()) {
+        const china = across(new Vector3(x + dir * 0.19, 0.9, 0.3)) * dir, metre = camera.projectionMatrix.elements[5] * innerHeight / 2 / (rig.pos.z - spot.z);
+        for (const { center, shoulders, toes } of poses) for (const [p, wide] of [[center, PLAYER_HEAD], ...shoulders.map((q) => [q, 0.07]), ...toes.map((q) => [q, 0.05])]) {
+          assert.ok(across(p) * dir - wide * metre > china, `hidden urinal at ${size}, ${n} fixtures`);
+        }
+        continue;
+      }
       for (const offset of [-1, -0.5, 0, 0.5, 1]) {
         const edge = n < 5 ? new Vector3(x + offset * 0.22, 0.008, 1.17)
           : new Vector3(x + offset * 0.45, 0.009, 0.8 + 0.54 * Math.sqrt(1 - offset ** 2));
@@ -112,18 +141,34 @@ for (const dir of [-1, 1]) for (let n = 3; n <= 10; n++) {
     }
   }
 }
+
+// A closer look, under a finger. Whatever it points at stays right under it, as the row goes by, and the numbers stay clear of the timer.
+for (const dir of [-1, 1]) for (const n of [6, 8, 10]) for (const size of UPRIGHT.slice(0, 5)) {
+  screen(size);
+  const room = washroom(dir, n), places = Array.from({ length: n }, (_, i) => new Vector3((i - (n - 1) / 2) * room.pitch, 1, 0.42));
+  rig.px = rig.py = 0; rig.wide(room, { cut: true }); rig.magnify(1); rig.loupe = 1; rig.update(0, 0);
+  const plain = places.map((p) => p.clone().project(camera)), apart = rig.slotPx(room);
+  let t = 0; for (const i of [0, 1, n - 1, Math.floor(n / 2)]) {
+    for (let f = 0; f < 40; f++) { rig.closer(room, plain[i].x); rig.update(1 / 60, 0); t++; }
+    const now = places[i].clone().project(camera), at = rig.plainly(plain[i]);
+    assert.ok(Math.hypot(now.x - at.x, now.y - at.y) < 1e-3 && Math.abs(now.x - plain[i].x) < 1e-3, 'the finger lost its place');
+    assert.ok(down(places[i].clone().setY(room.numbers).setZ(0)) > rig.free()[0] + 20, 'numbers behind the timer');
+    assert.ok(apart * rig.loupe > 55, `still only ${apart * rig.loupe} px at ${size}, ${n} fixtures`);
+  }
+  rig.magnify(1); for (let f = 0; f < 60; f++) rig.update(1 / 60, 0);
+  assert.equal(rig.loupe, 1); places.forEach((p, i) => assert.ok(p.clone().project(camera).distanceTo(plain[i]) < 1e-6, 'the picture came back somewhere else'));
+}
 hero.headLift = 0;
 rig.px = rig.py = 0;
 hero.urge = 0.5;
 for (const dir of [-1, 1]) for (const n of [3, 10]) {
-  const room = washroom(dir, n), half = room.row / 2;
-  for (const aspect of [390 / 844, 3 / 4, 1, 16 / 9, 21 / 9]) {
-    camera.aspect = aspect;
-    camera.updateProjectionMatrix();
+  for (const size of [[390, 844], [390, 664], [375, 553], [768, 1024], [900, 900], [1600, 900], [2100, 900]]) {
+    screen(size);
+    const room = washroom(dir, n), half = room.row / 2;
     rig.wide(room, { cut: true });
     rig.update(0, 0);
     const start = rig.waitSpot(room);
-    const goal = new Vector3(-dir * (half - 0.48), 0, 0.79);
+    const goal = new Vector3(-dir * (half - room.pitch / 2), 0, 0.79);
     assert.ok(rig.slotPx(room) > 20);
     visible(new Vector3(-half, 1.85, 0.1));
     visible(new Vector3(half, 1.85, 0.1));

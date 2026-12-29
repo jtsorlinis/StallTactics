@@ -1,6 +1,7 @@
 // Hard surfaces: things that came off a lathe, out of a press or along a mould. sdf.js sculpts what is soft; here an edge
 // gets a small fillet to catch the light, and a flat stays flat, for a handful of triangles.
 import { hypot } from './sdf.js';
+import { fewer } from './device.js';
 import { BufferGeometry, BufferAttribute, Matrix4, Quaternion, Vector3, Euler } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -12,7 +13,7 @@ const { cos, sin, tan, atan2, abs, PI } = Math;
  * off the line by one unit, which only differs at a square corner.
  */
 export function outline(pts, { seg = 4, closed = false } = {}) {
-  const P = [], n = pts.length, dir = (a, b) => { const x = b[0] - a[0], y = b[1] - a[1], l = hypot(x, y) || 1; return [x / l, y / l]; };
+  seg = fewer(seg); const P = [], n = pts.length, dir = (a, b) => { const x = b[0] - a[0], y = b[1] - a[1], l = hypot(x, y) || 1; return [x / l, y / l]; };
   for (let i = 0; i < n; i++) {
     const b = pts[i], a = closed ? pts[(i + n - 1) % n] : pts[i - 1], c = closed ? pts[(i + 1) % n] : pts[i + 1], r = b[2] ?? 0;
     if (!a || !c) { const d = a ? dir(a, b) : dir(b, c); P.push([b[0], b[1], d[1], -d[0], d[1], -d[0]]); continue; }
@@ -42,6 +43,7 @@ const weave = (rows, cols, pos, nor) => {
 
 /** Turned on a lathe about y. `pts` are [radius, height, rounding], starting at the bottom and going up the outside. */
 export function turned(pts, { around = 32, seg = 4 } = {}) {
+  around = fewer(around, 10);
   const P = outline(pts, { seg }), pos = [], nor = [], uv = [], len = [0]; for (let j = 1; j < P.length; j++) len.push(len[j - 1] + hypot(P[j][0] - P[j - 1][0], P[j][1] - P[j - 1][1]));
   for (let i = 0; i <= around; i++) { const a = (i / around) * PI * 2, c = cos(a), s = sin(a); P.forEach(([r, y, nx, ny], j) => { pos.push(r * c, y, r * s); nor.push(nx * c, ny, nx * s); uv.push(i / around, len[j]); }); }
   return geometry(pos, nor, uv, weave(around + 1, P.length, pos, nor));

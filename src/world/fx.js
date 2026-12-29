@@ -40,7 +40,7 @@ const teardrop = () => { const g = new THREE.SphereGeometry(0.0155, 12, 12), a =
 export class Effects {
   constructor(scene, camera, renderer) {
     this.renderer = renderer; readySmoke(renderer);
-    this.scene = scene; this.camera = camera; this.group = new THREE.Group(); scene.add(this.group); this.items = []; this.bubbles = []; this.clouds = []; this.bits = []; this.curses = []; this.said = 0; this.corners = []; this.doorX = 1e3; // the plates in the corners of the screen, in pixels, and where the way out is
+    this.scene = scene; this.camera = camera; this.group = new THREE.Group(); scene.add(this.group); this.items = []; this.bubbles = []; this.clouds = []; this.bits = []; this.curses = []; this.said = 0; this.corners = []; this.near = 1; this.lid = 1e3; this.doorX = 1e3; // the plates in the corners of the screen, in pixels. How close together the places are, as a share of how far apart they mostly are, and how high up the wall there's nothing but wall. And where the way out is
     const N = 240; this.N = N;
     this.conf = new THREE.InstancedMesh(slip(), new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.42 }), N); this.conf.frustumCulled = false; this.conf.count = 0; this.conf.setColorAt(0, new THREE.Color(1, 1, 1)); scene.add(this.conf); this.cp = [];
     this.drops = new THREE.InstancedMesh(teardrop(), new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.05, clearcoat: 1, transparent: true, opacity: 0.79, depthWrite: false }), DROP_LIMIT); this.drops.frustumCulled = false; this.drops.count = 0; scene.add(this.drops); this.dp = [];
@@ -80,8 +80,8 @@ export class Effects {
    *  and shake, so if that settled which one is in front they'd keep changing places. So they're drawn one over the other, the newest last, and only then does each leave its depth behind. */
   curse(who) {
     const n = who.said = (who.said ?? (this.said += 5)) + 1, side = n % 2 ? 1 : -1, map = curseTexture(CURSES[(n * 3) % CURSES.length], /* each man keeps his own count, so they leave him left and right by turns and he never says the same thing twice running */ INKS[n % INKS.length]), [s, deep] = [{ depthWrite: false }, { colorWrite: false }].map((o) => new THREE.Sprite(new THREE.SpriteMaterial({ map, ...POP, depthFunc: THREE.AlwaysDepth, ...o })));
-    deep.renderOrder = 9.9; s.add(deep); s.scale.setScalar(0.001); who.headWorld(s.position); s.position.x += side * 0.27; s.position.y += 0.06 + Math.random() * 0.12; this.group.add(s); // out past his ears and up between the number signs, so that they hide neither those nor what's over them
-    this.curses.push({ s, deep, who, t: 0, life: 0.85 + Math.random() * 0.3, size: 0.29 + Math.random() * 0.07 + who.rage * 0.05, vx: side * (0.34 + Math.random() * 0.2), vy: 0.44 + Math.random() * 0.2 + who.rage * 0.16, tilt: side * -(0.1 + Math.random() * 0.4), seed: n });
+    deep.renderOrder = 9.9; s.add(deep); s.scale.setScalar(0.001); who.headWorld(s.position); s.position.x += side * 0.27 * this.near; s.position.y += 0.06 + Math.random() * 0.12; this.group.add(s); // out past his ears and up between the number signs, so that they hide neither those nor what's over them
+    this.curses.push({ s, deep, who, t: 0, life: 0.85 + Math.random() * 0.3, size: (0.29 + Math.random() * 0.07 + who.rage * 0.05) * Math.sqrt(this.near), vx: side * (0.34 + Math.random() * 0.2) * this.near, vy: 0.44 + Math.random() * 0.2 + who.rage * 0.16, tilt: side * -(0.1 + Math.random() * 0.4), seed: n });
   }
 
   bubble(kind, target, dy = 0.55, size = 0.5) {
@@ -111,8 +111,8 @@ export class Effects {
     for (let i = 0; i < 3; i++) p.setComponent(i, p.getComponent(i) + e[i] * b.off[0] + e[4 + i] * b.off[1]);
   }
 
-  /** Smoke from the cigar whose lit end is `tip`, hanging over the two urinals on one side of `x`. */
-  cloud(x, dir, slot, tip) { const c = buildSmoke(x, dir, slot, tip, this.scene, this.renderer); this.group.add(c.g); this.clouds.push(c); return c; }
+  /** Smoke from the cigar whose lit end is `tip`, hanging over the next `places` on one side of `x`, seen from straight across `mid` on an upright screen. */
+  cloud(x, dir, slot, places, mid, tip) { const c = buildSmoke(x, dir, slot, places, mid, tip, this.scene, this.renderer); this.group.add(c.g); this.clouds.push(c); return c; }
 
   clear() {
     for (const b of this.bubbles) { b.s.material.dispose(); b.s.removeFromParent(); }
@@ -175,16 +175,17 @@ export class Effects {
       b.t += dt; const k = b.t / b.life; if (k >= 1) { b.s.material.dispose(); b.s.removeFromParent(); return false; } if (k < 0) return true;
       if (b.turn) { b.s.rotation.z += b.turn * dt; b.s.scale.setScalar(b.grow * (0.55 + 0.45 * (1 - (1 - Math.min(1, k * 3.2)) ** 3))); b.s.material.opacity = Math.min(1, k * 9) * (1 - clamp((k - 0.35) / 0.65)) ** 1.5 * 0.9; } else if (b.v) { b.v.multiplyScalar(Math.exp(-2.6 * dt)); b.v.y -= 0.9 * dt; b.s.position.addScaledVector(b.v, dt); b.s.material.rotation += b.spin * dt; b.s.scale.setScalar(Math.max(0.001, b.size * Math.sin(Math.min(1, k * 1.15 + 0.1) * Math.PI) ** 0.6 * (0.75 + 0.25 * Math.sin(b.t * 30)))); } else { b.s.scale.setScalar(b.grow * (1 - (1 - k) ** 3) + 0.001); b.s.material.opacity = (1 - k) ** 1.6; } return true;
     });
+    const eye = this.camera.position, tall = this.camera.aspect <= 0.85, loupe = this.camera.projectionMatrix.elements[5] * Math.tan((this.camera.fov * Math.PI) / 360); // how many times the picture is magnified
     this.curses = this.curses.filter((q, i) => {
       q.t += dt; const k = q.t / q.life, p = q.s.position; if (k >= 1) { q.s.material.dispose(); q.deep.material.dispose(); q.s.removeFromParent(); return false; }
-      q.s.renderOrder = 9 + i * 0.01; q.vx *= Math.exp(-1.8 * dt); p.x += (q.vx + Math.sin(q.t * 38 + q.seed) * 0.12) * dt; p.y += q.vy * dt; q.s.material.rotation = q.deep.material.rotation = q.tilt + Math.sin(q.t * 24 + q.seed) * 0.12; const pop = Math.min(1, q.t * 9), gone = clamp((k - 0.72) / 0.28); q.s.scale.setScalar(Math.max(0.001, q.size * pop * (1 + 0.45 * Math.sin(pop * Math.PI)) * (1 - gone ** 3 + 0.22 * Math.sin(gone * Math.PI) * (1 - gone)))); return true; // they go the way they came: fading, they'd let the room show through in full colour where it has gone dark
+      q.s.renderOrder = 9 + i * 0.01; q.vx *= Math.exp(-1.8 * dt); p.x += (q.vx + Math.sin(q.t * 38 + q.seed) * 0.12) * dt; p.y += q.vy * dt * clamp((eye.y - ((eye.y - this.lid) * (eye.z - p.z)) / eye.z - q.size / 2 - p.y) / 0.12) /* where the numbers are too close together to go up between them, they stop short of them */; q.s.material.rotation = q.deep.material.rotation = q.tilt + Math.sin(q.t * 24 + q.seed) * 0.12; const pop = Math.min(1, q.t * 9), gone = clamp((k - 0.72) / 0.28); q.s.scale.setScalar(Math.max(0.001, q.size * pop * (1 + 0.45 * Math.sin(pop * Math.PI)) * (1 - gone ** 3 + 0.22 * Math.sin(gone * Math.PI) * (1 - gone)))); return true; // they go the way they came: fading, they'd let the room show through in full colour where it has gone dark
     });
-    const v = new THREE.Vector3(), near = (b) => this.bubbles.some((o) => o !== b && o.kind === 'leave' && o.alive && Math.abs(o.s.position.x - b.s.position.x) < 1.15 && Math.abs(o.dy - b.dy) < 0.3); // a man on his way in passes one on his way out: his bubble goes over the other
+    const v = new THREE.Vector3(), near = (b) => this.bubbles.some((o) => o !== b && o.kind === 'leave' && o.alive && Math.abs(o.s.position.x - b.s.position.x) < (tall ? 0.62 : 1.15) && Math.abs(o.dy - b.dy) < 0.3); // a man on his way in passes one on his way out: his bubble goes over the other
     this.bubbles = this.bubbles.filter((b) => {
       if (!b.target.root.visible || (b.kind === 'leave' && b.target.root.position.z < 0.36)) b.hide();
       b.t += dt; b.target.headWorld(v);
-      const tall = this.camera.aspect <= 0.85, alert = b.kind === 'alert';
-      const size = b.size * (alert ? 1 + Math.abs(Math.sin(b.t * 7)) * 0.12 : tall ? 1.15 : 1);
+      const alert = b.kind === 'alert';
+      const size = b.size * (alert ? 1 + Math.abs(Math.sin(b.t * 7)) * 0.12 : tall ? 1.15 / Math.sqrt(loupe) /* one over the other, they'd be behind the timer if they grew as much as the row does */ : 1);
       const y = alert ? v.y + b.dy - 0.28 : Math.max(tall ? 2.52 : 2.35, v.y + b.dy - 0.15);
       const far = this.camera.position, z = v.z + 0.05, k = (far.z - z) / (far.z - 0.09), under = !alert && Math.abs(v.x - lerp(far.x, this.doorX, k)) < size / 2 + 0.28 * k + 0.12 ? lerp(far.y, 2.57, k) + 0.07 * size + 0.04 - y : 0; // over the EXIT sign, not in front of it
       b.lift = damp(b.lift ?? 0, Math.max(0, under, b.kind === 'arrive' && near(b) ? size * 0.81 : 0), 12, dt);

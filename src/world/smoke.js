@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { field } from '../core/textures.js';
 import { drop, OVER } from './kit.js';
+import { BACK, SLOT } from './row.js';
 
 const { smoothstep } = THREE.MathUtils; // the number comes first in this one, then where it starts and ends
 const N = 54, EVERY = 0.05, LIFE = (N - 1) * EVERY; // the thread: how many points there are to it, how many seconds from one to the next, and how old it gets
@@ -33,21 +34,22 @@ const eddies = () => {
 const FLAT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 // One step of it. Each channel is a sheet: look back along the way the air has come, take what was there, and let it go slowly over to how thick the smoke ought to be here.
 const CARRY = /* glsl */`
-  uniform sampler2D uWas, uNoise, uAir; uniform float uT, uDt, uLong, uTip, uFresh; uniform vec2 uCells; uniform vec3 uAt; uniform vec4 uMen[4], uPuff; varying vec2 vUv;
+  uniform sampler2D uWas, uNoise, uAir; uniform float uT, uDt, uLong, uEnd, uNear, uTip, uFresh; uniform vec2 uCells; uniform vec3 uAt, uAside; uniform vec4 uMen[4], uPuff; varying vec2 vUv;
   vec4 was(vec2 uv) { // sharper than the card's own filter, which sixty times a second would soon blur everything away
     vec2 s = uv * uCells - 0.5, i = floor(s), f = s - i, a = f * (-0.5 + f * (1.0 - 0.5 * f)), b = 1.0 + f * f * (1.5 * f - 2.5), c = f * (0.5 + f * (2.0 - 1.5 * f)), d = f * f * (0.5 * f - 0.5), m = b + c;
     vec2 p = (i - 0.5) / uCells, q = (i + 0.5 + c / m) / uCells, r = (i + 2.5) / uCells;
     vec4 o = texture2D(uWas, q) * m.x * m.y + texture2D(uWas, vec2(q.x, p.y)) * m.x * a.y + texture2D(uWas, vec2(p.x, q.y)) * a.x * m.y + texture2D(uWas, vec2(r.x, q.y)) * d.x * m.y + texture2D(uWas, vec2(q.x, r.y)) * m.x * d.y;
     return o / (m.x * m.y + m.x * a.y + a.x * m.y + d.x * m.y + m.x * d.y);
   }
+  float along(float x) { return (x + 0.2) / uNear - 0.2; } // where that would be with the places as far apart as they mostly are. In a tighter row it all comes to an end sooner, or it'd hang over the gaps and not the places
   vec2 wind(vec2 p, float k) {
-    float far = smoothstep(0.2, 1.7, p.x); vec2 t = k * vec2(3.7, 1.9);
+    float far = smoothstep(0.2, 1.7, along(p.x)); vec2 t = k * vec2(3.7, 1.9);
     vec2 a = texture2D(uAir, p * 0.3 + t + uT * vec2(-0.012, 0.006)).rg, b = texture2D(uAir, vec2(p.y, -p.x) * 0.62 + t.yx + uT * vec2(0.011, -0.016)).ba, c = texture2D(uAir, vec2(-p.y, p.x) * 1.35 - t + uT * vec2(0.03, 0.021)).rg;
     return vec2(mix(0.15, 0.02, far), mix(0.045, 0.0, far)) + 0.085 * a + 0.07 * vec2(-b.y, b.x) + 0.05 * vec2(c.y, -c.x);
   }
   float goal(vec2 p, float k, out float env) { // it widens as it leaves the cigar, and has come to an end before the third place along
-    float x = p.x - 0.3, far = smoothstep(0.0, 1.15, x), mid = uTip + 0.12 + 0.05 * far, off = (p.y - mid) / mix(0.09, 0.62, sqrt(far));
-    env = exp(-off * off * 1.5) * smoothstep(-0.06, 0.24, x) * (1.0 - smoothstep(uLong - 1.3, uLong - 0.72, x)) * smoothstep(-0.95, -0.55, p.y) * (1.0 - smoothstep(0.22, 0.78, p.y));
+    float x = along(p.x) - (0.2 * uEnd - 0.228) /* 0.3 with two places to cover, and nearer to him with only the one */, far = smoothstep(0.0, 1.15, x), mid = uTip + 0.12 + 0.05 * far, off = (p.y - mid) / mix(0.09, 0.62, sqrt(far));
+    env = exp(-off * off * 1.5) * smoothstep(-0.06, 0.24, x) * (1.0 - smoothstep(uEnd - 1.3, uEnd - 0.72, x)) * smoothstep(-0.95, -0.55, p.y) * (1.0 - smoothstep(0.22, 0.78, p.y));
     vec2 f = p + vec2(-0.1, -0.03) * uT + k * vec2(3.1, 1.7); float n = texture2D(uNoise, f * 0.37).r * 0.74 + texture2D(uNoise, f * 1.1 + 0.3).r * 0.26;
     return env * (0.05 + 2.3 * smoothstep(0.39, 0.65, n));
   }
@@ -55,13 +57,13 @@ const CARRY = /* glsl */`
   float sheet(vec2 p, float z, float k, vec3 which) {
     vec2 v = wind(p, k); float room = 1.0, puff = breath(p) * which.z; v.x += 1.5 * puff;
     for (int i = 0; i < 4; i++) { // whoever is coming through: x, how far from the wall, how fast along the row, and how fast he's going at all
-      float off = abs(uMen[i].y - z), by = p.x - uMen[i].x, near = (1.0 - smoothstep(0.2, 0.62, off)) * smoothstep(1.0, 0.62, p.y);
+      float off = abs(uMen[i].y - z), by = p.x + dot(uAside, which) - uMen[i].x, near = (1.0 - smoothstep(0.2, 0.62, off)) * smoothstep(1.0, 0.62, p.y);
       v.x += near * (uMen[i].z * exp(-by * by * 7.0) + mix(-2.6, 4.2, smoothstep(-0.24, 0.1, uMen[i].y - z)) * min(uMen[i].w, 1.6) * by * exp(-by * by * 9.0)); // aside as he comes, and in again behind him
       room *= 1.0 - (1.0 - smoothstep(0.12, 0.38, off)) * smoothstep(0.98, 0.72, p.y) * exp(-by * by * by * by * 260.0);
     }
     float env, want = goal(p, k, env), d = uFresh > 0.5 ? want : max(0.0, dot(was(vUv - v * uDt / vec2(uLong + ${BEHIND.toFixed(1)}, ${TALL.toFixed(1)})), vec4(which, 0.0)));
     float rag = texture2D(uNoise, p * vec2(0.5, 0.62) + k * vec2(1.3, 2.9) + uT * vec2(-0.021, 0.013)).r - 0.5; // or where it stops would be a ruled line
-    float gone = max(max(smoothstep(0.4, 0.86, p.y + 0.55 * rag), smoothstep(0.74, 0.92, p.y)), max(smoothstep(uLong - 1.0, uLong - 0.34, p.x + 1.5 * rag), smoothstep(uLong - 0.4, uLong - 0.14, p.x))); // it thins out before it gets to the numbers, or to the third place along
+    float gone = max(max(smoothstep(0.4, 0.86, p.y + 0.55 * rag), smoothstep(0.74, 0.92, p.y)), max(smoothstep(uEnd - 1.0, uEnd - 0.34, along(p.x) + 1.5 * rag), smoothstep(uEnd - 0.4, uEnd - 0.14, along(p.x)))); // it thins out before it gets to the numbers, or to the third place along
     want = max(want, puff * (1.0 + 1.7 * smoothstep(0.36, 0.62, texture2D(uNoise, (p - vec2(uT * 0.55, 0.0)) * 0.95 + k).r)));
     return mix(d, want, 1.0 - exp(-uDt * (mix(1.7, 0.34, smoothstep(0.0, 0.35, env)) + 5.0 * gone + 8.0 * puff))) * room;
   }
@@ -79,7 +81,7 @@ class Bank {
   static idle = []; static gear = null;
   static tools() {
     return (Bank.gear ??= {
-      carry: new THREE.ShaderMaterial({ uniforms: { uWas: { value: null }, uNoise: { value: smokeNoise() }, uAir: { value: eddies() }, uT: { value: 0 }, uDt: { value: 0 }, uLong: { value: 1 }, uTip: { value: 0 }, uFresh: { value: 0 }, uCells: { value: CELLS }, uAt: { value: new THREE.Vector3(...SHEETS.map((s) => s[0])) }, uMen: { value: null }, uPuff: { value: null } }, vertexShader: FLAT, fragmentShader: CARRY, blending: THREE.NoBlending, depthTest: false, depthWrite: false }),
+      carry: new THREE.ShaderMaterial({ uniforms: { uWas: { value: null }, uNoise: { value: smokeNoise() }, uAir: { value: eddies() }, uT: { value: 0 }, uDt: { value: 0 }, uLong: { value: 1 }, uEnd: { value: 1 }, uNear: { value: 1 }, uTip: { value: 0 }, uFresh: { value: 0 }, uCells: { value: CELLS }, uAt: { value: new THREE.Vector3(...SHEETS.map((s) => s[0])) }, uAside: { value: null }, uMen: { value: null }, uPuff: { value: null } }, vertexShader: FLAT, fragmentShader: CARRY, blending: THREE.NoBlending, depthTest: false, depthWrite: false }),
       shade: new THREE.ShaderMaterial({ uniforms: { uWas: { value: null }, uLong: { value: 1 } }, vertexShader: FLAT, fragmentShader: SHADE, blending: THREE.NoBlending, depthTest: false, depthWrite: false }), quad: new FullScreenQuad(),
     });
   }
@@ -89,7 +91,7 @@ class Bank {
   }
   pass(r, m, to) { const { quad } = Bank.tools(), was = r.getRenderTarget(); quad.material = m; r.setRenderTarget(to); quad.render(r); r.setRenderTarget(was); }
   step(r, dt, look, fresh = false) {
-    const { carry, shade } = Bank.tools(), u = carry.uniforms; u.uWas.value = this.now.texture; u.uDt.value = dt; u.uFresh.value = fresh ? 1 : 0; for (const k of ['uT', 'uLong', 'uTip', 'uMen', 'uPuff']) u[k].value = look[k].value;
+    const { carry, shade } = Bank.tools(), u = carry.uniforms; u.uWas.value = this.now.texture; u.uDt.value = dt; u.uFresh.value = fresh ? 1 : 0; for (const k of ['uT', 'uLong', 'uEnd', 'uNear', 'uTip', 'uMen', 'uPuff', 'uAside']) u[k].value = look[k].value;
     this.pass(r, carry, this.next); [this.now, this.next] = [this.next, this.now]; this.smoke.value = this.now.texture;
     shade.uniforms.uWas.value = this.now.texture; shade.uniforms.uLong.value = look.uLong.value; this.pass(r, shade, this.light);
   }
@@ -155,12 +157,15 @@ function thread(tip, dir, common) {
   }, dispose() { geo.dispose(); drop(mesh.material); } };
 }
 
-/** Smoke from the cigar whose lit end is `tip`, held by the man at `x`, drifting over the two places on one side of him. It takes its colour from the lamps in `scene`. */
-export function buildSmoke(x, dir, slot, tip, scene, renderer) {
-  const g = new THREE.Group(), long = slot * 2.75, wake = new WeakMap(), bank = Bank.idle.pop() ?? new Bank(), uT = { value: Math.random() * 60 }, uPower = { value: 1 }, uMen = { value: Array.from({ length: 4 }, () => new THREE.Vector4(99, 99, 0, 0)) }, uTip = { value: 0 }, uLong = { value: long }, geo = new THREE.PlaneGeometry(long + BEHIND, TALL).translate((dir * (long - BEHIND)) / 2, LOW + TALL / 2, 0); g.position.set(x + dir * 0.2, 1.2, 0);
+/**
+ * Smoke from the cigar whose lit end is `tip`, held by the man at `x`, drifting over as many as `places`, each `slot` wide, on one side of him. It takes its colour from the lamps in `scene`.
+ * An upright screen looks straight at `mid` on the wall, and towards either end it sees what hangs out in the room half a place further along than it is. There each sheet is brought in by that much.
+ */
+export function buildSmoke(x, dir, slot, places, mid, tip, scene, renderer) {
+  const g = new THREE.Group(), long = slot * (places + 0.75), wake = new WeakMap(), bank = Bank.idle.pop() ?? new Bank(), uT = { value: Math.random() * 60 }, uPower = { value: 1 }, uMen = { value: Array.from({ length: 4 }, () => new THREE.Vector4(99, 99, 0, 0)) }, uTip = { value: 0 }, uLong = { value: long }, geo = new THREE.PlaneGeometry(long + BEHIND, TALL).translate((dir * (long - BEHIND)) / 2, LOW + TALL / 2, 0); g.position.set(x + dir * 0.2, 1.2, 0);
   const tint = new THREE.Color(0, 0, 0), lamp = new THREE.Color(); for (const l of scene.children) if (l.isHemisphereLight || l.isDirectionalLight) { lamp.copy(l.color); tint.add(lamp.multiplyScalar((l.isHemisphereLight ? 0.25 : 0.75) / Math.max(lamp.r, lamp.g, lamp.b, 1e-3))); } const top = Math.max(tint.r, tint.g, tint.b, 1e-3); tint.multiplyScalar(1 / top); const deep = tint.clone(); for (const k of 'rgb') { tint[k] = 0.83 * Math.pow(tint[k], 1.7) + 0.17; deep[k] = 0.05 + 0.29 * Math.pow(deep[k], 2.6); } const uTint = { value: tint }, uDark = { value: deep.lerp(new THREE.Color(0.2, 0.19, 0.28), 0.2) }; // lit by the lamps, and in its own shade darker and richer
   SHEETS.forEach(([z, k], i) => { const m = new THREE.Mesh(geo, new THREE.ShaderMaterial({ uniforms: { uSmoke: bank.smoke, uLit: bank.lit, uCells: { value: CELLS }, uWhich: { value: new THREE.Vector3().setComponent(i, 1) }, uPower, uTint, uDark, uDir: { value: dir }, uLong, uThick: { value: k }, uFace: { value: new THREE.Vector3() } }, vertexShader: VEIL_V, fragmentShader: VEIL_F, ...OVER, side: THREE.DoubleSide })); m.position.z = z; m.renderOrder = 5; g.add(m); });
-  const veils = [...g.children], up = thread(tip, dir, { uT, uPower, uTint }), all = new THREE.Group(), uPuff = { value: new THREE.Vector4(0, 0.35, 0, 0) }, look = { uT, uLong, uTip, uMen, uPuff }, mouth = new THREE.Vector3(); all.add(g, up.mesh); let rest = 9, begun = false, blown = null;
+  const veils = [...g.children], up = thread(tip, dir, { uT, uPower, uTint }), all = new THREE.Group(), uPuff = { value: new THREE.Vector4(0, 0.35, 0, 0) }, look = { uT, uLong, uEnd: { value: SLOT * (places + 0.75) }, uNear: { value: slot / SLOT }, uTip, uMen, uPuff, uAside: { value: new THREE.Vector3(...SHEETS.map(([z]) => mid === null ? 0 : (mid * dir - x * dir - (slot * (places + 1)) / 2) * (z - 0.3) / BACK)) } }, mouth = new THREE.Vector3(), aside = look.uAside.value.toArray(); veils.forEach((m, i) => { m.position.x = dir * aside[i]; }); all.add(g, up.mesh); let rest = 9, begun = false, blown = null;
   return { g: all, veils,
     /** Whoever's holding it, `man`, blows a lungful in the face of `him`. */
     blow(man, him) { blown = { man, him, t: 0 }; }, over: (at) => (at - x) * dir > 0 && (at - x) * dir < long,
@@ -168,8 +173,8 @@ export function buildSmoke(x, dir, slot, tip, scene, renderer) {
     if (blown) {
       // It's on the nearest sheet, in front of them both, wherever the camera sees the one's mouth and the other's cheek
       const b = blown, seen = (c, along, down) => { c.headWorld(mouth); mouth.x += along * dir; mouth.y -= down; return mouth.lerp(eye, (SHEETS[2][0] - mouth.z) / (eye.z - mouth.z)); }; b.t += dt;
-      const { x: mx, y: my } = seen(b.man, 0.19, 0.055), to = (seen(b.him, -0.12, 0.06).x - mx) * dir; uPuff.value.set((mx - g.position.x) * dir, my - 1.2, Math.min(to + 0.2, 0.1 + b.t * 2.1), smoothstep(b.t, 0, 0.12) * (1 - smoothstep(b.t, 0.8, 1.3)));
-      for (const m of veils) if (m.position.z > 1) { b.him.headWorld(mouth); mouth.lerp(eye, (m.position.z - mouth.z) / (eye.z - mouth.z)); m.material.uniforms.uFace.value.set(mouth.x - g.position.x, mouth.y - 1.24, 0.9 * smoothstep(b.t, 0, 0.35)); }
+      const { x: mx, y: my } = seen(b.man, 0.19, 0.055), to = (seen(b.him, -0.12, 0.06).x - mx) * dir; uPuff.value.set((mx - g.position.x) * dir - aside[2], my - 1.2, Math.min(to + 0.2, 0.1 + b.t * 2.1), smoothstep(b.t, 0, 0.12) * (1 - smoothstep(b.t, 0.8, 1.3)));
+      for (const m of veils) if (m.position.z > 1) { b.him.headWorld(mouth); mouth.lerp(eye, (m.position.z - mouth.z) / (eye.z - mouth.z)); m.material.uniforms.uFace.value.set(mouth.x - g.position.x - m.position.x, mouth.y - 1.24, 0.9 * smoothstep(b.t, 0, 0.35)); }
     }
     // Part the haze in front of the lens for a reaction shot. Leave the
     // plume and the far bank visible so the cause still reads.

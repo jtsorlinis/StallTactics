@@ -2,6 +2,7 @@
 // falls and end in a point. Only the shapes are made here: how they shine is in character.js.
 import { BufferGeometry, BufferAttribute } from 'three';
 import { cached, ellipsoid, capsule, smin, hypot } from '../core/sdf.js';
+import { PHONE, fewer } from '../core/device.js';
 
 const { sin, cos, max, min, abs, atan2, sqrt, PI } = Math;
 const sm = (a, b, x) => { const t = min(1, max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -68,25 +69,28 @@ function trace(root, flow, len, steps, stop, lead) {
  * `ride(s)` how far off the scalp it is, `tone` how light. `root` is how wide it starts; it always ends in a point. With `melt` its end is lit like the
  * hair it sinks into. With `flatness` a little of this carries up the whole lock, including the curve of the skin under a cropped beard.
  * Hair lets light through, so with `glow` the underside of a lock is lit much as the head behind it would be.
+ * On a phone it has half as many sides, spread over the top of it where they're seen, and only every other one of its points along.
  */
+const OVERHEAD = { 4: [-0.26, 0.87, 2.27, 3.4], 3: [-0.17, 1.57, 3.31] };
 function lay(H, way, { w, h, ride = () => 0, tone = 1, root = 0.5, tip = 2.2, dark = 0.3, belly = 0.38, melt = 0, flatness = 0, groove = 0, glow = 0, sides: AROUND = 8 }, seed = 0) {
-  const n = way.length, S = n - 1; if (S < 2) return; const P = way.map(([x, y, z, nx, ny, nz], i) => { const r = ride(i / S, i); return [x + nx * r, y + ny * r, z + nz * r]; }), first = H.n, shift = rnd(seed) * 0.5;
-  for (let i = 0; i < n; i++) {
+  if (PHONE) { AROUND = AROUND > 5 ? 4 : 3; if (AROUND === 4) h *= 1.12; }
+  const n = way.length, S = n - 1; if (S < 2) return; const rows = way.map((_, i) => i).filter((i) => !PHONE || i === S || (i % 2 === 0 && i !== S - 1)), P = way.map(([x, y, z, nx, ny, nz], i) => { const r = ride(i / S, i); return [x + nx * r, y + ny * r, z + nz * r]; }), first = H.n, shift = rnd(seed) * 0.5;
+  for (const i of rows) {
     const s = i / S, a = P[max(0, i - 1)], b = P[min(S, i + 1)], T = unit(b[0] - a[0], b[1] - a[1], b[2] - a[2]), U = flat([way[i][3], way[i][4], way[i][5]], ...T), [ux, uy, uz] = U, sx = T[1] * uz - T[2] * uy, sy = T[2] * ux - T[0] * uz, sz = T[0] * uy - T[1] * ux;
     const body = (q) => (root + (1 - root) * sm(0, belly, q)) * max(0, 1 - q ** tip) ** 0.7, k = max(0.02, body(s)), slope = (body(min(1, s + 0.04)) - body(max(0, s - 0.04))) / (min(1, s + 0.04) - max(0, s - 0.04)), step = hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / ((min(S, i + 1) - max(0, i - 1)) / S);
     for (let j = 0; j < AROUND; j++) {
-      const q = (j / AROUND) * PI * 2, c = cos(q), v = sin(q), cut = groove && v > 0.95 ? groove : 0, hh = (v > 0 ? h : h * 0.5) * (1 - cut), X = c * w * k, Y = v * hh * k; H.pos.push(P[i][0] + sx * X + ux * Y, P[i][1] + sy * X + uy * Y, P[i][2] + sz * X + uz * Y);
+      const q = PHONE ? OVERHEAD[AROUND][j] : (j / AROUND) * PI * 2, c = cos(q), v = sin(q), cut = groove && v > 0.95 ? groove : 0, hh = (v > 0 ? h : h * 0.5) * (1 - cut), X = c * w * k, Y = v * hh * k; H.pos.push(P[i][0] + sx * X + ux * Y, P[i][1] + sy * X + uy * Y, P[i][2] + sz * X + uz * Y);
       // square to the lens, then tipped by however fast the lock is narrowing here
       const nx = c / w, ny = v / hh, nl = hypot(nx, ny), out = -((c * w * nx + v * hh * ny) / nl) * slope / step, gone = flatness + (1 - flatness) * melt * sm(0.3, 0.75, s), M = unit((sx * nx + ux * ny) / nl + T[0] * out, (sy * nx + uy * ny) / nl + T[1] * out, (sz * nx + uz * ny) / nl + T[2] * out), through = glow * sm(0.35, -0.35, v), N = gone ? unit(...M.map((e, k) => mix(e, mix(U[k], way[i][k + 3], flatness), gone))) : through ? unit(M[0] + P[i][0] / 0.17 * through, M[1] + (P[i][1] - MY) / 0.17 * through, M[2] + (P[i][2] - MZ) / 0.17 * through) : M;
       H.nor.push(...N); H.uv.push(c * w + shift, s); H.flow.push(...T, 2 + 20 * w);
       const t = tone * (1 - 0.6 * cut) * (1 - dark * (1 - gone) * (1 - max(0, v)) ** 1.5) * (0.74 + 0.26 * sm(0, 0.32, s)) * (1 + 0.1 * s); H.col.push(t, t, t);
     }
   }
-  for (let i = 0; i < S; i++) for (let j = 0; j < AROUND; j++) { const a = first + i * AROUND + j, b = first + i * AROUND + ((j + 1) % AROUND), c = a + AROUND, d = b + AROUND; H.idx.push(a, c, b, b, c, d); }
-  H.n += n * AROUND;
+  for (let i = 0; i + 1 < rows.length; i++) for (let j = 0; j < AROUND; j++) { const a = first + i * AROUND + j, b = first + i * AROUND + ((j + 1) % AROUND), c = a + AROUND, d = b + AROUND; H.idx.push(a, c, b, b, c, d); }
+  H.n += rows.length * AROUND;
 }
 
-const BEARINGS = (() => { const n = 240, w = [0]; for (let i = 1; i <= n; i++) { const a = (i / n) * PI; w.push(w[i - 1] + 1 + 9 * min(1, abs(along(LINE, a) - along(LINE, a - PI / n)) * 90)); } const out = [], m = 40; for (let k = 0, i = 0; k <= m; k++) { const to = (k / m) * w[n]; while (i < n && w[i] < to) i++; out.push((i / n) * PI); } return [...out.slice(1).reverse().map((a) => -a), ...out]; })();
+const BEARINGS = (() => { const n = 240, w = [0]; for (let i = 1; i <= n; i++) { const a = (i / n) * PI; w.push(w[i - 1] + 1 + 9 * min(1, abs(along(LINE, a) - along(LINE, a - PI / n)) * 90)); } const out = [], m = PHONE ? 28 : 40; for (let k = 0, i = 0; k <= m; k++) { const to = (k / m) * w[n]; while (i < n && w[i] < to) i++; out.push((i / n) * PI); } return [...out.slice(1).reverse().map((a) => -a), ...out]; })();
 const polar = (y) => Math.acos(max(-1, min(1, (y - MY) / 0.166)));
 /** Where on the scalp a cap has its points, a row at a time, with the bearing of each. Most heads of hair have theirs in the same places. */
 const shells = new Map(), shell = (rows, past) => { const key = `${rows},${past}`; if (!shells.has(key)) shells.set(key, [...Array.from({ length: rows + 1 }, (_, j) => 1 - (1 - j / rows) ** 1.35), 1 + past * 0.35, 1 + past * 0.7, 1 + past].flatMap((v) => BEARINGS.map((a) => { const p = polar(along(LINE, abs(a))) * v + 1e-4; return [scalp(sin(p) * sin(a) * 0.166, MY + cos(p) * 0.166, MZ + sin(p) * cos(a) * 0.166), abs(a)]; }))); return shells.get(key); };
@@ -98,7 +102,7 @@ const shells = new Map(), shell = (rows, past) => { const key = `${rows},${past}
  * `strand` tells one hair from the next, and is the same all along each. Left out, they hang straight down.
  */
 function cap(H, lift, { cover = () => 1, flow = () => [0, -1, 0], tone = () => 1, rows = 24, past = 0.13, comb = 1, strand, shorn = false, wispy = false } = {}) {
-  const first = H.n, L = [], N = BEARINGS.length, on = shell(rows, past), M = on.length / N;
+  const first = H.n, L = [], N = BEARINGS.length, on = shell(fewer(rows), past), M = on.length / N;
   for (const [s, b] of on) {
     const k = lift(s, b); L.push(k);
     H.pos.push(s[0] + s[3] * k, s[1] + s[4] * k, s[2] + s[5] * k); H.nor.push(s[3], s[4], s[5]); const f = flat(flow(s[0], s[1], s[2], 0), s[3], s[4], s[5]); H.flow.push(...f, min(1.4, cover(s, b)));
@@ -242,9 +246,9 @@ function combed(H, flow, lift, { skip, n = 34, len = 0.34, vary = 0.2, w = 0.016
  * A ringlet: one lock wound like a spring, tightly enough that its turns overlap, so only the outside of it is made, round a dark core that stops you looking in at the ends. It stands
  * up from its root and then lies along the head, the way `fall` says, for `len`. `r` is how far it is from its middle to its outside, `high` how far off the cap it lies.
  */
-const COIL = [-1.9, -0.95, 0, 0.95, 1.9].map((q) => [sin(q), cos(q) * (cos(q) > 0 ? 1 : 0.5), sin(q), cos(q)]);
+const COIL = (PHONE ? [-1.9, 0, 1.9] : [-1.9, -0.95, 0, 0.95, 1.9]).map((q) => [sin(q), cos(q) * (cos(q) > 0 ? 1 : 0.5), sin(q), cos(q)]);
 function ringlet(H, c, fall, lift, i, { len, r, high, turns, cut, tone = 1 }) {
-  const n = c.slice(3), f = flat(fall, ...n), e = scalp(c[0] + f[0] * len, c[1] + f[1] * len, c[2] + f[2] * len), off = (p) => lift(p, atan2(abs(p[0]), p[2])) * 0.75, wire = r * 0.42, wide = (len / turns) * 0.62, first = H.n, S = Math.round(turns * 13), turn = i % 2 ? 1 : -1, start = rnd(i + 12) * 6.3, shift = rnd(i) * 0.5, lit = tone * light(c);
+  const n = c.slice(3), f = flat(fall, ...n), e = scalp(c[0] + f[0] * len, c[1] + f[1] * len, c[2] + f[2] * len), off = (p) => lift(p, atan2(abs(p[0]), p[2])) * 0.75, wire = r * 0.42, wide = (len / turns) * 0.62, first = H.n, S = Math.round(turns * fewer(13)), turn = i % 2 ? 1 : -1, start = rnd(i + 12) * 6.3, shift = rnd(i) * 0.5, lit = tone * light(c);
   const a = under(cut, c[1], off(c) + high, 0.009) + r * 0.9, b = under(cut, e[1], off(e) + high * 0.6, 0.009), A = [0, 1, 2].map((q) => c[q] + n[q] * (off(c) - r) - f[q] * r * 0.4), B = [0, 1, 2].map((q) => c[q] + n[q] * a + f[q] * len * 0.12), C = [0, 1, 2].map((q) => e[q] + e[q + 3] * b);
   const mid = (s) => [0, 1, 2].map((q) => A[q] * (1 - s) ** 2 + B[q] * 2 * s * (1 - s) + C[q] * s * s), at = (s) => { // the middle of the lock there, and which way is out of the spring
     const T = unit(...[0, 1, 2].map((q) => (1 - s) * (B[q] - A[q]) + s * (C[q] - B[q]))), U = flat(n, ...T), p = start + turn * s * turns * 2 * PI, x = cos(p), y = sin(p), O = unit(U[0] * x + (T[1] * U[2] - T[2] * U[1]) * y, U[1] * x + (T[2] * U[0] - T[0] * U[2]) * y, U[2] * x + (T[0] * U[1] - T[1] * U[0]) * y), R = (r - wire) * (1 - 0.6 * s ** 3); return [...mid(s).map((v, q) => v + O[q] * R), ...O];
@@ -252,14 +256,14 @@ function ringlet(H, c, fall, lift, i, { len, r, high, turns, cut, tone = 1 }) {
   for (let k = 0; k <= S; k++) {
     const s = k / S, P = at(s), p0 = at(max(0, s - 0.01)), p1 = at(min(1, s + 0.01)), T = unit(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]), U = flat(P.slice(3), ...T), V = [T[1] * U[2] - T[2] * U[1], T[2] * U[0] - T[0] * U[2], T[0] * U[1] - T[1] * U[0]], size = max(0.02, (0.8 + 0.2 * sm(0, 0.1, s)) * max(0, 1 - s ** 7) ** 0.7), W = wide * size, h = wire * size;
     for (const [x, y, nx, ny] of COIL) { H.pos.push(P[0] + V[0] * x * W + U[0] * y * h, P[1] + V[1] * x * W + U[1] * y * h, P[2] + V[2] * x * W + U[2] * y * h); H.nor.push(...unit(V[0] * nx / wide + U[0] * ny / wire, V[1] * nx / wide + U[1] * ny / wire, V[2] * nx / wide + U[2] * ny / wire)); H.uv.push(x * wide + shift, s); H.flow.push(...T, 2 + 20 * wide); const t = lit * (1 - 0.62 * (1 - max(0, ny)) ** 1.5) * (0.74 + 0.26 * sm(0, 0.32, s)) * (1 + 0.1 * s); H.col.push(t, t, t); }
-    if (k < S) for (let j = 0; j < 4; j++) { const v = first + k * 5 + j; H.idx.push(v, v + 1, v + 5, v + 1, v + 6, v + 5); }
+    const w = COIL.length; if (k < S) for (let j = 0; j + 1 < w; j++) { const v = first + k * w + j; H.idx.push(v, v + 1, v + w, v + 1, v + w + 1, v + w); }
   }
-  H.n += (S + 1) * 5;
+  H.n += (S + 1) * COIL.length;
   lay(H, [0.02, 0.2, 0.45, 0.7, 0.88].map((s) => [...mid(s), ...n]), { w: r - wire * 0.7, h: r - wire * 0.7, root: 0.7, belly: 0.3, tip: 3, dark: 0.3, sides: 5, tone: lit * 0.4 }, i);
 }
 /** A tuft of the tightest curls: most of a turn of a fat spring `r` across, closing to a point at the top. It's made of very little, as it takes a thousand. `m` is the way the head faces there: they catch the light mostly as one soft mass. */
 function knot(H, [x, y, z], n, m, r, i, tone) {
-  const e1 = flat([sin(i), cos(i * 1.7), 0.4], ...n), e2 = [n[1] * e1[2] - n[2] * e1[1], n[2] * e1[0] - n[0] * e1[2], n[0] * e1[1] - n[1] * e1[0]], first = H.n, turn = i % 2 ? 1 : -1, S = 6;
+  const e1 = flat([sin(i), cos(i * 1.7), 0.4], ...n), e2 = [n[1] * e1[2] - n[2] * e1[1], n[2] * e1[0] - n[0] * e1[2], n[0] * e1[1] - n[1] * e1[0]], first = H.n, turn = i % 2 ? 1 : -1, S = fewer(6);
   for (let k = 0; k <= S; k++) {
     const s = k / S, a = turn * s * 5.1, R = r * (0.6 - 0.24 * s), up = r * (0.05 + 0.62 * sin(s * 2)), fat = r * (k === S ? 0.05 : 0.4 * (1 - 0.35 * s * s)), ca = cos(a), sa = sin(a), rx = e1[0] * ca + e2[0] * sa, ry = e1[1] * ca + e2[1] * sa, rz = e1[2] * ca + e2[2] * sa, tx = turn * (e2[0] * ca - e1[0] * sa), ty = turn * (e2[1] * ca - e1[1] * sa), tz = turn * (e2[2] * ca - e1[2] * sa);
     for (let q = 0; q < 4; q++) { const b = (q + 0.5) * PI * 0.5, u = cos(b), v = sin(b), nx = rx * u + n[0] * v, ny = ry * u + n[1] * v, nz = rz * u + n[2] * v; H.pos.push(x + rx * R + n[0] * up + nx * fat, y + ry * R + n[1] * up + ny * fat, z + rz * R + n[2] * up + nz * fat); H.nor.push(...unit(nx + m[0] * 1.5, ny + m[1] * 1.5, nz + m[2] * 1.5)); H.uv.push(u * fat, s); H.flow.push(tx, ty, tz, 2); const t = tone * (0.68 + 0.32 * sm(-0.55, 0.6, v + s * 0.35 + u * 0.25)); H.col.push(t, t, t); }
@@ -468,4 +472,4 @@ export const browGeo = () => cached('brow', () => {
   return finish(H);
 });
 /** A head of hair. `cut` is how high the rim of a hat comes, if there's one on it. */
-export const hairGeo = (kind, cut, at = TAIL) => cached(`hair-${kind}-${cut ?? ''}-${kind === 'ponytail' ? at : ''}`, () => { const H = begin(); HAIR[kind](H, cut, at); return finish(H); });
+export const hairGeo = (kind, cut, at = TAIL) => cached(`hair-${kind}-${cut ?? ''}-${kind === 'ponytail' ? at : ''}`, () => { const H = begin(); HAIR[kind](H, cut, at); const g = finish(H); g.userData.sparse = kind === 'ring'; return g; }); // `sparse`: what's combed over the top is a few strands on bare skin, and each of them shows (far.js)

@@ -165,8 +165,7 @@ export const VENUES = {
       const spare = (i) => mid + i * 2.4 + 0.3; airVents(g, c, [[spare(-1), 2.7], [spare(1), 2.7], [spare(0), 7.5]].filter(([x]) => inside(x, 0.3))); detectors(g, c, [[spare(0), 2.1], [spare(1), 5.1]].filter(([x]) => inside(x, 0.3)));
       basin(g, c, c.s, c.far(0.8), { split: 2.0, glass: { lamps: [2.4, 2.4, 0.6, 0.3], warm: 0xfff6e6 }, soap: porcelain(0xf3f5f5), frame: std(0x9aa3a9, 0.46, 0.9) });
       dryer(g, porcelain(0xf3f5f5), std(0x23272d, 0.5), c.far(0.29), 1.32); bin(g, brushed(), c.far(0.33), 0.32); litter(g, c.far(0.52), 0.62, 0.038); plant(g, c.far(-0.06), 0.42, 0.92, { beside: c.far(0.33) });
-      poster(g, teamwork, 0.6, 0.76, c.mid(-0.17), 2.686, { frame: 0xf7f5ee });
-      clock(g, c.mid(0.2), 2.67, c); poster(g, employee, 0.5, 0.65, -c.dir * c.mid(0.44), 2.68, { frame: 0x6a4327 });
+      if (c.clear) { poster(g, teamwork, 0.6, 0.76, c.mid(-0.17), 2.686, { frame: 0xf7f5ee }); clock(g, c.mid(0.2), 2.67, c); poster(g, employee, 0.5, 0.65, -c.dir * Math.min(c.mid(0.44), c.end - 0.36), 2.68, { frame: 0x6a4327 }); }
     },
   },
 
@@ -195,7 +194,7 @@ export const VENUES = {
         halo(lamp, 0xff9b3d, 0.62, 0, -0.45, 0, 1.1, c).scale.y = 0.54; coneOfLight(lamp, 0xff9a48, 0.08, 0, -0.34, 0, 0.17, 1.15, 2.7, c);
         if (!calm) c.tick((_, t) => { lamp.rotation.z = Math.sin(t * 1.9 + x) * 0.035; lamp.rotation.x = Math.sin(t * 1.5 + x * 2) * 0.02; });
       }
-      neon(g, c, 'last-call', [[0xff2a86, lettering('LAST CALL', 0.27)]], c.mid(-0.12), 2.64, { k: 0.21 }); c.streak(c.mid(-0.12), 2.64, 0.1, 0.8, 0xff2a86, 7); const foam = c.streak(c.mid(0.3), 2.71, 0.1, 0.14, 0x12e6cc, 8); c.streak(c.dir * (c.row / 2 + 1), 2.44, 0.1, 0.2, 0x18e078, 2); for (const x of spread(c.left, c.right, 2.1)) c.streak(x, c.H - 0.4, 1.75, 0.09, 0xffa04a, 9); // over the numbers, which are bigger on a phone
+      neon(g, c, 'last-call', [[0xff2a86, lettering('LAST CALL', 0.27)]], c.mid(-0.12), 2.64, { k: 0.21 }); c.streak(c.mid(-0.12), 2.64, 0.1, 0.8, 0xff2a86, 7); const foam = c.streak(c.mid(0.3), 2.71, 0.1, 0.14, 0x12e6cc, 8); c.streak(c.exitX, 2.44, 0.1, 0.2, 0x18e078, 2); for (const x of spread(c.left, c.right, 2.1)) c.streak(x, c.H - 0.4, 1.75, 0.09, 0xffa04a, 9); // over the numbers, which are bigger on a phone
       const [jar, beer, head] = pint(0.47); neon(g, c, 'pint', [[0x12e6cc, jar], [0xff8a12, beer], [0xbfe8ff, head]], c.mid(0.3), 2.71, { flicker: (f) => { const l = c.rig.points[1]; l.intensity = l.userData.base * (0.45 + 0.55 * f); foam(f); }, k: 0.19 }); // and what it lights dims with it
       const psu = c.mid(-0.12) + 0.99; box(g, std(0x141416, 0.55), 0.2, 0.09, 0.055, psu, 2.56, 0.03, { r: 0.012 }); tube(g, std(0x0e0d0c, 0.7), [[psu, 2.6, 0.03], [psu + 0.02, 2.76, 0.018], [psu - 0.01, c.H - 0.3, 0.018], [psu, c.H - 0.01, 0.018]], 0.006, { cast: false }); tube(g, std(0x0e0d0c, 0.7), [[psu - 0.09, 2.56, 0.02], [psu - 0.13, 2.515, 0.01], [psu - 0.16, 2.506, 0.012]], 0.0045, { seg: 12, cast: false }); // its transformer
       bill(g, loudBand, 0.44, 0.61, c.far(0.72), 1.55, { tilt: 0.05 }); poster(g, openMic, 0.36, 0.5, c.far(0.16), 1.72, { tilt: -0.07, frame: 0x15100d });
@@ -233,8 +232,8 @@ export const VENUES = {
         x.font = `900 118px ${FONT}`; x.textBaseline = 'middle'; x.fillText('Gates 18–42', 270, h / 2 + 10);
         x.lineWidth = 24; x.lineCap = 'square'; x.lineJoin = 'miter'; x.strokeStyle = '#14171c'; x.beginPath(); x.moveTo(1180, h / 2); x.lineTo(1400, h / 2); x.moveTo(1320, 52); x.lineTo(1400, h / 2); x.lineTo(1320, h - 52); x.stroke();
       });
-      const sx = c.mid(0.02); const m = std(0xffffff, 0.5, 0, { map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.55 }); c.emit(m);
-      box(g, std(0x14171c, 0.4), 2.5, 0.46, 0.1, sx, 2.73, 0.2); plane(g, m, 2.4, 0.4, sx, 2.73, 0.2515); departures(g, c, Math.max(c.left + 0.98, Math.min(c.right - 0.98, sx - c.dir * 2.56)), 2.77);
+      const both = c.near + c.end > 4.75, sx = c.upright && both ? c.dir * 1.11 : c.mid(0.02); const m = std(0xffffff, 0.5, 0, { map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.55 }); c.emit(m); // side by side if there's room for the two of them
+      box(g, std(0x14171c, 0.4), 2.5, 0.46, 0.1, sx, 2.73, 0.2); plane(g, m, 2.4, 0.4, sx, 2.73, 0.2515); if (both) departures(g, c, c.upright ? sx - c.dir * 2.43 : Math.max(c.left + 0.98, Math.min(c.right - 0.98, sx - c.dir * 2.56)), 2.77);
       dryer(g, std(0xa3acb4, 0.44, 0.5), std(0x1b1f25, 0.5), c.far(0.74), 1.32); bin(g, brushed(), c.far(0.74), 0.36); litter(g, c.far(0.5), 0.5);
       // a forgotten suitcase
       suitcase(g, 0xe2572b, c.far(0.1), 0.62, 0.5);
@@ -268,8 +267,8 @@ export const VENUES = {
       cloth('HOLD THE LINE', '#16315f', '#ffd23b', ...hung[0]); cloth('HALF TIME', '#ffd23b', '#16315f', ...hung[1]);
       sprinklers(g, collar, chrome(0xd9c08a, 0.3), from(0.04).slice(1).map((x) => { const [at, wide] = hung.find(([at, wide]) => Math.abs(x - at) < wide / 2 + 0.12) ?? [x, 0]; return wide ? at + (x < at ? -1 : 1) * (wide / 2 + 0.16) : x; }).filter((x) => !hung.some(([at, wide]) => Math.abs(x - at) < wide / 2 + 0.1)), c.H - 0.47, 0.1, 0.032); // one over a banner has been moved along
       bin(g, std(0x2c5fae, 0.45), c.far(0.66), 0.42);
-      cups(g, [[c.far(0.36), 0.3], [c.far(0.26), 0.78, 2.5], [c.far(0.0), 0.52, 0.55], [c.mid(0.17 * c.dir), 3.42, 2.1]]); stubs(g, [[c.mid(-0.13 * c.dir), 2.62, 0.5], [c.mid(-0.44 * c.dir), 2.95, 2.3], [c.mid(0.24 * c.dir), 4.3, 4.1], [c.mid(-0.36 * c.dir), 4.15, 5.6], [c.mid(0.4 * c.dir), 2.75, 3.3]]);
-      floorLine(g, c, c.left + 0.3, c.right - 0.3, 2.5); stencil(g, c, 'WAY OUT', c.mid(-0.247 * c.dir), 3.5, 2.4, { dir: c.dir }); // well away from where he waits, and from the row of rules on a phone held sideways
+      cups(g, [[c.far(0.36), 0.3], [c.far(0.26), 0.78, 2.5], [c.far(0.0), 0.52, 0.55], [c.mid((c.upright ? 0.3 : 0.17) * c.dir), 3.42, 2.1]]); stubs(g, [[c.mid(-0.13 * c.dir), 2.62, 0.5], [c.mid(-0.44 * c.dir), 2.95, 2.3], [c.mid(0.24 * c.dir), 4.3, 4.1], [c.mid(-0.36 * c.dir), 4.15, 5.6], [c.mid(0.4 * c.dir), 2.75, 3.3]]);
+      floorLine(g, c, c.left + 0.3, c.right - 0.3, 2.5); stencil(g, c, 'WAY OUT', c.upright ? c.dir * (1.95 - c.row / 2) : c.mid(-0.247 * c.dir), 3.5, 2.4, { dir: c.dir }); // well away from where he waits, and from the row of rules in a low window
       towels(g, std(0x2c5fae, 0.42), c.far(0.1), 1.36);
     },
   },
@@ -293,7 +292,8 @@ export const VENUES = {
       c.s.beam.defines.GLINT = '0.3'; soft.defines.GLINT = '1.1'; Object.assign(c.s.frame.defines, { GLINT: '0.9', MOULD: 'vec3( 0.0, 0.0, 1.0 )', MOULDED: '0.4' }); for (const m of [c.s.beam, gilt, soft, beads]) c.emit(m); const lip = 0.92, wide = 0.22, span = 2.16, rows = 8, long = rows * span + wide / 2, bays = 2 * Math.round(W / 3.2) + 1, bay = W / bays, across = Array.from({ length: rows }, (_, i) => lip + span * (i + 0.5));
       cans(g, c, VENUES.casino, 0xffe0b0, 5, deep); many(g, c.s.beam, W, deep, lip + wide / 2, [[mid, c.H - deep / 2, (lip + wide / 2) / 2]], { r: 0.004 });
       many(g, c.s.beam, wide, deep, long, Array.from({ length: bays + 1 }, (_, i) => [c.left + bay * i, c.H - deep / 2 + 0.001, lip + long / 2]), { r: 0.006 }); many(g, c.s.beam, W, deep, wide, across.map((z) => [mid, c.H - deep / 2, z + span / 2]), { r: 0.006 });
-      many(g, soft, 0, 0, 0, Array.from({ length: bays }, (_, i) => across.map((z) => [c.left + bay * (i + 0.5), c.H - 0.001, z])).flat(), { geo: coffer(bay - wide, span - wide, deep) });
+      const plain = c.upright ? 4 : rows, bayed = (some) => some.flatMap((z) => Array.from({ length: bays }, (_, i) => [c.left + bay * (i + 0.5), c.H - 0.001, z])); many(g, soft, 0, 0, 0, bayed(across.slice(0, plain)), { geo: coffer(bay - wide, span - wide, deep) });
+      if (plain < rows) many(g, soft, 0, 0, 0, bayed(across.slice(plain)), { geo: coffer(bay - wide, span - wide, deep, false) }); // an upright screen looks up from right under these, and a carved leaf a hand's breadth from the lens is only a crumple
       fit(g, cornice(W), gilt, mid, c.H - deep, 0, { cast: false }); for (const [x, q] of [[c.left, 1], [c.right, -1]]) fit(g, cornice(REACH), gilt, x, c.H - deep, REACH / 2, { cast: false }).rotation.y = (q * Math.PI) / 2;
       for (const x of [c.mid(-0.31), c.mid(0.31)]) { sconce(g, c, gold, x, 2.56); c.streak(x, 2.62, 0.14, 0.05, 0xffb866, 4); halo(g, 0xffb866, 0.34, x, 2.63, 0.22, 1.3, c); }
       // The founders. They sat for these in the game itself, and were painted over in strokes from broad to fine.
@@ -321,7 +321,7 @@ export const VENUES = {
       c.emit(c.s.halo); c.emit(c.s.haloSpill); c.emit(c.s.divider); c.emit(c.s.dividerRail); c.emit(c.s.rib);
       overheads(g, c, [1.0, 3.2, 5.4, 7.6, 9.8, 12, 14.2, 16.4], spread(c.left, c.right, 1.9));
       // one long window, in a frame that has to hold the air in
-      const w = Math.min(c.row + 1.32, 7.4), cx = c.dir * Math.min(c.dir * c.mid(0.02), c.row / 2 + 0.37 - w / 2), n = 5, pane = w / n, sky = orbit(cx, 2.66, pane, cx - w / 2);
+      const w = Math.min(c.row + 1.32, 7.4), cx = c.dir * Math.min(c.dir * c.mid(0.02), c.near - 0.35 - w / 2), n = 5, pane = w / n, sky = orbit(cx, 2.66, pane, cx - w / 2);
       const earthshine = new THREE.Color();
       c.tick((_, t) => {
         sky.uniforms.t.value = t % 7200;

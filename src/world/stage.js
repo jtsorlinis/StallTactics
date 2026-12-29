@@ -11,8 +11,8 @@ import { box, plane, plateMaterial, numberPlate, std, glow, drawMan, footprints,
 import { leak } from './neon.js';
 import { bakeSome, bakeNone } from '../core/textures.js';
 import { damp } from '../core/tween.js';
+import { SLOT, layOut } from './row.js';
 
-export const SLOT = 0.96;
 // A row of enamel signs just clear of the hats. They stand proud of the
 // wall rail and enlarge a little more on a phone.
 const PLATE = 0.27;
@@ -57,23 +57,25 @@ export class VenueCache {
 export function buildStage(engine, rig, venues, venueName, puzzle) {
   const { v, s, envRT, room } = venues.load(venueName), mood = v.mood?.(puzzle.carriage ?? 0) ?? null;
   const g = new THREE.Group();
-  const n = puzzle.n, row = n * SLOT, dir = puzzle.doorSide === 'left' ? -1 : 1;
-  const doorX = dir * (row / 2 + 1.0);
-  const doorWall = doorX + dir * 0.95, farWall = -dir * (row / 2 + 1.55);
+  const upright = puzzle.played && engine.camera.aspect <= 0.85, n = puzzle.n, { pitch, row, toDoor } = layOut(n, upright), near = pitch / SLOT, dir = puzzle.doorSide === 'left' ? -1 : 1;
+  const doorX = dir * toDoor, exitX = doorX - (upright ? dir * 0.16 : 0); // an upright phone sees only the near side of the door, so what's over it goes on that side
+  const past = row / 2 + (upright ? 0.48 : 0.28), doorWall = doorX + dir * 0.95, farWall = -dir * (past + 1.27); // it sees nothing beyond the last man either, and what's there is moved out of the picture rather than have half of it show
   const left = Math.min(doorWall, farWall), right = Math.max(doorWall, farWall), width = right - left, cx = (left + right) / 2;
 
   const tickers = [], powered = [], hiddenFromMirror = [];
-  const marked = puzzle.slots.flatMap((q, i) => (['leaver', 'incoming'].includes(q.occupant?.kind) ? [[(i - (n - 1) / 2) * SLOT * 1.09, 0.5]] : [])), worded = [[doorX, 0.7]]; // where bubbles are seen against the wall from out in the room, and [where, how wide] whatever has words on it
+  const marked = puzzle.slots.flatMap((q, i) => (['leaver', 'incoming'].includes(q.occupant?.kind) ? [[(i - (n - 1) / 2) * pitch * 1.09, 0.5]] : [])), worded = [[exitX, 0.7]]; // where bubbles are seen against the wall from out in the room, and [where, how wide] whatever has words on it
   const runs = [[left, doorX - DOOR_W / 2 - 0.09], [doorX + DOOR_W / 2 + 0.09, right]].filter(([a, b]) => b - a > 0.02); // the foot of the wall, either side of the door's frame
   const ctx = {
     left, right, H, s, dir, row, rig, mood, runs, split: v.split, quiet: puzzle.quiet, // there's something to read in front of the left half
     mid: (t) => t * row,
-    far: (t) => -dir * (row / 2 + 0.28 + (1 - t) * 1.0),
+    far: (t) => -dir * (past + (1 - t) * 1.0),
+    /** What's in the picture of the wall between the way out and the far end of the row, measured from the middle: how far it goes towards the door, and how far the other way. And where the way out is. */
+    upright, clear: !upright || (innerHeight - 262) / Math.min(innerWidth * 0.256, innerWidth / (Math.abs(exitX) + 0.35 + row / 2)) > 3.84 /* whether there's room in the picture for what's over the numbers, or it'd be cut off by the timer */, near: Math.abs(exitX) - 0.28, end: upright ? row / 2 + 0.08 : -dir * farWall, exitX,
     /** Somewhere near `x` on the wall for words `w` wide, where they can be read: clear of the bubbles over a man on his way out or in, of the way out, and of any others. */
     legible: (x, w) => {
-      const over = (q, [at, wide], gap) => Math.max(0, (w + wide) / 2 + gap - Math.abs(q - at)); let best = x, least = 1e9;
+      const over = (q, [at, wide], gap) => Math.max(0, (w + wide) / 2 + gap - Math.abs(q - at)), lo = upright && dir > 0 ? -ctx.end : left + 0.2, hi = upright && dir < 0 ? ctx.end : right - 0.2; let best = x, least = 1e9;
       for (let k = -14; k <= 14; k++) {
-        const q = x + k * 0.08, cost = marked.reduce((s, m) => s + over(q, m, 0.04), 0) + worded.reduce((s, m) => s + 9 * over(q, m, 0.25), 0) + 9 * Math.max(0, left + 0.2 - (q - w / 2), q + w / 2 - right + 0.2) + Math.abs(k) * 0.004; if (cost < least) { least = cost; best = q; }
+        const q = x + k * 0.08, cost = marked.reduce((s, m) => s + over(q, m, 0.04), 0) + worded.reduce((s, m) => s + 9 * over(q, m, 0.25), 0) + 9 * Math.max(0, lo - (q - w / 2), q + w / 2 - hi) + Math.abs(k) * 0.004; if (cost < least) { least = cost; best = q; }
       }
       worded.push([best, w]); return best;
     },
@@ -141,7 +143,7 @@ export function buildStage(engine, rig, venues, venueName, puzzle) {
 
   // ---- door
   shade.wall(doorX, DOOR_H / 2, DOOR_W + 0.17, DOOR_H + 0.17, 0.008, 0.064);
-  shade.wall(doorX, 2.44, 0.56, 0.25, 0.01, 0.066);
+  shade.wall(exitX, 2.44, 0.56, 0.25, 0.01, 0.066);
   const manTex = signTexture(`door${venueName}`, 256, 256, (c, w) => { c.fillStyle = v.sign.bg; c.beginPath(); c.roundRect(6, 6, w - 12, w - 12, 34); c.fill(); c.strokeStyle = v.sign.fg; c.lineWidth = 7; c.beginPath(); c.roundRect(20, 20, w - 40, w - 40, 24); c.stroke(); drawMan(c, w / 2, w / 2, 176, v.sign.fg); });
   const door = buildDoor(g, doorX, dir, s, { style: v.doorStyle, sign: plateMaterial(manTex), beyond: v.hall });
   const hall = corridor(g, venueName, doorX, dir, s.doorMetal);
@@ -151,7 +153,7 @@ export function buildStage(engine, rig, venues, venueName, puzzle) {
     c.fillStyle = '#fff'; c.font = `900 104px ${FONT}`; c.textBaseline = 'middle'; c.textAlign = 'center'; c.fillText('EXIT', w / 2, h / 2 + 8);
   });
   const exitMat = new THREE.MeshBasicMaterial({ map: exitTex, color: new THREE.Color(1.75, 1.9, 1.75) });
-  box(g, std(0x20262b, 0.5), 0.56, 0.25, 0.05, doorX, 2.44, 0.06, { r: 0.015 }); plane(g, exitMat, 0.52, 0.215, doorX, 2.44, 0.0865); leak(g, ctx, 'exit', doorX, 2.44, 0.56, 0.25, 0x18e078, 0.05, { reach: 0.34, down: 0.2, lit: { color: new THREE.Color(1, 1, 1) } }); // and it stays on when the lights go
+  box(g, std(0x20262b, 0.5), 0.56, 0.25, 0.05, exitX, 2.44, 0.06, { r: 0.015 }); plane(g, exitMat, 0.52, 0.215, exitX, 2.44, 0.0865); leak(g, ctx, 'exit', exitX, 2.44, 0.56, 0.25, 0x18e078, 0.05, { reach: 0.34, down: 0.2, lit: { color: new THREE.Color(1, 1, 1) } }); // and it stays on when the lights go
 
   const spill = plane(g, new THREE.MeshBasicMaterial({ map: spillTexture(), color: new THREE.Color(v.hall).multiplyScalar(0.85), opacity: 0, ...ADD, polygonOffset: true, polygonOffsetFactor: -1 }), 2.4, 2.9, doorX, 0.004, 1.45);
   spill.rotation.x = -Math.PI / 2; spill.receiveShadow = false; ctx.noReflect(spill);
@@ -159,48 +161,50 @@ export function buildStage(engine, rig, venues, venueName, puzzle) {
   // ---- the row
   const plateY = puzzle.quiet ? 1.805 : venueName === 'express' ? 2.04 : 2.1;
   const back = puzzle.quiet ? 0 : ({ airport: 0.123, orbital: 0.115, express: 0.075 })[venueName] ?? 0.041;
-  const bigPlates = () => puzzle.quiet ? 0.77 : engine.camera.aspect <= 0.85 ? Math.min(1.83, Math.max(1.12, (n + 1.75) * 68 / innerWidth)) : 1;
+  const bigPlates = () => puzzle.quiet ? 0.77 : engine.camera.aspect <= 0.85 ? Math.min(1.83, Math.max(1.12, (row + 0.9) * 96 / innerWidth)) : 1;
   const hangAt = (big) => plateY + Math.max(0, big - 1) * PLATE / 2;
   const darkFeet = venueName === 'office' || venueName === 'airport';
   const print = new THREE.Color(darkFeet ? 0x123465 : v.accent);
   const lit = new THREE.Color(v.accent).multiplyScalar(1.45), slots = puzzle.slots.map((slot, i) => {
-    const x = (i - (n - 1) / 2) * SLOT;
-    const u = buildUrinal(s, slot); u.position.x = x; g.add(u);
+    const x = (i - (n - 1) / 2) * pitch;
+    const u = buildUrinal(s, slot, near); u.position.x = x; g.add(u);
     if (u.userData.hiddenWaste) ctx.noReflect(u.userData.hiddenWaste);
     shade.fixture(x, slot.junior, s.model, s.flush === 'valve', slot.broken);
     shade.wall(x, plateY, PLATE * 0.98, PLATE * 0.98, 0.033, 0.032);
     const plate = numberPlate(i + 1, v.sign, PLATE, back);
     plate.position.set(x, hangAt(bigPlates()), back + 0.001); g.add(plate); ctx.emit(plate.material);
-    const feet = plane(g, new THREE.MeshBasicMaterial({ map: footprints(), transparent: true, opacity: 0, depthWrite: false, color: lit, polygonOffset: true, polygonOffsetFactor: -4 }), 0.44, 0.66, x, 0.008, 0.84);
+    const feet = plane(g, new THREE.MeshBasicMaterial({ map: footprints(upright && !darkFeet ? 42 : 22), transparent: true, opacity: 0, depthWrite: false, color: lit, polygonOffset: true, polygonOffsetFactor: -4 }), 0.44, 0.66, x, 0.008, 0.84);
     const ring = plane(g, new THREE.MeshBasicMaterial({ map: ringTexture(), transparent: true, opacity: 0, depthWrite: false, color: lit, polygonOffset: true, polygonOffsetFactor: -3 }), 0.84, 1.05, x, 0.007, 0.84); // drawn long, as markings on a road are, to look right from low down
     const halo = plane(g, new THREE.MeshBasicMaterial({ map: glowTexture(), color: v.accent, opacity: 0, ...ADD }), 1.5, 2.3, x, slot.junior ? 0.85 : 1.02, 0.014); // the light that comes up behind it
-    const heat = plane(g, new THREE.MeshBasicMaterial({ map: poolTexture(), transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }), SLOT * 0.97, 2.1, x, 0.006, 1.1);
+    const heat = plane(g, new THREE.MeshBasicMaterial({ map: poolTexture(), transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }), pitch * 0.97, 2.1, x, 0.006, 1.1);
     halo.visible = false; ctx.noReflect(halo); for (const f of [feet, ring, heat]) { f.rotation.x = -Math.PI / 2; f.receiveShadow = false; ctx.noReflect(f); }
     let sign; if (slot.puddle) {
-      const p = buildPuddle(s, i); p.position.set(x, 0.005, 0.7); g.add(p); ctx.noReflect(p);
+      const p = buildPuddle(s, i); p.position.set(x, 0.005, 0.7); p.scale.x = near; g.add(p); ctx.noReflect(p);
       // Past the puddle as seen from the door. Leave room to turn in on
       // the near side, and keep the other aisle clear for the next man.
-      sign = caution(g, x - dir * 0.38, 1, dir); sign.userData.tall = 0.36;
+      sign = caution(g, x - dir * 0.38 * near, 1, dir); sign.userData.tall = 0.36;
     }
     return { i, x, group: u, plate, feet, ring, halo, sign, wet: !!slot.puddle, junior: slot.junior, heat, heatK: 0, heatT: 0, heatWait: 0, wash: u.userData.wash, lever: u.userData.lever, washT: 9, hover: 0, targetHover: 0, available: true };
   });
   puzzle.dividers.forEach((on, i) => {
     if (!on) return;
-    const x = (i + 1 - n / 2) * SLOT;
+    const x = (i + 1 - n / 2) * pitch;
     shade.wall(x, 0.95, 0.067, 1.27, 0.02, 0.1);
     shade.base(x, 0.575, 0.105);
     shade.stamp(x, -0.28, 0.17, 0.64, 0.08, 0.24, 0.28);
-    const d = buildDivider(s.divider, s.dividerRail, { solid: v.divider !== 'holo', metal: s.chrome, glowing: s.dividerRail.isMeshBasicMaterial, channel: s.dividerChannel }); d.position.x = x; g.add(d);
+    const d = buildDivider(s.divider, s.dividerRail, { solid: v.divider !== 'holo', metal: s.chrome, glowing: s.dividerRail.isMeshBasicMaterial, channel: s.dividerChannel }); d.position.x = x; d.scale.x = near ** -1.5; g.add(d); // the further off it's seen from, the broader, or it'd be no more than a pole
   });
 
   const dry = Array.from({ length: n - 1 }, (_, i) => i + 1).filter((i) => !puzzle.slots[i - 1].puddle && !puzzle.slots[i].puddle).sort((a, b) => Math.abs(a - n / 2) - Math.abs(b - n / 2))[0]; // a drain by the middle of the row, clear of any puddle
-  if (dry !== undefined && v.drain !== false) ctx.noReflect(drain(g, s.doorMetal, (dry - n / 2) * SLOT, 1.62));
+  if (dry !== undefined && v.drain !== false) ctx.noReflect(drain(g, s.doorMetal, (dry - n / 2) * pitch, 1.62));
 
   v.dress(g, ctx);
   engine.scene.add(g);
   engine.scene.environment = envRT.texture;
   engine.scene.background = new THREE.Color(0x05070b);
-  rig.configure(mood ? v.lightFor(mood) : v.light, { left, right, row, down: v.light.down && spread(left, right, v.light.down.every) });
+  // Low sun would lay his shadow right across an upright screen and out of the other side of it
+  const lamps = mood ? v.lightFor(mood) : v.light, sun = upright && lamps.window ? { ...lamps, keyFrom: [lamps.keyFrom[0] * 0.58, ...lamps.keyFrom.slice(1)], key: [lamps.key[0], lamps.key[1] * 0.81] } : lamps;
+  rig.configure(sun, { left, right, row, down: v.light.down && spread(left, right, v.light.down.every) });
   const f = engine.fx, gr = v.grade;
   f.uSat.value = gr.sat; f.uContrast.value = gr.contrast; f.uVignette.value = gr.vignette; engine.renderer.toneMappingExposure = gr.expose; engine.bloom.strength = gr.bloom ?? 0.24; f.uShadow.value.setHex(gr.shadow, THREE.LinearSRGBColorSpace); f.uHigh.value.setHex(gr.high, THREE.LinearSRGBColorSpace);
 
@@ -210,28 +214,30 @@ export function buildStage(engine, rig, venues, venueName, puzzle) {
   const wallPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -0.42), floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 
   return {
-    group: g, venue: v, venueName, mood, puzzle, slots, n, left, right, cx, dir, doorX, width, row,
+    group: g, venue: v, venueName, mood, puzzle, slots, n, pitch, upright, mid: (exitX + dir * (0.35 - row / 2)) / 2 /* roughly what's in the middle of an upright screen */, plate: PLATE, left, right, cx, dir, doorX, exitX, width, row,
     frameLeft: Math.min(doorX + dir * 0.75, farWall + dir * 0.55), frameRight: Math.max(doorX + dir * 0.75, farWall + dir * 0.55),
-    rowLeft: Math.min(doorX + dir * 0.54, -dir * (row / 2 + 0.24)), rowRight: Math.max(doorX + dir * 0.54, -dir * (row / 2 + 0.24)), // no more than an upright screen needs
     doorIn: new THREE.Vector3(doorX, 0, -1.5), doorOut: new THREE.Vector3(doorX, 0, 0.9),
     standAt: (i) => new THREE.Vector3(slots[i].x + (slots[i].wet ? dir * 0.1 : 0), 0, slots[i].junior ? 0.72 : 0.79),
     openDoor(open) { doorTarget = open ? 1 : 0; },
     ajar: 0,
     ripple(foot, at) { s.steps[foot].set(at.x, at.z, time); },
-    /** Just over the number plates. */
+    /** How high up the middle of a number is, and what's just over them. */
+    get numbers() { return hangAt(bigPlates()); },
+    get underPlates() { return plateY - PLATE / 2; },
     get overPlates() { return hangAt(bigPlates()) + plateReach(bigPlates()) + 0.007; },
     setPower(p) { rig.setPower(p); powered.forEach((fn) => fn(p)); },
     setHover(i, strength = 1) { slots.forEach((q) => { q.targetHover = q.i === i ? strength : 0; }); },
     /** Colours the floor by awkwardness; `null` clears it. */
     setHeat(list, from = 0) { slots.forEach((q) => { const c = list?.[q.i]; q.heatT = c ? 1 : 0; q.heatWait = c && from !== null ? Math.abs(q.i - from) * 0.06 : 0; if (c) q.heat.material.color.set(c); }); },
     flush(i) { const q = slots[i]; if (q?.wash) q.washT = 0; },
-    /** Which slot is under a pointer given in normalised device coordinates? */
-    pick(ndc, camera) {
+    /** Which slot is under a pointer given in normalised device coordinates? `px` is how far apart they are on the screen: a fingertip is wider than a place in a long row, so there one that's free gets a little of what belongs to whoever is next to it. */
+    pick(ndc, camera, px = 99) {
       ray.setFromCamera(ndc, camera);
       let p = ray.ray.intersectPlane(wallPlane, hit);
-      if (p && p.y < 0) { p = ray.ray.intersectPlane(floorPlane, hit); if (p && p.z > 2.3) p = null; }
+      if (p && p.y < 0) { p = ray.ray.intersectPlane(floorPlane, hit); if (p && p.z > (camera.aspect <= 0.85 ? 4.5 : 2.3)) p = null; }
       if (!p || p.y > 2.57) return -1;
-      const i = Math.floor(p.x / SLOT + n / 2);
+      const at = p.x / pitch + n / 2, i = Math.floor(at), next = at - i < 0.5 ? i - 1 : i + 1, off = Math.min(at - i, i + 1 - at);
+      if (off < (44 - px) / 2 / px && slots[next]?.available && !slots[i]?.available) return next;
       return i >= 0 && i < n ? i : -1;
     },
     update(dt) {
@@ -244,12 +250,13 @@ export function buildStage(engine, rig, venues, venueName, puzzle) {
       for (const q of slots) {
         q.hover = damp(q.hover, q.targetHover, 16, dt);
         const pulse = 0.85 + 0.15 * Math.sin(time * 7);
-        q.feet.scale.set(1 + small * 0.22, 1 + small * 0.26, 1);
+        q.feet.scale.set(1 + small * 0.22, upright ? 1.6 : 1 + small * 0.26, 1); // seen from so low down, they'd be squashed flat
+        q.free = damp(q.free ?? +!q.busy, +!q.busy, 9, dt);
         q.feet.material.color.copy(print).lerp(lit, q.hover);
-        q.feet.material.opacity = Math.max(q.available && !q.wet && this.showFeet ? (darkFeet ? 0.85 : 0.82) * Math.max(0, rig.power * 1.4 - 0.4) : 0, q.hover * 0.97);
-        q.halo.visible = q.hover > 0.01; q.halo.material.opacity = q.hover * 0.85 * pulse;
+        q.feet.material.opacity = Math.max(q.available && !q.wet && this.showFeet ? (darkFeet ? 0.85 : 0.82) * Math.max(0, rig.power * 1.4 - 0.4) * q.free : 0, q.hover * 0.97);
+        q.halo.scale.x = near; q.halo.visible = q.hover > 0.01; q.halo.material.opacity = q.hover * 0.85 * pulse;
         q.ring.material.opacity = q.hover * pulse;
-        q.ring.scale.setScalar(1.12 - q.hover * 0.12);
+        q.ring.scale.set(near * (1.12 - q.hover * 0.12), (upright ? 1.36 : 1) * (1.12 - q.hover * 0.12), 1);
         const scale = big + q.hover * 0.24;
         q.plate.position.y = hangAt(scale);
         q.plate.scale.set(scale, scale, 1);

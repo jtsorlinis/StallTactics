@@ -1,9 +1,10 @@
 // Things that are cut out and sewn. Each part is a surface worked out from a formula, so a brim can be as thin as felt, a collar can have points and a seam
 // can be sharp. sdf.js sculpts what is soft all through; forge.js makes what is hard.
 import { hypot } from './sdf.js';
+import { PHONE } from './device.js';
 import { BufferGeometry, BufferAttribute } from 'three';
 
-const { sin, cos, max, min, abs, PI } = Math;
+const { sin, cos, max, min, abs, sqrt, PI } = Math;
 export const sm = (a, b, x) => { const t = min(1, max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 export const mix = (a, b, t) => a + (b - a) * t, bump = (x, w) => Math.exp(-((x / w) ** 2)), upto = (n, a = 0, b = 1) => Array.from({ length: n + 1 }, (_, i) => a + ((b - a) * i) / n);
 export const rnd = (i) => { const q = sin(i * 127.1 + 3.7) * 43758.5453; return q - Math.floor(q); };
@@ -11,13 +12,31 @@ export const pw = (x, p) => Math.sign(x) * abs(x) ** p; // a power that doesn't 
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 export const unit = (a) => { const l = hypot(...a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
 
+/** How far off a part may be on a phone, `off` at the most: small ones less, or a button would have four corners. Its points are those in P from number `from` on. */
+const give = (P, from, off) => { const lo = [9, 9, 9], hi = [-9, -9, -9]; for (let i = from * 3; i < P.length; i++) { const c = i % 3; lo[c] = min(lo[c], P[i]); hi[c] = max(hi[c], P[i]); } return min(off, 0.04 * max(...hi.map((q, c) => q - lo[c]))); };
+/**
+ * Which of `n` rows of points, each `m` long, are worth having on a phone: not those that lie within `off` of a straight line between the ones either side, face much the same way and are much
+ * the same tone. There's never more than four centimetres from one to the next, as some of this has to bend. `at(i, k)` is the number of the k-th point of row i, in P, N and T.
+ */
+const needed = (n, m, at, off, P, T, N = null) => {
+  const straight = (a, c) => { for (let k = 0; k < m; k++) {
+    const A = at(a, k) * 3, C = at(c, k) * 3, dx = P[C] - P[A], dy = P[C + 1] - P[A + 1], dz = P[C + 2] - P[A + 2], l = dx * dx + dy * dy + dz * dz; if (l > 0.0016) return false;
+    for (let b = a + 1; b < c; b++) {
+      const B = at(b, k) * 3, x = P[B] - P[A], y = P[B + 1] - P[A + 1], z = P[B + 2] - P[A + 2], t = l > 1e-12 ? max(0, min(1, (x * dx + y * dy + z * dz) / l)) : 0; if ((x - dx * t) ** 2 + (y - dy * t) ** 2 + (z - dz * t) ** 2 > off * off) return false;
+      if (N) { const u = mix(N[A], N[C], t), v = mix(N[A + 1], N[C + 1], t), w = mix(N[A + 2], N[C + 2], t); if (u * N[B] + v * N[B + 1] + w * N[B + 2] < 0.9 * sqrt(u * u + v * v + w * w)) return false; }
+      for (let c = 0; c < 3; c++) if (abs(T[B + c] - mix(T[A + c], T[C + c], t)) > 0.12) return false;
+    }
+  } return true; };
+  const keep = [0]; for (let a = 0; a < n - 1;) { let b = a + 1; while (b + 1 < n && b - a < 5 && straight(a, b + 1)) b++; keep.push(b); a = b; } return keep;
+};
+
 /**
  * One mesh out of several surfaces. Each has `at(u, v)`, giving a point, worked out at every one of `us` along every one of `vs`; it faces the side from which
  * u runs to the right as v goes up, or the other if it's `flip`ped, or away from `core(p)`, a point inside, if it has one. `tone(u, v)` is how light it is there,
  * and `yarn(u, v, p)` where that is on the bolt of cloth it was cut from. A part can also be a ready-made piece from `sheet`. With `swatch` it isn't cut from the
- * garment's own cloth but from one of the few others drawn along the bottom of it: see SWATCH in tailor.js.
+ * garment's own cloth but from one of the few others drawn along the bottom of it: see SWATCH in tailor.js. On a phone it's made of no more points than it takes, give or take `off` metres, unless `every` one counts.
  */
-export function surfaces(parts) {
+export function surfaces(parts, { every = !PHONE, off = 0.002 } = {}) {
   const pos = [], nor = [], uv = [], col = [], fab = [], own = [], idx = []; let first = 0;
   for (const part of parts.flat(9)) {
     if (part.made) { const { P, N, T, F, I } = part.made, n = P.length / 3; for (const q of P) pos.push(q); for (const q of N) nor.push(q); for (let i = 0; i < n; i++) { uv.push(F[i * 2], F[i * 2 + 1]); fab.push(F[i * 2], F[i * 2 + 1], 1); col.push(T[i], T[i], T[i]); own.push(part.swatch ?? -1); } for (const q of I) idx.push(q + first); first += n; continue; }
@@ -35,7 +54,13 @@ export function surfaces(parts) {
       if (i) { const o = pos.length - 3; l += hypot(p[0] - pos[o], p[1] - pos[o + 1], p[2] - pos[o + 2]); } else if (j) { const o = (first + (j - 1) * us.length) * 3; up += hypot(p[0] - pos[o], p[1] - pos[o + 1], p[2] - pos[o + 2]); }
       pos.push(...p); nor.push((S * n[0]) / k, (S * n[1]) / k, (S * n[2]) / k); uv.push(...(map ? map(u, v) : [l, up])); fab.push(...(yarn ? yarn(u, v, p) : [l, up]), 1); own.push(swatch); const t = tone(u, v); if (t.length) col.push(...t); else col.push(t, t, t);
     }); });
-    const N = us.length; for (let j = 0; j + 1 < vs.length; j++) for (let i = 0; i + 1 < N; i++) { const a = first + j * N + i, b = a + 1, c = a + N, d = c + 1; if (flip) idx.push(a, c, b, b, c, d); else idx.push(a, b, c, b, d, c); } first += N * vs.length;
+    let N = us.length, M = vs.length;
+    if (!every) {
+      const all = N, most = give(pos, first, off), across = needed(N, M, (i, k) => first + k * all + i, most, pos, col, nor), up = needed(M, N, (j, k) => first + j * all + k, most, pos, col, nor); let to = first; N = across.length; M = up.length;
+      for (const j of up) for (const i of across) { const at = first + j * all + i; for (const [list, n] of [[pos, 3], [nor, 3], [uv, 2], [col, 3], [fab, 3], [own, 1]]) for (let k = 0; k < n; k++) list[to * n + k] = list[at * n + k]; to++; }
+      for (const [list, n] of [[pos, 3], [nor, 3], [uv, 2], [col, 3], [fab, 3], [own, 1]]) list.length = to * n;
+    }
+    for (let j = 0; j + 1 < M; j++) for (let i = 0; i + 1 < N; i++) { const a = first + j * N + i, b = a + 1, c = a + N, d = c + 1; if (flip) idx.push(a, c, b, b, c, d); else idx.push(a, b, c, b, d, c); } first += N * M;
   }
   const g = new BufferGeometry(); for (const [k, a, n] of [['position', pos, 3], ['normal', nor, 3], ['uv', uv, 2], ['color', col, 3], ['fab', fab, 3]]) g.setAttribute(k, new BufferAttribute(new Float32Array(a), n)); g.setIndex(idx); g.computeBoundingSphere(); g.userData.swatch = own; return g;
 }
@@ -44,8 +69,9 @@ export function surfaces(parts) {
  * A piece of cloth `thick` through, lying where `at(u, v)` puts its middle, with its edges rolled. `core(p)` is a point underneath, so it knows which side is out.
  * Unless it `lies` on something its underside is made too.
  */
-export function sheet(us, vs, at, { thick = 0.005, tone = () => 1, core = () => [0, 0, 0], lies = false, swatch } = {}) {
-  const C = us.length, R = vs.length, G = vs.map((v) => us.map((u) => at(u, v))), P = [], N = [], T = [], F = [], I = [], h = thick / 2, up = [], len = [];
+export function sheet(us, vs, at, { thick = 0.005, tone = () => 1, core = () => [0, 0, 0], lies = false, swatch, every = !PHONE } = {}) {
+  let G = vs.map((v) => us.map((u) => at(u, v))); if (!every) { const n = us.length, all = G.flat(2), most = give(all, 0, 0.002), shade = vs.flatMap((v) => us.flatMap((u) => { const t = tone(u, v); return [t, t, t]; })), across = needed(n, vs.length, (i, k) => k * n + i, most, all, shade), up = needed(vs.length, n, (j, k) => j * n + k, most, all, shade); us = across.map((i) => us[i]); vs = up.map((j) => vs[j]); G = up.map((j) => across.map((i) => G[j][i])); }
+  const C = us.length, R = vs.length, P = [], N = [], T = [], F = [], I = [], h = thick / 2, up = [], len = [];
   const pick = (j, i) => G[max(0, min(R - 1, j))][max(0, min(C - 1, i))]; let S = 0;
   const normal = (j, i) => cross(sub(pick(j, i + 1), pick(j, i - 1)), sub(pick(j + 1, i), pick(j - 1, i))); { const p = pick(R >> 1, C >> 1); S = dot(normal(R >> 1, C >> 1), sub(p, core(p))) < 0 ? -1 : 1; }
   for (let j = 0; j < R; j++) for (let i = 0; i < C; i++) { const n = unit(normal(j, i)).map((q) => q * S); up.push(n); len.push(i ? len[len.length - 1] + hypot(...sub(G[j][i], G[j][i - 1])) : 0, j ? len[((j - 1) * C + i) * 2 + 1] + hypot(...sub(G[j][i], G[j - 1][i])) : 0); if (i) len[len.length - 2] = len[(j * C + i - 1) * 2] + hypot(...sub(G[j][i], G[j][i - 1])); }

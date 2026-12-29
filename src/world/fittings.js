@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { meshSDF, cached, paint, box as sBox, ellipsoid, smin, smax, hypot } from '../core/sdf.js';
 import { turned, swept, run, bar, welded } from '../core/forge.js';
+import { PHONE } from '../core/device.js';
 import { ADD, OVER, box, plane, std, glow, glowTexture, signTexture, plateMaterial, FONT } from './kit.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { canvasTexture } from '../core/textures.js';
@@ -395,19 +396,19 @@ export function plant(g, x, z, k = 1, { kind = 'monstera', pot = std(0xf0ede6, 0
 /** Where a grand wall meets its ceiling. The top of it is at nought. */
 export const cornice = (len) => cached(`cornice${len.toFixed(2)}`, () => run([[0, -0.118], [0.011, -0.118, 0.003], [0.015, -0.103, 0.003], [0.024, -0.096, 0.004], [0.036, -0.062, 0.03], [0.074, -0.034, 0.014], [0.082, -0.021, 0.003], [0.096, -0.017, 0.005], [0.096, 0], [0, 0]], len));
 /** The moulding inside a coffer `w` by `d`, `deep` from the beams down to the panel, hung face down. What's painted on it, `carving`, goes round it about every 24 cm, a whole number of times along each side, and across it from the panel to the beams. */
-export const coffer = (w, d, deep) => cached(`coffer${w.toFixed(3)},${d.toFixed(3)}`, () => {
+export const coffer = (w, d, deep, carved = true) => cached(`coffer${w.toFixed(3)},${d.toFixed(3)}${carved ? '' : ' plain'}`, () => {
   const g = loop(w, d, 'coffer', [[-deep + 0.012, 0], [0, 0], [0, 0.082, 0.004], [-0.012, 0.082, 0.006], [-0.019, 0.07, 0.004], [-0.034, 0.052, 0.03], [-0.07, 0.03, 0.012], [-0.079, 0.018, 0.003], [-0.096, 0.016, 0.004], [-0.104, 0.007, 0.003], [-deep + 0.012, 0.007]]).clone(), uv = g.attributes.uv, from = deep - 0.012 + 0.082, to = 0.437;
   // Measured where it is, and not along the way round, or it leans over towards the mitres, as the inside of the moulding is shorter than the outside.
   const p = g.attributes.position, n = g.attributes.normal; let row = 0; while (uv.getX(row) === uv.getX(0) && uv.getY(row) >= (row ? uv.getY(row - 1) : 0)) row++;
   for (let i = 0; i < uv.count; i += row) { let up = 0; for (let j = 0; j < row; j++) up = max(up, abs(n.getX(i + j))); const side = (up > 0.5 ? d : w) - 0.1, eggs = Math.round(side / 0.24) / side; for (let j = i; j < i + row; j++) uv.setXY(j, (up > 0.5 ? p.getY(j) : p.getX(j)) * eggs, 1 - (uv.getY(j) - from) / (to - from)); }
-  return welded([[g, 0, 0, 0, PI / 2], ...leaves(w, d).map((q) => [q])]);
+  return welded([[g, 0, 0, 0, PI / 2], ...(carved ? leaves(w, d).map((q) => [q]) : [])]);
 });
 /**
  * A carved leaf in each corner, lying over the mitre, with its tip curling off the bottom edge. Nobody ever carved an egg that turned a corner. It takes its gold from the middle of a painted egg: the nearer
  * to nought `dull` is, the brighter.
  */
 function leaves(w, d) {
-  const path = [[-0.122, 0.006], [-0.108, 0.014], [-0.096, 0.021], [-0.08, 0.025], [-0.068, 0.036], [-0.05, 0.047], [-0.034, 0.06], [-0.018, 0.076], [-0.004, 0.09]], R = 40, C = 24, N = 4;
+  const path = [[-0.122, 0.006], [-0.108, 0.014], [-0.096, 0.021], [-0.08, 0.025], [-0.068, 0.036], [-0.05, 0.047], [-0.034, 0.06], [-0.018, 0.076], [-0.004, 0.09]], [R, C] = PHONE ? [14, 10] : [40, 24], N = 4; // there are more than two hundred of them, each a few dots across on a phone
   const at = (t) => { const q = t * (path.length - 1), i = min(path.length - 2, Math.floor(q)), f = q - i; return [0, 1].map((k) => path[i][k] + (path[i + 1][k] - path[i][k]) * f); }, ridge = (t, a) => { const f = (((t * N - a * 0.85) % 1) + 1) % 1; return 1 - abs(2 * f - 1); }; // fingers that spread upwards from the rib
   return [[-1, -1], [-1, 1], [1, -1], [1, 1]].map(([sx, sz]) => {
     const pos = [], uv = [], idx = [], g = new THREE.BufferGeometry(); for (let j = 0; j <= R; j++) for (let i = 0; i <= C; i++) {

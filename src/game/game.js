@@ -2,7 +2,9 @@
 import * as THREE from 'three';
 import { LEVELS, ENDLESS, endlessRound, carriageSign } from './levels.js';
 import { generate, judge, makeRng, awkwardness, inCloud, isAvailable, whyWorse } from './rules.js';
-import { buildStage, SLOT } from '../world/stage.js';
+import { buildStage } from '../world/stage.js';
+import { SLOT } from '../world/row.js';
+import { TOUCH } from '../core/device.js';
 import { buildPuddle, inPuddle } from '../world/puddle.js';
 import { VENUES } from '../world/venues.js';
 import { reservedTexture } from '../world/kit.js';
@@ -49,7 +51,7 @@ export class Game {
     this.player = new Character(null, { player: true }); engine.scene.add(this.player.root); this.player.root.visible = false; this.player.watched = engine.camera.position;
     this.ghost = new Character(null, { player: true, ghost: true }); this.ghost.set('pee'); this.ghost.setGhost(0); engine.scene.add(this.ghost.root); engine.noReflect.add(this.ghost.root);
     this.mark = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 1.08), new THREE.MeshBasicMaterial({ map: reservedTexture(), transparent: true, opacity: 0.97, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -5 })); this.mark.rotation.x = -Math.PI / 2; this.mark.visible = false; engine.scene.add(this.mark); engine.noReflect.add(this.mark);
-    this.shadows = new ContactShadows(engine); this.accident = null; this.torchAt = V(0, 1, 0); this.footT = 0;
+    cam.free = () => ui.free(); this.shadows = new ContactShadows(engine); this.accident = null; this.torchAt = V(0, 1, 0); this.footT = 0;
   }
 
   // ------------------------------------------------------------ scene setup
@@ -61,6 +63,7 @@ export class Game {
     this.teardown();
     const st = (this.stage = buildStage(this.engine, this.rig, this.venues, venueName, puzzle));
     this.puzzle = puzzle; this.venueName = venueName;
+    this.fx.near = st.pitch / SLOT; this.fx.lid = st.upright ? st.underPlates : 1e3;
     if (st.mood) setRim(st.mood.tint, 0.79);
     else setRim(...RIM[venueName]);
     setBounce(...BOUNCE[venueName]);
@@ -74,13 +77,13 @@ export class Game {
       const look = this.dress(o.kind);
       if (o.kind === 'smoker') look.headphones = false;
       const c = new Character(look);
-      if (!puzzle.quiet) c.fitUnder(1.9);
+      if (!puzzle.quiet) c.fitUnder(1.9); c.snug = clamp((SLOT - st.pitch) / 0.28);
       c.slot = i; c.kind = o.kind; c.at = st.standAt(i); this.engine.scene.add(c.root); this.chars.push(c);
       if (o.kind === 'incoming') { c.place(V(st.doorX - st.dir * 0.9, 0, LANES.in), -st.dir * Math.PI / 2); c.set('idle'); } else c.place(c.at, BACK);
       if (o.kind === 'normal') c.set('pee');
       if (o.kind === 'stance') c.set('stance');
-      if (o.kind === 'smoker') { c.smokeSide = -o.dir; c.tucked = !!puzzle.dividers?.[o.dir < 0 ? i - 1 : i]; c.set('smoke'); c.hold('cigar', o.dir < 0 ? 'R' : 'L'); c.cloud = this.fx.cloud(st.slots[i].x, o.dir, SLOT, c.tip); }
-      if (o.kind === 'leaver') c.set('pee');
+      if (o.kind === 'smoker') { c.smokeSide = -o.dir; c.tucked = !!puzzle.dividers?.[o.dir < 0 ? i - 1 : i]; c.set('smoke'); c.hold('cigar', o.dir < 0 ? 'R' : 'L'); c.cloud = this.fx.cloud(st.slots[i].x, o.dir, st.pitch, st.upright ? Math.min(2, o.dir < 0 ? i : st.n - 1 - i) : 2 /* on an upright phone the way out is close by the row, and smoke over that would only look like a rule there isn't */, st.upright ? st.mid : null, c.tip); }
+      if (o.kind === 'leaver') { c.set('pee'); st.slots[i].busy = st.upright; } // seen from low down, the footprints he's standing on would look like slippers
       for (let k = 0; k < 40; k++) c.update(0.05); // settle into the pose
     });
     const m = (this.accident = buildPuddle(this.venues.current.s, 3)); m.visible = false; this.engine.scene.add(m); this.engine.noReflect.add(m); // in case he leaves it too late
@@ -115,8 +118,8 @@ export class Game {
         const y = 0.89 + (below + above - 1) * lens * d;
         return [[x + d * 0.34, 1.26, 2.5 + d * 0.94], [x - d * this.cam.aspect * 0.18, y, 2.5], { ...o, parallax: 0.45, fov }];
       }
-      // Clear the controls on wide screens and on small phones held sideways, and
-      // keep the last letters of the name off the man at 3 when the window is squarer.
+      // Clear the controls on wide screens and in small, low windows, and keep the
+      // last letters of the name off the man at 3 when the window is squarer.
       const off = clamp((this.cam.aspect - 1.5) * 2.1, 0.42, 1.9) + clamp((800 - innerWidth) / 160, 0, 1.5) * 0.68;
       return [[st.cx + 2.9, 1.2, 6.9], [st.cx - 0.36 - off, 1.14, 1], { ...o, parallax: 0.76, fov: 32 }];
     });
@@ -125,9 +128,13 @@ export class Game {
   }
   toTitleButtons() { const b = document.querySelector('.title [data-a=mute]'); if (b) b.innerHTML = this.ui.q('[data-a=mute]').innerHTML; }
 
-  openSettings(done) { this.ui.settings(this.save.settings, (k, v) => { this.save.settings[k] = v; if (k === 'quality') this.applyQuality(); else { this.save.muted = false; this.applyVolume(); } this.persist(); }, done); }
+  openSettings(done) { this.ui.settings(this.save.settings, (k, v) => { this.save.settings[k] = v; if (k === 'quality') { this.save.eased = null; this.applyQuality(); } else { this.save.muted = false; this.applyVolume(); } this.persist(); }, done); }
   applyVolume() { const s = this.save.settings; this.audio.setVolumes(this.save.muted ? 0 : s.music, this.save.muted ? 0 : s.sfx); this.ui.muted(this.save.muted); }
-  applyQuality() { const q = this.save.settings.quality; this.engine.autoQuality = q === 'auto'; this.engine.setTier(q === 'low' ? 3 : q === 'high' ? 0 : 1); }
+  /** Left to itself it starts with what this machine could manage last time, so that it doesn't stutter through the title again to find out. On another day it tries for one better: it may only have been hot, or busy. */
+  applyQuality() {
+    const e = this.engine, q = this.save.settings.quality, was = this.save.eased, today = new Date().toDateString(), last = e.constructor.TIERS.length - 1; e.autoQuality = q === 'auto'; e.onEase = (tier) => { this.save.eased = { tier, day: today }; this.persist(); };
+    e.setTier(q === 'low' ? last : q === 'high' ? 0 : was ? clamp(was.tier - (was.day === today ? 0 : 1), 1, last) : 1);
+  }
   toggleMute() { this.save.muted = !this.save.muted; this.applyVolume(); this.persist(); }
 
   // --------------------------------------------------------------- staging
@@ -205,7 +212,7 @@ export class Game {
   skippable(d) { return new Promise((res) => { let done = false; const f = (cut) => { if (!done) { done = true; this.skip = null; res(cut); } }; this.skip = () => f(true); this.scope.after(d, () => f(false)); }); }
 
   async round(spec, venue) {
-    const r = this.run, p = generate(spec, this.rng, this.lastBest); this.lastBest = p.best; p.carriage = spec.carriage; const st = this.mount(venue, p), P = this.player;
+    const r = this.run, p = generate(spec, this.rng, this.lastBest); this.lastBest = p.best; p.carriage = spec.carriage; p.played = true; const st = this.mount(venue, p), P = this.player;
     this.showPlace(); this.ui.inPlay([]); this.ui.bladder(0, spec.time);
     P.root.visible = true; P.urgent = false; P.mood = 'calm'; P.lookTarget = null; P.urge = 0.15; P.yawTarget = null; P.stop(); P.place(st.doorIn, 0); P.set('idle'); this.hover = -1; this.choice = null; this.danger = this.shame = 0;
     this.cam.show(() => [[st.doorX - st.dir * 1.5, 1.55, 4.4], [st.doorX + st.dir * 0.1, 1.1, 0], { k: 3, cut: true, focus: P.root.position, blur: 0.62 }]); // whatever is beyond the door is only there to be somewhere else
@@ -220,14 +227,14 @@ export class Game {
     const spot = this.cam.waitSpot(st); for (const c of this.chars) if (c.kind === 'incoming') c.place(V(st.dir * Math.min(st.dir * st.doorX - 0.9, st.dir * spot.x - 0.75), 0, LANES.in), -st.dir * Math.PI / 2); // clear of where he'll be waiting
     const walkIn = P.walk([st.doorOut, spot], clamp((2.4 + spot.distanceTo(st.doorOut)) / 1.75, 2.5, 5.6), this.waitYaw()); this.rig.reach(spot.z); // further to go on an upright screen, so he jogs
     await this.scope.wait(0.48);
-    this.cam.wide(st, { k: 2.85, low: 0.14, focus: P.root.position, blur: 0.55 });
+    this.cam.wide(st, { k: 2.85, low: 0.14, focus: P.root.position, blur: this.cam.portrait() ? 0 : 0.55 }); // on an upright screen he's a small part of the picture, and the row is what there is to look at
     await walkIn; this.takePlace(); this.cam.wide(st); st.openDoor(false); this.scope.after(0.25, () => this.audio.fx('shut'));
     this.ui.inPlay(this.rulesInPlay(p, spec));
 
     // ---- go
     this.fx.doorX = st.doorX; for (const c of this.chars) if (c.kind === 'leaver') { this.fx.bubble('leave', c, 0.62, 0.48); this.leaveScene(c); }
     for (const c of this.chars) {
-      if (c.kind === 'incoming') { c.bubble = this.fx.bubble('arrive', c, 0.62, 0.48); this.mark.visible = true; this.mark.position.set(c.at.x, 0.009, 0.8); c.walk(...this.clearWay(c, [1.15, 1.35, 1, 1.6, 0.85, 1.9].map((v) => [[V(c.at.x, 0, LANES.in), c.at], v, BACK]))).then(() => { c.set('pee'); c.bubble.hide(); }); }
+      if (c.kind === 'incoming') { c.bubble = this.fx.bubble('arrive', c, 0.62, 0.48); this.mark.visible = true; this.mark.position.set(c.at.x, 0.009, 0.8); this.mark.scale.x = st.pitch / SLOT; c.walk(...this.clearWay(c, [1.15, 1.35, 1, 1.6, 0.85, 1.9].map((v) => [[V(c.at.x, 0, LANES.in), c.at], v, BACK]))).then(() => { c.set('pee'); c.bubble.hide(); }); }
     }
     st.showFeet = true; P.set('dance'); this.phase = 'choose'; this.ui.choosing(true, this.tip(st)); this.clock = 0; this.limit = spec.time; this.blackout = spec.blackout ? { next: Math.min(2.4, spec.time * 0.4), on: true } : null; this.lastTick = 0;
     const i = await new Promise((res) => { this.resolvePick = res; }); P.lookTarget = null; for (const b of this.fx.bubbles) b.hide(); // who's coming and who's going has done its job
@@ -247,16 +254,18 @@ export class Game {
     this.gone = setTimeout(() => { if (document.hidden) { this.lost(); return; } this.gone = 0; this.ui.menu('Lights out', '<p>The browser has switched the graphics off, most likely to save memory. The washrooms you’ve cleared are saved.</p>', [['Switch them back on', () => location.reload()]]); }, 4000);
   }
   back() { this.venues.relight(); if (this.gone) { clearTimeout(this.gone); return; } this.ui.close(); if (this.paused) { this.hold(false); this.pause(); } }
-  /** The window has changed shape, or the phone has been turned. */
+  /** A phone has been turned on its side, or back again. Everything waits behind the cover meanwhile, and somebody who was choosing gets to say when he's ready. */
+  turned(away) { this.pointerCancel(); if (away && this.phase === 'choose') this.pause(); this.audio.muffle(away || this.paused); }
+  /** The window has changed shape. */
   resized() {
     this.pointerCancel();
     this.cam.refit(); this.fx.corners = this.ui.corners();
-    if (this.phase === 'choose') { this.takePlace(); this.ui.sizePreview(); }
+    if (this.phase === 'choose') this.takePlace();
     if (this.ui.marks) this.ui.sizePins(this.cam.slotPx(this.stage));
   }
 
   /** Whether to show the gesture hint. Once is enough. */
-  tip(st) { if (this.save.turned || st.n < 8 || !this.cam.portrait() || !matchMedia('(pointer: coarse)').matches) return false; this.save.turned = true; this.persist(); return true; }
+  tip(st) { if (this.save.turned || !this.cam.portrait() || this.cam.slotPx(st) > 48 || !TOUCH) return false; this.save.turned = true; this.persist(); return true; }
 
   rulesInPlay(p, spec) {
     const k = ['gap', 'door'], has = (f) => p.slots.some(f);
@@ -266,7 +275,7 @@ export class Game {
   }
 
   async leaveScene(c) {
-    const st = this.stage, out = [[V(c.at.x, 0, LANES.out), V(st.doorX - st.dir * 0.92, 0, LANES.out - 0.04), V(st.doorX, 0, 0.55), V(st.doorX, 0, -1.7)], 2.3]; c.expect(1.1, ...out); await this.scope.wait(0.35); c.set('zip'); this.scope.after(0.3, () => { if (this.stage === st) { st.flush(c.slot); this.audio.fx('flush'); } }); await this.scope.wait(0.75); if (c.waits) await this.scope.until(() => !c.waits); this.scope.until(() => Math.hypot(c.root.position.x - st.doorX, c.root.position.z - 0.55) < 1.25).then(() => { if (this.stage === st) st.openDoor(true); }); const gone = c.walk(...out); c.path.rush = c.due.path.rush; await gone; c.root.visible = false; if (this.stage === st) st.openDoor(false);
+    const st = this.stage, out = [[V(c.at.x, 0, LANES.out), V(st.doorX - st.dir * 0.92, 0, LANES.out - 0.04), V(st.doorX, 0, 0.55), V(st.doorX, 0, -1.7)], 2.3]; c.expect(1.1, ...out); await this.scope.wait(0.35); c.set('zip'); this.scope.after(0.3, () => { if (this.stage === st) { st.flush(c.slot); this.audio.fx('flush'); } }); await this.scope.wait(0.75); if (c.waits) await this.scope.until(() => !c.waits); this.scope.until(() => Math.hypot(c.root.position.x - st.doorX, c.root.position.z - 0.55) < 1.25).then(() => { if (this.stage === st) st.openDoor(true); }); const gone = c.walk(...out); c.path.rush = c.due.path.rush; this.scope.until(() => Math.hypot(c.root.position.x - c.at.x, c.root.position.z - c.at.z) > 0.5).then(() => { st.slots[c.slot].busy = false; }); await gone; c.root.visible = false; if (this.stage === st) st.openDoor(false);
   }
 
   /** Out of some walks `c` might take, the first that keeps him clear of anybody else on the move, or failing that the one that comes nearest to it. */
@@ -279,7 +288,7 @@ export class Game {
   wayTo(goal) {
     const from = this.player.root.position, side = Math.sign(goal.x - from.x), far = Math.abs(goal.x - from.x), on = (z, k) => [[...(far > 0.9 && Math.abs(z - from.z) > 0.2 ? [V(from.x + side * Math.min(0.6, far * 0.4), 0, z)] : []), V(goal.x, 0, z), goal], clamp((Math.hypot(goal.x - from.x, from.z - z) + 1.1) / 1.15, 2.6, 7.2) * k, BACK];
     // Straighten up a pace earlier to go through the gap by a warning sign.
-    const turn = this.stage.slots?.some((s) => s.wet && Math.abs(s.x - goal.x) < SLOT / 2) ? 1.94 : 1.5;
+    const turn = this.stage.slots?.some((s) => s.wet && Math.abs(s.x - goal.x) < this.stage.pitch / 2) ? 1.94 : 1.5;
     return this.clearWay(this.player, [[[V(goal.x, 0, turn), goal], on(turn, 1)[1], BACK], ...WAYS.map(([z, k]) => on(Math.max(z, turn), k))]);
   }
 
@@ -344,7 +353,7 @@ export class Game {
    * stand further out and less far behind.
    */
   rowShot(goal, sg) {
-    const { doorX, left, right, slots } = this.stage, port = this.cam.portrait(), beside = this.staying().find((c) => Math.abs(slots[c.slot]?.x - goal.x + sg * SLOT) < 0.1), aside = !beside ? 0 : beside.kind === 'stance' ? 1 : 0.75;
+    const { doorX, left, right, slots } = this.stage, port = this.cam.portrait(), beside = this.staying().find((c) => Math.abs(slots[c.slot]?.x - goal.x + sg * this.stage.pitch) < 0.1), aside = !beside ? 0 : beside.kind === 'stance' ? 1 : 0.75;
     const out = (port ? 2.1 : 2.3) + aside * 0.8, back = Math.min((port ? 3.7 : 3) - aside * (port ? 0.7 : 1), (sg > 0 ? goal.x - left : right - goal.x) - 0.35), to = back + Math.abs(doorX - goal.x), deep = CALLER.far - goal.z;
     const near = Math.hypot(back, out), far = Math.hypot(to, out - deep), a = Math.atan2(out, back) + (0.45 + aside * 0.08) / near, b = Math.atan2(out - deep, to) - 0.44 / far;
     const fov = clamp(Math.atan(Math.tan((a - b) / 2) / this.cam.aspect) * 360 / Math.PI, port ? 52 : 30, port ? 70 : 66), tip = port ? Math.atan(1.5 / near) - Math.atan(0.2 * Math.tan(fov * Math.PI / 360)) : 0.05, m = (a + b) / 2;
@@ -428,7 +437,7 @@ export class Game {
       if (wet[i] || f.y > 0.014) continue;
       const along = clamp(0.035 + 0.36 * f.p, -0.052, 0.115);
       const p = P.root.localToWorld(V(f.x + along * Math.sin(f.r), 0, f.z + along * Math.cos(f.r)));
-      if (!inPuddle(slot.i, p.x - slot.x, p.z - 0.7)) continue;
+      if (!inPuddle(slot.i, (p.x - slot.x) * SLOT / this.stage.pitch, p.z - 0.7)) continue;
       wet[i] = true; this.stage.ripple(i, p); this.fx.spray.kick(p, i, this.fx.dp);
       if (!this.wading.heard) { this.audio.fx('splash'); this.wading.heard = true; }
     }
@@ -454,7 +463,7 @@ export class Game {
     const s = res.me; let text;
     if (perfect) text = s.buffer > 90 ? 'Nobody near you, and well away from the door.' : s.buffer >= 4 ? 'Loads of room, and nothing to complain about.' : s.buffer >= 2 ? 'The most breathing room on offer.' : 'A tight squeeze, but nothing better was open.'; else text = 'A respectable choice. Just shy of perfect.';
     this.ui.verdict({ kind: res.verdict, head: pick(HEADS[res.verdict]), text, gain, parts }, () => this.skip?.()); this.phase = 'result';
-    await this.skippable(1.3); this.carryOn(); P.yawTarget = BACK; this.cam.wide(st, { k: 3, readout: true }); this.readout(res, i); await this.skippable(perfect ? 1.75 : 2.7); this.phase = 'busy';
+    await this.skippable(1.3); this.carryOn(); P.yawTarget = BACK; this.readout(res, i); this.cam.wide(st, { k: 3, readout: true }); await this.skippable(perfect ? 1.75 : 2.7); this.phase = 'busy';
   }
   mult() { return Math.min(3, 1 + Math.max(0, this.run.streak - 1) * 0.25); }
 
@@ -503,7 +512,7 @@ export class Game {
     }
     this.shame = 0.75; this.ui.lives(r.lives); this.ui.streak(0); this.showPlace(); this.audio.fx('stamp'); this.cam.kick(0.04);
     this.ui.verdict({ kind: 'bad', head, text, late, broke: keys, button: 'Continue' }, () => { this.audio.fx('click'); this.skip?.(); }); this.phase = 'result'; this.minRead = 0.5;
-    const ev = res ?? judge(this.puzzle, this.puzzle.best); await this.skippable(1.9); this.shame = 0.25; for (const b of alerts) b.hide(); this.carryOn(); this.cam.wide(st, { k: 3, readout: true }); this.readout(ev, i); st.setHover(this.puzzle.best, 1);
+    const ev = res ?? judge(this.puzzle, this.puzzle.best); await this.skippable(1.9); this.shame = 0.25; for (const b of alerts) b.hide(); this.carryOn(); this.readout(ev, i); this.cam.wide(st, { k: 3, readout: true }); st.setHover(this.puzzle.best, 1);
     await new Promise((f) => { this.skip = () => { this.skip = null; f(); }; }); this.sweating = false; this.shame = 0; this.phase = 'busy';
   }
 
@@ -527,7 +536,7 @@ export class Game {
     const far = Math.min(30, Math.floor(st.n * 10 - 10)); // twentieths of a place
     let x = st.cx, most = -1;
     for (let k = -far; k <= far; k++) {
-      const at = st.cx + (k * SLOT) / 20;
+      const at = st.cx + (k * st.pitch) / 20;
       const room = Math.min(0.78, ...men.map((m) => Math.abs(at + side * (1 - (z - m.z) / (z - he)) - m.x))) - 0.004 * Math.abs(k);
       if (room > most) { most = room; x = at; }
     }
@@ -713,7 +722,7 @@ export class Game {
     this.cam.mx = nx; this.cam.my = ny;
     if (!view || this.phase !== 'choose' || this.paused) { this.pointerAway(); return; }
     this.pointer.set(nx, ny); this.usePointer = true;
-    this.setHover(this.stage.pick(this.pointer, this.engine.camera));
+    this.setHover(this.pick());
   }
   advance() { if (this.skip && (this.phase !== 'result' || !(this.minRead > 0))) { this.skip(); return true; } return false; }
   // Slide along the row to preview, release to confirm. A new room, a pause
@@ -761,42 +770,19 @@ export class Game {
   }
 
   // ---------------------------------------------------------------- update
-  /** A live detail opposite the waiting player on a tall phone. The crop
-   * stays inside the image at the end slots. Project the number separately
-   * so type stays sharp and identifies the pick even behind a passer-by. */
+  /** The place that's being pointed at, or -1. */
+  pick() { return this.stage.pick(this.cam.plainly(this.pointer), this.engine.camera, this.cam.slotPx(this.stage)); }
+  /** What a finger on the glass shows. It covers what it points at, so the number lights up, red if that place is taken, and after a moment a tight row comes closer. */
   preview(dt) {
-    const e = this.engine, st = this.stage, width = innerWidth, height = innerHeight;
-    const slot = st.slots[this.hover], pitch = this.cam.slotPx(st);
-    if (!slot || pitch >= 90) {
-      this.previewTime = 0; this.ui.aim(null); return;
-    }
-    const at = e.project(slot.plate.position);
-    this.previewTime = (this.previewTime ?? 0) + dt;
-    if (this.cam.portrait() && pitch < 54 && this.previewTime > 0.085) {
-      const h = Math.min(width * 0.62, this.ui.detailHeight, 274);
-      const w = Math.min(0.53 * width, h, 235);
-      const feet = e.project(slot.feet.position);
-      const top = at.y - pitch * (0.98 - slot.hover * 0.034), bottom = feet.y + pitch * 0.33;
-      const zoom = Math.min(2.45, h / (bottom - top));
-      if (zoom > 1.32) {
-        const cx = width * 0.5 - st.dir * ((width - w) * 0.5 - 17);
-        const cy = height * 0.5 + 28 + h / 2;
-        // Let the image slide with the finger, even when the nearest
-        // number is occupied. Snapping the crop to each slot makes it jump.
-        const x = this.usePointer ? (this.pointer.x + 1) * width / 2 : (at.x + feet.x) / 2;
-        const pad = (w / 2 + 1) / zoom, sourceX = clamp(x, pad, width - pad), sourceY = (top + bottom) / 2;
-        e.fx.uWindow.value.set(cx / width, 1 - cy / height, w / (2 * height), h / (2 * height));
-        e.fx.uInspect.value.set(sourceX / width, 1 - sourceY / height, zoom, 1 / height);
-        this.ui.aim({ x: cx + (at.x - sourceX) * zoom, y: cy + (at.y - sourceY) * zoom }, this.hover, true, !slot.available);
-        return;
-      }
-    }
-    this.ui.aim(slot.available && this.previewTime > 0.085 ? at : null, this.hover);
+    const st = this.stage, slot = st.slots[this.hover], apart = this.cam.slotPx(st), touched = this.press && this.cam.portrait();
+    this.previewTime = slot ? (this.previewTime ?? 0) + dt : 0;
+    if (touched && this.previewTime > 0.16) this.cam.closer(st, this.pointer.x); else this.cam.magnify(1);
+    this.ui.aim(this.previewTime > 0.085 && (touched || (slot.available && apart < 90)) ? this.engine.project(slot.plate.position) : null, this.hover, !slot?.available, touched ? st.plate * slot?.plate.scale.x * apart / st.pitch * this.cam.loupe : 0);
   }
 
   update(dt, t, real = dt) {
     // A resize can still require a redraw under the menu.
-    if (this.paused) { this.engine.fx.uWindow.value.w = 0; this.ui.aim(null); this.cam.update(0, t); this.ui.track(); this.ui.update(0, this.clock); return; }
+    if (this.paused) { this.ui.aim(null); this.cam.update(0, t); this.ui.track(); this.ui.update(0, this.clock); return; }
     const f = this.engine.fx, e = this.engine;
     if (this.slow > 0) this.slow -= real; else e.timeScale = e.timeScale > 0.98 ? 1 : damp(e.timeScale, 1, 5, real);
     this.minRead = Math.max(0, (this.minRead ?? 0) - dt);
@@ -819,8 +805,8 @@ export class Game {
     if (Math.abs(this.powerT - this.power) < 0.0001) this.power = this.powerT;
     if (this.power !== prev) { this.stage.setPower(this.power); dimRim(this.power); }
     const torch = this.rig.torch, dark = 1 - this.power; if (dark > 0.02 || torch.intensity > 0) {
-      const ray = new THREE.Raycaster(); if (this.usePointer !== false) { ray.setFromCamera(this.pointer, this.engine.camera); const hit = ray.ray.intersectPlane(new THREE.Plane(V(0, 0, 1), -0.3), V(0, 0, 0)); if (hit) { hit.y = Math.max(0.4, hit.y); this.torchAt.lerp(hit, 1 - Math.exp(-16 * dt)); } } else if (this.hover >= 0) this.torchAt.lerp(V(this.stage.slots[this.hover].x, 1.05, 0.3), 1 - Math.exp(-10 * dt));
-      const c = this.engine.camera.position, d = c.distanceTo(this.torchAt); torch.position.set(c.x, c.y - 0.4, c.z); torch.target.position.copy(this.torchAt); torch.angle = Math.atan(1.12 / d); torch.distance = d + 8; torch.intensity = dark * (16 + d * 3.2);
+      const ray = new THREE.Raycaster(); if (this.usePointer !== false) { ray.setFromCamera(this.cam.plainly(this.pointer), this.engine.camera); const hit = ray.ray.intersectPlane(new THREE.Plane(V(0, 0, 1), -0.3), V(0, 0, 0)); if (hit) { hit.y = Math.max(0.4, hit.y); this.torchAt.lerp(hit, 1 - Math.exp(-16 * dt)); } } else if (this.hover >= 0) this.torchAt.lerp(V(this.stage.slots[this.hover].x, 1.05, 0.3), 1 - Math.exp(-10 * dt));
+      const c = this.engine.camera.position, d = c.distanceTo(this.torchAt); torch.position.set(c.x, c.y - 0.4, c.z); torch.target.position.copy(this.torchAt); torch.angle = Math.atan(1.12 / d); torch.distance = d + 8; torch.intensity = dark * Math.max(16 + d * 3.2, 3.5 * d ** 1.1);
     }
     if (this.phase !== 'choose') this.mark.visible = false;
 
@@ -883,10 +869,8 @@ export class Game {
     }
     // The camera drifts even with a still mouse. Keep the indicated spot
     // under the pointer, without replaying the hover sound at every crossing.
-    if (this.phase === 'choose' && this.usePointer) this.setHover(st.pick(this.pointer, e.camera), false);
-    f.uWindow.value.w = 0;
-    if (this.phase === 'choose') this.preview(dt);
-    else this.previewTime = 0;
+    if (this.phase === 'choose' && this.usePointer) this.setHover(this.pick(), false);
+    if (this.phase === 'choose') this.preview(dt); else { this.previewTime = 0; this.cam.magnify(1, null, 4.5); } // slowly, as the camera goes after him: he'd shrink and grow again
     this.ui.track(); this.ui.update(dt, this.clock);
     if (this.phase === 'title' && this.cam.portrait()) { const h = this.player.headWorld(), a = e.project(h), b = e.project(h.setY(h.y + PLAYER_HEAD)); this.ui.halo(a.x, a.y, Math.hypot(b.x - a.x, b.y - a.y)); }
     f.uDanger.value = Math.max(0, this.danger ?? 0); f.uShame.value = damp(f.uShame.value, this.shame ?? 0, 5, dt); if (f.uShame.value > 0.002) this.keepLit(); f.uFlash.value = damp(f.uFlash.value, 0, 7, dt);

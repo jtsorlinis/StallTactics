@@ -97,7 +97,7 @@ export const EXPRESS = {
     // A new landscape starts with the landmark in sight.
     if (sc.kind !== lastView) { travelled = 0; lastView = sc.kind; }
     // ---- windows
-    const blind = std(0xe0742f, 0.85, 0, { emissive: new THREE.Color(sc.hor).lerp(new THREE.Color(0xff7a2c), 0.75), emissiveIntensity: 0.16 }), rim = std(0xb9c0c0, 0.5, 0.35), far = -c.dir * (c.row / 2 + 1.2), near = c.dir * (c.row / 2 + 0.3), at = spread(Math.min(far, near), Math.max(far, near), 1.74); // stops short of the exit sign
+    const blind = std(0xe0742f, 0.85, 0, { emissive: new THREE.Color(sc.hor).lerp(new THREE.Color(0xff7a2c), 0.75), emissiveIntensity: 0.16 }), rim = std(0xb9c0c0, 0.5, 0.35), far = -c.dir * (c.row / 2 + 1.2), near = c.dir * (c.near - 0.42), at = spread(Math.min(far, near), Math.max(far, near), 1.74); // stops short of the exit sign
     const home = c.dir * 0.375, focus = at.reduce((a, x) => Math.abs(x + c.dir * 1.6) < Math.abs(a + c.dir * 1.6) ? x : a), sun = focus - 0.12 - home, sky = outside(sc, VIEW, sun, { hue: m.lost * 0.85 });
     const shadeAt = at.indexOf(focus) % 3 === 1 ? 2 : 1;
     at.forEach((x, i) => {

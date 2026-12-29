@@ -51,6 +51,12 @@ The web build streams the songs from `dist/music/`, and `npm run deploy` publish
 
 For a standalone copy with the recorded songs, run `npm run build:portable` and open `dist-portable/index.html`. For a smaller copy with the band, use `npm run build:offline` and open `dist-offline/index.html`. Both editions save progress locally where the browser allows it and omit the online scoreboard.
 
+## Phones
+
+On a phone the game is played upright, and turned on its side it asks to be turned back. The camera stands square to the wall, as close as the row allows, and a finger held on the row brings it closer. Shapes are simpler there and less is drawn, to spare the battery. `src/core/device.js` decides what counts as a phone, `upright()` in `src/game/camera.js` does the framing, and `TIERS` in `src/core/engine.js` has the steps of quality.
+
+To try a change on a phone on the same network, run `npx vite --host` and open the address it prints.
+
 ## Sharing
 
 `public/` also holds the picture shown when somebody links to the game (`share.jpg`), and the icons and manifest for putting it on a phone's home screen. Both pictures are screenshots of the game. `index.html` gives the game's full address for the picture, so change it there if the game moves.

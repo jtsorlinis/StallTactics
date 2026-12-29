@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { cached } from '../core/sdf.js';
 import { turned } from '../core/forge.js';
+import { fewer } from '../core/device.js';
 import { ADD, glowTexture, slabs, std } from './kit.js';
 
 const { cos, sin, sqrt, min, max, ceil, PI } = Math, soft = (t) => { t = min(1, max(0, t)); return t * t * (3 - 2 * t); };
@@ -116,7 +117,7 @@ export function leak(g, c, key, x, y, w, h, color, k, { reach = 0.4, down = reac
 export function festoon(g, c, at, { color = 0xffa040, skin, over }) {
   const lit = lamp(c), o = new THREE.Matrix4(), put = (geo, mat) => { const m = new THREE.InstancedMesh(geo, mat, at.length); at.forEach((p, i) => m.setMatrixAt(i, o.makeTranslation(...p))); m.computeBoundingSphere(); m.castShadow = false; g.add(m); return m; }, uLit = { value: lit.color }, uC = { value: new THREE.Color(color) };
   put(cached('festoon-cap', () => turned([[0, -0.034], [0.0135, -0.034, 0.002], [0.0145, -0.01, 0.003], [0.009, 0.004, 0.004], [0, 0.006]], { around: 12 })), std(0x0e0d0c, 0.6));
-  put(cached('festoon-bulb', () => new THREE.LatheGeometry(Array.from({ length: 21 }, (_, i) => { const a = (i / 10 - 1) * (Math.PI / 2), u = (i - 10) / 10; return i < 10 ? new THREE.Vector2(0.0285 * Math.cos(a), -0.075 + 0.029 * Math.sin(a)) : new THREE.Vector2(0.0125 + 0.008 * (1 + Math.cos(Math.PI * u)), -0.075 + 0.043 * u); }), 24)), new THREE.ShaderMaterial({
+  put(cached('festoon-bulb', () => new THREE.LatheGeometry(Array.from({ length: 21 }, (_, i) => { const a = (i / 10 - 1) * (Math.PI / 2), u = (i - 10) / 10; return i < 10 ? new THREE.Vector2(0.0285 * Math.cos(a), -0.075 + 0.029 * Math.sin(a)) : new THREE.Vector2(0.0125 + 0.008 * (1 + Math.cos(Math.PI * u)), -0.075 + 0.043 * u); }), fewer(24))), new THREE.ShaderMaterial({
     uniforms: { uLit, uC }, vertexShader: 'varying vec3 vN, vV; void main(){ vec4 p = modelViewMatrix * instanceMatrix * vec4(position, 1.); vN = normalMatrix * normal; vV = -p.xyz; gl_Position = projectionMatrix * p; }',
     fragmentShader: 'varying vec3 vN, vV; uniform vec3 uLit, uC; void main(){ float f = clamp(dot(normalize(vN), normalize(vV)), 0., 1.); gl_FragColor = vec4(mix(uC * 1.7, mix(uC, vec3(1., .9, .62), .55) * 4.4, smoothstep(.5, 1., f)) * uLit + .02, 0.); }',
   }));

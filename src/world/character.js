@@ -2,6 +2,7 @@
 // with feet that stay planted (two-bone leg solver).
 import * as THREE from 'three';
 import { cached } from '../core/sdf.js';
+import { fewer } from '../core/device.js';
 import { canvasTexture } from '../core/textures.js';
 import { clamp, damp, lerp, smooth } from '../core/tween.js';
 import { drawMan, drop, FONT, glow, std, ADD, OVER } from './kit.js';
@@ -456,7 +457,7 @@ export class Character {
       const e = new THREE.Group(), E = one.eye; e.position.set(s * (0.063 + E.gap), 0.195 + E.up, 0.131); e.rotation.set(0, s * 0.33, s * E.tilt, 'YXZ'); e.scale.set(1.11 * E.size, 1.26 * E.size * E.tall, 0.72); this.head.add(e);
       const material = eyeMaterial(skin.color, s, E.iris);
       this.mats.push(material);
-      const eye = this.add(e, cached('eye', () => new THREE.SphereGeometry(0.04, 28, 20)), material);
+      const eye = this.add(e, cached('eye', () => new THREE.SphereGeometry(0.04, fewer(28), fewer(20))), material);
       eye.userData.noShadow = true;
       this.eyes.push({ gaze: material.userData.gaze, s });
       const b = this.add(this.head, browGeo(), brow, s * 0.064); sitBrow(b, 0.258);
@@ -667,9 +668,9 @@ export class Character {
         // shakes the one on their side: turning to them would swing the other into the porcelain.
         const at = this.lookK, c = (t * 0.17 + s) % 1, gl = pulse(c, 0.15, 0.175, 0.31, 0.35) * (1 - at), gr = pulse(c, 0.73, 0.755, 0.9, 0.94) * (1 - at), g = gl - gr, own = pulse(c, 0.42, 0.45, 0.63, 0.67), rant = max(own, at * 0.95), calm = 1 - max(gl, gr, rant);
         const shake = sin(t * 43) + 0.6 * sin(t * 71 + s), fist = sin(t * 23), hot = 0.35 + 0.65 * rant; this.rage = rant;
-        wide(0.3, 0.5); p.hipY = -0.075 - 0.02 * rant; p.hipZ = 0.03 - 0.045 * rant; p.hipX = sin(t * 2.1 + s) * 0.018 * calm; p.hipRZ = -p.hipX; p.hipRY = g * 0.16;
+        const snug = this.snug ?? 0; wide(0.3 - 0.08 * snug, 0.5 - 0.2 * snug); /* in a tight row he has to draw his feet and elbows in, or they'd go through whoever's next to him */ p.hipY = -0.075 - 0.02 * rant; p.hipZ = 0.03 - 0.045 * rant; p.hipX = sin(t * 2.1 + s) * 0.018 * calm; p.hipRZ = -p.hipX; p.hipRY = g * 0.16;
         const other = (this.lookYaw ?? 0) < 0 ? at * 0.95 : 0; for (const [a, q, on] of [['r', 1, other ? own * (1 - at) : rant], ['l', -1, other]]) { // up beside his head, where it shows from behind
-          p[a + 'sX'] = lerp(1, -1.32 - fist * 0.26, on); p[a + 'sY'] = -q * lerp(0.6, 0.17, on); p[a + 'sZ'] = q * lerp(0.9 + 0.1 * (rant - on), 1.24, on); p[a + 'E'] = lerp(-1.75, -1.5 + fist * 0.26, on);
+          p[a + 'sX'] = lerp(1, -1.32 - fist * 0.26, on); p[a + 'sY'] = -q * lerp(0.6, 0.17, on); p[a + 'sZ'] = q * lerp(0.9 - 0.2 * snug + 0.1 * (rant - on), 1.24, on); p[a + 'E'] = lerp(-1.75, -1.5 + fist * 0.26, on);
         }
         p.spX = 0.05 * calm - 0.06 * rant; p.spY = g * 0.5; p.hdY = g * 1.42 + sin(t * 1.3 + s) * 0.16 * calm; p.hdX = (0.16 + sin(t * 10.5) * 0.06) * calm - (0.2 + fist * 0.07) * rant; p.hdZ = -g * 0.1;
         add.spX = shake * 0.0025; add.spY = shake * 0.005 * hot; add.hdZ = shake * 0.008 * hot;

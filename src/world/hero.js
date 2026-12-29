@@ -34,7 +34,7 @@ export const heroGeo = () => cached('hero-body', () => {
     const ankle = sm(0.3, 0.09, y), seam = sm(0.372, 0.432, y - SP) * bump(hypot(x, z + 0.004) - 0.07, 0.016);
     return dusk(0.1 * ankle + 0.55 * seam);
   };
-  return limb(weigh(paint(meshSDF(f, [-0.27, 0.045, -0.2, 0.27, 1.42, 0.22], 0.0125), shade), carried), () => 0);
+  return limb(weigh(paint(meshSDF(f, [-0.27, 0.045, -0.2, 0.27, 1.42, 0.22], 0.0125, null, { every: true }), shade), carried), () => 0);
 });
 /** Which arm each point belongs to: nought for the rest of him, below it for his left and above it for his right, and one more than how many metres down the arm it is. */
 const limb = (geo, of) => { const p = geo.attributes.position; return geo.setAttribute('limb', new BufferAttribute(Float32Array.from({ length: p.count }, (_, i) => of(p.getX(i), p.getY(i))), 1)); };
@@ -56,7 +56,7 @@ export const heroArms = () => cached('hero-arms', () => {
   const arm = (s) => ({ us: upto(32, 0, 2 * PI), vs: rows, core: (p) => { const t = along(p[0], p[1]); return [s * (HERO_W + t * SA), SHY - t * CA, 0]; }, at: (a, v) => {
     const t = min(1, max(0, v - 1)) * ARM, q = ((v < 1 ? v - 1 : max(0, v - 2)) * PI) / 2, w = thick(t), l = t + w * sin(q), o = w * cos(q) * sin(a); return [s * (HERO_W + l * SA) + o * CA, SHY - l * CA + s * o * SA, w * cos(q) * cos(a)];
   } });
-  const tubes = surfaces([arm(-1), arm(1)]); squareTo(tubes.attributes.normal, tubes.attributes.position, (x, y) => { const s = Math.sign(x); return [s * (HERO_W + ARM * SA), SHY - ARM * CA, s * SA, -CA, along(x, y) > ARM ? 1 : 0]; });
+  const tubes = surfaces([arm(-1), arm(1)], { every: true }); squareTo(tubes.attributes.normal, tubes.attributes.position, (x, y) => { const s = Math.sign(x); return [s * (HERO_W + ARM * SA), SHY - ARM * CA, s * SA, -CA, along(x, y) > ARM ? 1 : 0]; });
   return limb(weigh(tubes, (x, y) => {
     const left = ARM - along(x, y); if (left < LAST) { const c = (0.5 - 0.5 * cos(PI * min(1, 1 - left / LAST))) * CUFFS.length, i = min(CUFFS.length - 1, Math.floor(c)), joint = (k) => (k ? Object.keys(B).length + 2 * FOLDS + (x > 0 ? CUFFS.length : 0) + k - 1 : x > 0 ? B.rel : B.lel); return [[joint(i), 1 + i - c], [joint(i + 1), c - i]]; }
     const e = sm(-0.06, 0.06, along(x, y) - U) * (FOLDS + 1), i = min(FOLDS, Math.floor(e)), R = x > 0, joint = (k) => (k === 0 ? (R ? B.rsh : B.lsh) : k > FOLDS ? (R ? B.rel : B.lel) : Object.keys(B).length + (R ? FOLDS : 0) + k - 1);
@@ -114,7 +114,7 @@ const thumb = (x, y, z) => smin(capsule(x, y, z, ...THUMB[0], ...THUMB[1], 0.024
 /** What light there is in a crease of him has been off yellow twice, so it goes orange before it goes dark. */
 const dusk = (k) => [1 - 0.4 * k, 1 - 0.7 * k, 1 - 0.9 * k];
 /** One hand with two poses. It's made open, with space between the fingers, so that the same surface can close without having to split at the tips. */
-const openHand = () => paint(meshSDF((x, y, z) => smin(smax(smin(smin(palm(x, y, z), fingers(x, y, z), 0.011), thumb(x, y, z), 0.016), spread(x, y, z), 0.012), hypot(x, y + min(0.026, max(0, -y)), z) - mix(CUFF, 0.034, sm(0, 0.05, -y)), 0.012), [-0.06, -0.215, -0.095, 0.045, 0.05, 0.12], 0.0058), (x, y, z) => {
+const openHand = () => paint(meshSDF((x, y, z) => smin(smax(smin(smin(palm(x, y, z), fingers(x, y, z), 0.011), thumb(x, y, z), 0.016), spread(x, y, z), 0.012), hypot(x, y + min(0.026, max(0, -y)), z) - mix(CUFF, 0.034, sm(0, 0.05, -y)), 0.012), [-0.06, -0.215, -0.095, 0.045, 0.05, 0.12], 0.0058, null, { every: true }), (x, y, z) => {
   const d = -y - KNUCKLE, c = z / (1 + 7 * max(0, d)); return dusk(0.7 * bump(abs(c + 0.001) - 0.0178, 0.0062) * bump(d - 0.008, 0.022) + 0.4 * bump(thumb(x, y, z) - min(palm(x, y, z), fingers(x, y, z)), 0.006) * sm(0.03, 0.05, -y) * sm(0.03, 0.045, z));
 });
 /** How far a finger has turned in, so far from the wrist: some of it at the knuckle, and the rest at its middle joint. */
@@ -159,7 +159,7 @@ export const heroCollar = () => cached('hero-collar', () => {
       return [r * sin(a), y + lift + 0.004 * sin(angle) + 0.052 * min(0, v), r * cos(a) - 0.004];
     },
   };
-  return surfaces([leaf, inside]);
+  return surfaces([leaf, inside], { every: true });
 });
 
 // -------------------------------------------------------------------- tie
@@ -241,10 +241,10 @@ export const heroTie = () => cached('hero-tie', () => {
     const draped = settle(p, 0.0068 + crown);
     return p.map((v, j) => mix(v, draped[j], sm(0.32, 0.57, r) * sm(0.98, 0.765, r)));
   }, {
-    thick: 0.0096, core: () => [0, 0.2, 0],
+    thick: 0.0096, core: () => [0, 0.2, 0], every: true,
     tone: (u, i) => (1 - 0.37 * sm(5, 0, i)) * (1 - 0.08 * bump(abs(u) - 0.91, 0.05)),
   });
-  const g = surfaces([blade, fourInHand]);
+  const g = surfaces([blade, fourInHand], { every: true });
   const f = g.attributes.fab, p = g.attributes.position, skin = [], share = [], front = across.length * rows.length;
   for (let i = 0; i < f.count; i++) {
     // Cut on the bias. Keep the weave straight across the tie, even around

@@ -1,6 +1,7 @@
 // One fixed light rig, re-aimed per venue. Keeping the light count constant
 // means shaders never recompile when the scene changes.
 import * as THREE from 'three';
+import { PHONE } from '../core/device.js';
 
 // A row of ceiling downlights shared by every standard material. Only the three
 // nearest to each pixel are evaluated, so a room can have any number of them.
@@ -84,6 +85,12 @@ THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begi
     float crosspiece = 1.0 - 0.23 * (1.0 - smoothstep(0.0, penumbra * 0.8, bar)) - 0.37 * (1.0 - smoothstep(0.01, penumbra, slat));
     directLight.color *= mix(1.0, 0.43 + 1.42 * pane.x * pane.y * crosspiece, uWindowLight.w);
   }`);
+// A lamp isn't worked out for what gets nothing from it: when it's off, as the torch nearly always is, or too far away, or behind. Nor does anything facing away from the light need to know what else is in
+// front of it. It comes out the same to the last digit, for a good deal less work.
+const LIT = 'max( dot( geometryNormal, directLight.direction ), dot( geometryClearcoatNormal, directLight.direction ) ) > 0.0';
+THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin.replaceAll('RE_Direct( directLight,', `if ( directLight.visible && ${LIT} ) RE_Direct( directLight,`)
+  .replace(/directLight\.color \*= \( directLight\.visible && receiveShadow \) \? (getShadow\( directionalShadowMap[^;]*\)) : 1\.0;/, `if ( receiveShadow && ${LIT} ) { directLight.color *= $1; directLight.visible = directLight.color != vec3( 0.0 ); }`);
+if (!THREE.ShaderChunk.lights_fragment_begin.includes(`receiveShadow && ${LIT}`)) console.warn('Lamps have changed in three.js: every one is worked out for everything again');
 THREE.ShaderChunk.lights_fragment_begin += `
 #if defined( STANDARD ) && defined( RE_Direct )
   // Diffuse light from a bank of windows. The frames cast soft bands
@@ -119,14 +126,20 @@ THREE.ShaderChunk.lights_fragment_begin += `
 // whether a point is wholly in the light or wholly out of it: five round the outside, and three nearer the middle for a shadow thin enough to pass between them, like that
 // of a cuff on the arm below it. Only where they disagree, along the edge of a shadow, is it looked at properly: all of the ten by ten squares of the map around it, four
 // to a sample, and each weighed by how near it is. Any fewer show as streaks wherever a shadow falls along a surface rather than on it, as in the hollow of a bowl.
-const TAPS = Array.from({ length: 8 }, (_, i) => { const r = i < 5 ? 1.1 : 0.42, a = i < 5 ? 0.2 + i * 1.2566371 : 0.85 + i * 2.0943951; return [Math.cos(a) * r, Math.sin(a) * r]; }), K = [0, 1, 2, 3, 4], stock = THREE.ShaderChunk.shadowmap_pars_fragment;
-THREE.ShaderChunk.shadowmap_pars_fragment = stock.replace(/float phi = interleavedGradientNoise[\s\S]*?\* 0\.2;/, `
-  shadow = ( ${TAPS.map(([x, y]) => `textureLod( shadowMap, vec3( shadowCoord.xy + vec2( ${x.toFixed(4)}, ${y.toFixed(4)} ) * radius, shadowCoord.z ), 0.0 )`).join(' + ')} ) / 8.0;
-  if ( shadow > 0.001 && shadow < 0.999 ) {
+// A phone has a map half as fine, so there three by three samples cover as much of the wall, and it takes those everywhere rather than ask first.
+const TAPS = Array.from({ length: 8 }, (_, i) => { const r = i < 5 ? 1.1 : 0.42, a = i < 5 ? 0.2 + i * 1.2566371 : 0.85 + i * 2.0943951; return [Math.cos(a) * r, Math.sin(a) * r]; }), stock = THREE.ShaderChunk.shadowmap_pars_fragment;
+const K = Array.from({ length: PHONE ? 3 : 5 }, (_, k) => k), from = (k) => (2 * k + 1 - K.length), share = (k) => `max( vec2( 0.0 ), 1.0 - ${PHONE ? 0.16 : 0.04} * ( ${k.toFixed(1)} - pastIt ) * ( ${k.toFixed(1)} - pastIt ) )`;
+const CLOSER = `
     vec2 atSquare = shadowCoord.xy * shadowMapSize - 0.5, onSquare = floor( atSquare ), pastIt = atSquare - onSquare;
-    ${K.map((k) => `vec2 a${k} = max( vec2( 0.0 ), 1.0 - 0.04 * ( ${(2 * k - 4).toFixed(1)} - pastIt ) * ( ${(2 * k - 4).toFixed(1)} - pastIt ) ), b${k} = max( vec2( 0.0 ), 1.0 - 0.04 * ( ${(2 * k - 3).toFixed(1)} - pastIt ) * ( ${(2 * k - 3).toFixed(1)} - pastIt ) ), w${k} = a${k} + b${k}, p${k} = ( onSquare + ${(2 * k - 3.5).toFixed(1)} + b${k} / w${k} ) / shadowMapSize;`).join('\n    ')}
+    ${K.map((k) => `vec2 a${k} = ${share(from(k))}, b${k} = ${share(from(k) + 1)}, w${k} = a${k} + b${k}, p${k} = ( onSquare + ${(from(k) + 0.5).toFixed(1)} + b${k} / w${k} ) / shadowMapSize;`).join('\n    ')}
     vec2 allOfIt = ${K.map((k) => `w${k}`).join(' + ')};
-    float closer = ( ${K.map((j) => `w${j}.y * ( ${K.map((i) => `w${i}.x * textureLod( shadowMap, vec3( p${i}.x, p${j}.y, shadowCoord.z ), 0.0 )`).join(' + ')} )`).join('\n      + ')} ) / ( allOfIt.x * allOfIt.y );
+    float closer = ( ${K.map((j) => `w${j}.y * ( ${K.map((i) => `w${i}.x * textureLod( shadowMap, vec3( p${i}.x, p${j}.y, shadowCoord.z ), 0.0 )`).join(' + ')} )`).join('\n      + ')} ) / ( allOfIt.x * allOfIt.y );`;
+THREE.ShaderChunk.shadowmap_pars_fragment = stock.replace(/float phi = interleavedGradientNoise[\s\S]*?\* 0\.2;/, PHONE ? `
+  {${CLOSER}
+    shadow = closer;
+  }` : `
+  shadow = ( ${TAPS.map(([x, y]) => `textureLod( shadowMap, vec3( shadowCoord.xy + vec2( ${x.toFixed(4)}, ${y.toFixed(4)} ) * radius, shadowCoord.z ), 0.0 )`).join(' + ')} ) / 8.0;
+  if ( shadow > 0.001 && shadow < 0.999 ) {${CLOSER}
     shadow = mix( step( 0.5, shadow ), closer, min( 1.0, 12.0 * min( shadow, 1.0 - shadow ) ) );
   }`);
 if (THREE.ShaderChunk.shadowmap_pars_fragment === stock) console.warn('The shadow filter was not replaced');

@@ -141,7 +141,7 @@ export const topGeo = (cut, build) => cached(`top-${cut}-${build}`, () => {
   const trunk = (x, y, z) => { // the ends stop short of where they'll be, behind what's sewn over them
     const ly = y - SP; let d = chest(x, ly, z);
     if (ly < 0.12) { const a = Math.atan2(x, z), e = C.edge(a), slope = ly < e + 0.1 ? (C.edge(a + 0.01) - e) / 0.0018 : 0; d = smax(d, (e - ly) / hypot(1, slope) + IN, 0.005); }
-    if (ly > 0.2) { const hole = max(hypot(x, z - 0.003) - C.neck, 0.385 - ly); d = smax(d, -(C.vee && z > 0 ? min(hole, abs(x) - (ly - C.vee) * 0.62) : hole), 0.008); } return d;
+    if (ly > 0.2) { const hole = max(hypot(x, z - 0.003) - C.neck + 0.007 * sm(0.01, -0.03, z), 0.385 - ly); d = smax(d, -(C.vee && z > 0 ? min(hole, abs(x) - (ly - C.vee) * 0.62) : hole), 0.008); } return d;
   };
   const limb = (x, y, z) => smax(arm(x, y - SP, z), (abs(x) - w) * SA + (SHY - y) * CA - end + IN, 0.005), f = (x, y, z) => smin(trunk(x, y, z), limb(x, y, z), K);
   f.near = (x, y, z, r) => { const d = trunk(x, y, z), a = limb(x, y, z), clear = K + 2.6 * r; return [smin(d, a, K), a - d > clear ? trunk : d - a > clear ? limb : f]; }; // a sleeve is nowhere near most of a chest
@@ -179,7 +179,7 @@ export const buckleGeo = (build) => cached(`buckle-${build}`, () => {
   return surfaces([lace([...ring, ring[0], ring[1]], () => 0.0046, { sides: 8 }), lace([on(-W, y, 0.0165), on(-W * 0.3, y, 0.019), on(W * 0.55, y, 0.0185), on(W + 0.002, y, 0.0195)], () => 0.0032, { sides: 6 })]);
 });
 /** The neck, and as much of the shoulders and chest as an open collar shows. */
-export const neckGeo = (build) => cached(`neck-${build}`, () => { const b = BUILD[build]; return meshSDF((x, y, z) => smin(capsule(x, y, z, 0, 0.36, -0.008, 0, 0.56, -0.008, 0.066, 0.06), smax(torsoD(x, y, z, b, -0.001), max(hypot(x, z) - (z > 0 ? 0.137 : 0.1), 0.335 - y), 0.01), z > 0 ? 0.04 : 0.022), [-0.15, 0.32, -0.15, 0.15, 0.6, 0.19], 0.0135); });
+export const neckGeo = (build) => cached(`neck-${build}`, () => { const b = BUILD[build]; return meshSDF((x, y, z) => smin(capsule(x, y, z, 0, 0.36, -0.008, 0, 0.56, -0.008, 0.066, 0.06), smax(torsoD(x, y, z, b, -0.001 - 0.008 * sm(0, -0.03, z)), max(hypot(x, z) - (z > 0 ? 0.137 : 0.1), 0.335 - y), 0.01), z > 0 ? 0.04 : 0.022), [-0.15, 0.32, -0.15, 0.15, 0.6, 0.19], 0.0135); });
 
 // ------------------------------------------------------------------- skin
 export const bareArmsGeo = (w) => cached(`arms-${w.toFixed(3)}`, () => {
@@ -211,4 +211,4 @@ export const handGeo = (open = false) => cached(open ? 'applauding' : 'hand', ()
   }
   for (let i = 0; i < 4; i++) { const fz = -0.026 + i * 0.0185, l = i === 0 ? 0.008 : i === 3 ? 0.005 : 0; d = smin(d, capsule(x, y, z, 0, -0.07, fz, 0.004, -0.098 + l, fz * 0.96, 0.013, 0.012), 0.007); d = smin(d, capsule(x, y, z, 0.004, -0.098 + l, fz * 0.96, 0.028, -0.109 + l, fz * 0.91, 0.012, 0.0105), 0.005); }
   return smin(d, capsule(x, y, z, 0.002, -0.025, 0.03, 0.018, -0.061, 0.057, 0.0175, 0.0145), 0.018);
-}, [-0.05, -0.16, -0.06, 0.05, 0.05, 0.09], 0.0075));
+}, [-0.05, -0.16, -0.06, 0.05, 0.05, 0.09], 0.0075, null, { every: true }));

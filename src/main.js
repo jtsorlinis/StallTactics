@@ -1,6 +1,7 @@
 import '@fontsource-variable/overpass/wght.css';
 import './ui/style.css';
 import { Engine, PLAY, REST, STILL } from './core/engine.js';
+import { PHONE, TOUCH } from './core/device.js';
 import { Audio } from './core/audio.js';
 import { Scores } from './core/scores.js';
 import { LightRig } from './world/lights.js';
@@ -8,6 +9,7 @@ import { VenueCache } from './world/stage.js';
 import { Effects } from './world/fx.js';
 import { Character, randomLook, agitate } from './world/character.js';
 import { UI } from './ui/ui.js';
+import { upright } from './ui/upright.js';
 import { loading } from './ui/boot.js';
 import { CameraRig } from './game/camera.js';
 import { Game } from './game/game.js';
@@ -35,16 +37,16 @@ const COSTS = [53, 219, 99, 93, 19, 54, 91, 54, 5, 22, 51, 65, 52, 61, 63, 87, 4
 // phone is slower at those than its pace through the rest says, and the fill would reach the top with them still to do and wait there.
 // So a touch screen is told to expect three times as long of them: if that is too long, the fill only finishes in a hurry. It is a
 // guess for a first visit, like the rest of these. After that a phone goes by its own times too.
-const GRAPHICS = 2, PHONE = 3, costs = matchMedia('(pointer: coarse)').matches ? COSTS.map((c, i) => (i < COSTS.length - GRAPHICS ? c : c * PHONE)) : COSTS;
+const GRAPHICS = 2, LONGER = 3, costs = TOUCH ? COSTS.map((c, i) => (i < COSTS.length - GRAPHICS ? c : c * LONGER)) : COSTS;
 const WORDS = ['Mopping the floors', 'Polishing the porcelain', 'Seating the regulars', 'Delaying the flights', 'Filling the stands', 'Stacking the chips', 'Sealing the airlock', 'Refilling the soap', 'Holding the door'];
-const audio = new Audio(), ui = new UI(root, audio), boot = loading(root, costs, WORDS);
+const audio = new Audio(), ui = new UI(root, audio), boot = loading(root, costs, WORDS), cover = upright(root);
 
 async function main() {
   await boot.step();
   await Promise.race([document.fonts.load('900 40px "Overpass Variable"'), new Promise((r) => setTimeout(r, 2500))]);
   let engine;
   try { engine = new Engine(canvas); } catch (e) { console.error(e); boot.fail('This game needs WebGL 2, which this browser has turned off or doesn’t support.'); return; }
-  const rig = new LightRig(engine.scene, 2048), venues = new VenueCache(engine), fx = new Effects(engine.scene, engine.camera, engine.renderer), cam = new CameraRig(engine);
+  const rig = new LightRig(engine.scene, PHONE ? 1024 : 2048), venues = new VenueCache(engine), fx = new Effects(engine.scene, engine.camera, engine.renderer), cam = new CameraRig(engine);
   // Everyone is made now, so that no washroom waits for its crowd later. It is the slow part of loading, so each of them is a step of it.
   const rng = makeRng(7);
   for (const v of ['office', 'bar', 'airport', 'stadium', 'casino', 'orbital']) for (let i = 0; i < 5; i++) { await boot.step(); new Character(randomLook(v, rng)); }
@@ -63,9 +65,9 @@ async function main() {
   let phase = null, busyTill = 0; const busy = (ms) => { busyTill = Math.max(busyTill, performance.now() + ms); };
   for (const e of ['pointermove', 'pointerdown', 'keydown']) addEventListener(e, () => busy(1200), { passive: true });
   engine.pace = (now) => {
-    if (game.phase !== phase) { phase = game.phase; busy(4000); }
-    if (game.paused || ui.covered(now)) return STILL;
-    return (phase === 'title' || phase === 'menu') && now > busyTill ? REST : PLAY;
+    if (game.phase !== phase) { phase = game.phase; busy(phase === 'result' ? 7000 : 4000); }
+    if (game.paused || cover.on || ui.covered(now)) return STILL;
+    return (phase === 'title' || phase === 'menu' || (PHONE && phase === 'result')) && now > busyTill ? REST : PLAY;
   };
   await boot.finish();
   // Most browsers keep a page silent until it has been touched. Asking for that touch here means the title screen always opens with its song.
@@ -97,6 +99,7 @@ async function main() {
   addEventListener('contextmenu', (e) => { if (!e.target.closest?.('input')) e.preventDefault(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden && game.phase === 'choose' && game.autoPause !== false) game.pause(); });
   engine.onResize = () => game.resized(); engine.onLost = () => game.lost(); engine.onBack = () => game.back();
+  cover.onTurn = (away) => { game.turned(away); if (!away) engine.resize(); };
   if (import.meta.env.DEV) (await import('./dev.js')).devtools(game, engine);
 }
 main().catch((e) => { console.error(e); boot.fail('Something went wrong on the way in. Loading the page again may help.'); });

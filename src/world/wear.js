@@ -45,7 +45,7 @@ const SPECS = {
   lens: (kind) => both([{ us: upto(32, 0, 2 * PI), vs: [0.02, 0.35, 0.65, 0.86, 1], core: () => [EYE[0] - sin(TURN), EYE[1], EYE[2] - cos(TURN)], at: (q, v) => { const [x, y] = eyepiece(kind, q, 0.002); return onLens(x * v, y * v, 0.0035 * (1 - v * v)); } }]),
 };
 /** `part` is the frame or the lens; `kind` a thick plastic one or a thin wire one. */
-export const specsGeo = (kind, part) => cached(`specs-${kind}-${part}`, () => surfaces(SPECS[part](kind)));
+export const specsGeo = (kind, part) => cached(`specs-${kind}-${part}`, () => surfaces(SPECS[part](kind), { off: 0.0005 })); // right in front of his eyes, and round
 
 // -------------------------------------------------------------- headphones
 const CUP = [0.1885, 0.153, -0.002], ring = (q, k, x, o = 0) => [CUP[0] + x, CUP[1] + (0.0595 * k + o) * cos(q), CUP[2] + (0.0525 * k + o) * sin(q)];

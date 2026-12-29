@@ -1,13 +1,14 @@
 // Renderer, planar reflections, post-processing and adaptive quality.
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { Pass } from 'three/addons/postprocessing/Pass.js';
 import { N8AOPass } from 'n8ao';
+import { PHONE, TOUCH, sideways } from './device.js';
+import { thinner } from './far.js';
 import { hookLights } from '../world/lights.js';
 import { held } from '../world/kit.js';
 
@@ -38,10 +39,9 @@ const GRADE = {
     uShadow: { value: new THREE.Color(0, 0, 0) }, uHigh: { value: new THREE.Color(1, 1, 1) },
     uDanger: { value: 0 }, uDangerColor: { value: srgb(0xff7a1a) },
     uShame: { value: 0 }, uFlash: { value: 0 }, uDim: { value: 0 },
-    uSpot: { value: new THREE.Vector4() }, uAlso: { value: new THREE.Vector3() }, uToWorld: { value: new THREE.Matrix4() }, tDepth: { value: null }, tThem: { value: null }, tHaze: { value: null }, uReach: { value: new THREE.Vector2(0.1, 80) }, uOvals: { value: [0, 0, 0].map(() => new THREE.Vector4()) },
+    uSpot: { value: new THREE.Vector4() }, uAlso: { value: new THREE.Vector3() }, uToWorld: { value: new THREE.Matrix4() }, tDepth: { value: null }, tThem: { value: null }, tHaze: { value: null }, uReach: { value: new THREE.Vector2(0.1, 80) },
     uTitleScale: { value: 0 }, uIris: { value: 99 }, uIrisAt: { value: new THREE.Vector2(0.5, 0.5) }, uIrisColor: { value: srgb(0x0d1420) },
     uRim: { value: srgb(0xffc400) },
-    uWindow: { value: new THREE.Vector4() }, uInspect: { value: new THREE.Vector4() },
     uLines: { value: 0 }, uLinesAt: { value: new THREE.Vector2(0.5, 0.5) },
   },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -50,8 +50,7 @@ const GRADE = {
     uniform sampler2D tDiffuse;
     uniform float uTime, uAspect, uVignette, uSat, uContrast, uDanger, uShame, uFlash, uDim, uIris, uTitleScale, uLines;
     uniform vec3 uShadow, uHigh, uDangerColor, uIrisColor, uRim;
-    uniform vec4 uWindow, uInspect;
-    uniform vec2 uIrisAt, uLinesAt, uReach; uniform vec4 uSpot, uOvals[3]; uniform vec3 uAlso; uniform mat4 uToWorld; uniform sampler2D tDepth, tThem, tHaze;
+    uniform vec2 uIrisAt, uLinesAt, uReach; uniform vec4 uSpot; uniform vec3 uAlso; uniform mat4 uToWorld; uniform sampler2D tDepth, tThem, tHaze;
     // Whether what's here belongs to the two men the scene is about. They and what they've got to say have been drawn once more by themselves: wherever that is as far off as what the
     // picture shows, it's them. So is the floor at their feet.
     float pool(vec2 p, vec2 at, float reach){ return 1.0 - smoothstep(0.3, 0.95, length(vec2(max(0.0, abs(p.x - at.x) - reach), p.y - at.y))); }
@@ -107,32 +106,19 @@ const GRADE = {
       float r2 = dot(c, c);
       float ab = 0.0004 * r2 * 4.0 + uShame * 0.0024 * r2 * 4.0;
       vec3 col = vec3(texture2D(tDiffuse, vUv + c * ab).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - c * ab).b);
-      // The frame and the shadow of the window that shows part of a narrow row larger. What's in it was put there by Inspect.
-      float rim = 99., shade = 1.;
-      if (uWindow.w > 0.) {
-        vec2 d = (vUv - uWindow.xy) * vec2(uAspect, 1.);
-        float px = uInspect.w;
-        rim = rbox(d, uWindow.zw, px * 16.) / px;
-        shade = .62 + .38 * smoothstep(0., 14., rbox(d + vec2(0., 5. * px), uWindow.zw, px * 19.) / px);
-        if (rim < 0.) col = textureLod(tDiffuse, vUv, 0.).rgb;
-      }
       float l = dot(col, vec3(0.2126, 0.7152, 0.0722)), lamp = 1.0 - 0.85 * smoothstep(0.88, 0.985, 0.5 * (col.r + col.g)) * smoothstep(0.42, 0.75, col.b); // a lamp is still a lamp in a dark corner: grey ones look like paper. They all hang over everyone's heads, and whatever's as bright as that lower down is only china
       // shame: the room goes cold and dark, and leaves the two of them in the light
-      float away = 0.0; if (uShame > 0.002) { if (uSpot.z > 0.0) { vec2 px = fwidth(vUv), e = px * 0.75; vec4 at = uToWorld * vec4(vec3(vUv, texture2D(tDepth, vUv).x) * 2.0 - 1.0, 1.0); lamp = mix(1.0, lamp, smoothstep(2.0, 2.15, at.y / at.w)); away = uShame * (1.0 - smoothstep(0.25, 0.85, 0.25 * (spot(vUv + e, px) + spot(vUv - e, px) + spot(vUv + vec2(e.x, -e.y), px) + spot(vUv - vec2(e.x, -e.y), px)))) * (1.0 - haze(vUv)); } else { float near = 9.0; for (int i = 0; i < 3; i++) if (uOvals[i].z > 0.0) near = min(near, length((vUv - uOvals[i].xy) / uOvals[i].zw)); away = uShame * smoothstep(0.7, 1.5, near); } }
+      float away = 0.0; if (uShame > 0.002) { vec2 px = fwidth(vUv), e = px * 0.75; vec4 at = uToWorld * vec4(vec3(vUv, texture2D(tDepth, vUv).x) * 2.0 - 1.0, 1.0); lamp = mix(1.0, lamp, smoothstep(2.0, 2.15, at.y / at.w)); away = uShame * (1.0 - smoothstep(0.25, 0.85, 0.25 * (spot(vUv + e, px) + spot(vUv - e, px) + spot(vUv + vec2(e.x, -e.y), px) + spot(vUv - vec2(e.x, -e.y), px)))) * (1.0 - haze(vUv)); }
       col = mix(vec3(l), col, uSat * (1.0 - away * 0.72));
       col = (col - 0.5) * uContrast + 0.5;
       col = col * uHigh + uShadow * (1.0 - smoothstep(0.0, 0.55, l));
       col *= mix(vec3(1.0), vec3(0.6, 0.68, 0.86), away * lamp);
       float v = smoothstep(0.18, 0.86, length(c * vec2(1.0, 0.86)) * 1.28);
-      col *= 1.0 - v * (uVignette + away * 0.5) * step(0., rim) * lamp;
+      col *= 1.0 - v * (uVignette + away * 0.5) * lamp;
       col *= 1.0 - uDim;
       float edge = smoothstep(0.24, 0.74, length(c * vec2(1.0, 0.9)));
       col = mix(col, uDangerColor, edge * uDanger * 0.55);
       col += uFlash * vec3(1.0, 0.96, 0.86);
-      if (rim < 5.) {
-        vec3 line = mix(uRim, uIrisColor, smoothstep(1.6, 2.5, rim));
-        col = mix(line, col * (rim > 0. ? shade : 1.), smoothstep(3.5, 4.5, rim) + 1. - smoothstep(-1., 0., rim));
-      } else col *= shade;
       // Interleaved gradient noise anchored to the display. Dither a code value without making still walls crawl.
       float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
       col += (dither - 0.5) / 255.0;
@@ -196,36 +182,61 @@ const FOCUS = {
     }`,
 };
 
-/**
- * Part of the room seen larger, in a window in the picture: on an upright phone a long row of men is too small to judge. Enlarged from the picture it would be soft, so it's drawn as a view of its own,
- * as sharp as everything round it. It goes in before the glow and the film curve, which then treat both alike. It's about a seventh of the picture's pixels, and only while a finger is down.
- */
-class Inspect extends Pass {
-  constructor(engine) {
-    super(); this.needsSwap = false; this.engine = engine; this.eye = new THREE.PerspectiveCamera(); this.eye.matrixAutoUpdate = this.eye.matrixWorldAutoUpdate = false;
-    this.view = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
-    this.pane = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ uniforms: { tView: { value: this.view.texture }, uAt: { value: new THREE.Vector4() }, uHalf: { value: new THREE.Vector2() } }, depthTest: false, depthWrite: false, toneMapped: false,
-      vertexShader: 'uniform vec4 uAt; varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(uAt.xy + position.xy * uAt.zw, 0.0, 1.0); }', fragmentShader: 'uniform sampler2D tView; uniform vec2 uHalf; varying vec2 vUv; void main(){ if (length(max(abs(vUv * 2.0 - 1.0) * uHalf - uHalf + 16.0, 0.0)) > 18.0) discard; /* its corners are round, and end under the frame */ gl_FragColor = texture2D(tView, vUv); }' }));
-    this.pane.frustumCulled = false;
-  }
+const FULL = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 1.0, 1.0); }', drawn = (uniforms, fragmentShader) => new FullScreenQuad(new THREE.ShaderMaterial({ uniforms, vertexShader: FULL, fragmentShader, depthTest: false, depthWrite: false, toneMapped: false }));
 
-  render(r, _, picture) {
-    const { camera, scene, fx, ao } = this.engine, { x, y, z, w } = fx.uWindow.value, at = fx.uInspect.value, wide = (2 * z) / camera.aspect, high = 2 * w, edges = ao.beautyRenderTarget.samples, eye = this.eye;
-    if (this.view.samples !== edges) { this.view.samples = edges; this.view.dispose(); }
-    this.view.setSize(Math.round(wide * picture.width), Math.round(high * picture.height));
-    // The same eye, with only that part of what it sees spread over the whole window
-    const p = camera.projectionMatrix.elements, e = eye.projectionMatrix.copy(camera.projectionMatrix).elements, [kx, ky, cx, cy] = [at.z / wide, at.z / high, 2 * at.x - 1, 2 * at.y - 1];
-    for (let j = 0; j < 16; j += 4) { e[j] = kx * (p[j] - cx * p[j + 3]); e[j + 1] = ky * (p[j + 1] - cy * p[j + 3]); }
-    eye.projectionMatrixInverse.copy(eye.projectionMatrix).invert(); eye.matrixWorld.copy(camera.matrixWorld); eye.matrixWorldInverse.copy(camera.matrixWorldInverse); eye.near = camera.near; eye.far = camera.far;
-    const moves = scene.matrixWorldAutoUpdate, clear = r.autoClear; scene.matrixWorldAutoUpdate = r.autoClear = false;
-    r.setRenderTarget(this.view); r.clear(); r.render(scene, eye);
-    this.pane.material.uniforms.uAt.value.set(2 * x - 1, 2 * y - 1, wide, high); this.pane.material.uniforms.uHalf.value.set(z / at.w, w / at.w); r.setRenderTarget(picture); r.render(this.pane, eye); scene.matrixWorldAutoUpdate = moves; r.autoClear = clear;
+/** The room as it is, with no contact shading. It's drawn where that would have drawn it, so its outlines are as smooth, and what comes after has its depth to go by. */
+class Plain extends Pass {
+  constructor(ao) { super(); this.ao = ao; this.copy = drawn({ tDiffuse: { value: null } }, 'varying vec2 vUv; uniform sampler2D tDiffuse; void main(){ gl_FragColor = textureLod(tDiffuse, vUv, 0.0); }'); }
+  render(r, write) {
+    const { scene, camera, beautyRenderTarget: beauty } = this.ao;
+    r.setRenderTarget(beauty); r.render(scene, camera); this.copy.material.uniforms.tDiffuse.value = beauty.texture; r.setRenderTarget(write); this.copy.render(r);
   }
 }
 
-// Shortest time between frames, in ms: no limit in play, about 30 a second for scenes behind a title,
+/**
+ * FOCUS for a phone, at about a tenth of the cost. The picture is halved first, each dot of it keeping how blurred it is (below nought if it's nearer than what's sharp), then each dot of that takes in
+ * the ones around it whose own blur reaches it. That goes over the picture wherever it isn't sharp.
+ */
+class SoftFocus extends Pass {
+  constructor(from) {
+    super(); this.from = from; const { tDepth, uNear, uFar, uFocus, uTilt, uAmount, uMax, uPx } = from, own = { tDiffuse: { value: null }, tDepth, uNear, uFar, uFocus, uTilt, uAmount, uMax, uPx }, target = () => new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false });
+    this.half = target(); this.soft = target();
+    const HOW = `varying vec2 vUv; uniform sampler2D tDiffuse, tDepth; uniform float uNear, uFar, uFocus, uTilt, uAmount, uMax; uniform vec2 uPx;
+      float dist(vec2 uv){ float z = textureLod(tDepth, uv, 0.0).x * 2.0 - 1.0; return 2.0 * uNear * uFar / (uFar + uNear - z * (uFar - uNear)); }
+      float blur(float d){ float off = d * (1.0 - (vUv.x * 2.0 - 1.0) * uTilt) - uFocus; return sign(off) * clamp((abs(off) - 0.45) / d * 2.1, 0.0, 1.0) * uAmount * uMax; }`;
+    this.halve = drawn(own, `${HOW}
+      void main(){ vec3 sum = vec3(0.0); float w = 0.0, c = 0.0; for (int i = 0; i < 4; i++) { vec2 at = vUv + (vec2(float(i & 1), float(i >> 1)) - 0.5) * uPx; float b = blur(dist(at)), k = 0.01 + abs(b); sum += min(textureLod(tDiffuse, at, 0.0).rgb, vec3(9.0)) * k; c += b * k; w += k; } gl_FragColor = vec4(sum, c) / w; }`); // the more blurred of the four count for more, so what's sharp doesn't leak into what's behind it
+    this.gather = drawn({ tDiffuse: { value: null }, uPx, uMost: { value: 0 } }, `varying vec2 vUv; uniform sampler2D tDiffuse; uniform vec2 uPx; uniform float uMost;
+      void main(){
+        vec4 here = textureLod(tDiffuse, vUv, 0.0); float c0 = abs(here.a), reach = max(4.0, c0 * 1.3 + 1.2);
+        for (int i = 0; i < 6; i++) { float a = (float(i) + 0.5) * 2.39996, s = textureLod(tDiffuse, vUv + vec2(cos(a), sin(a)) * sqrt((float(i) + 0.5) / 6.0) * uMost * uPx, 0.0).a; if (-s > reach) reach = -s; } // something nearer may spread this far
+        vec3 sum = here.rgb * 0.02; float w = 0.02, near = 0.0;
+        for (int i = 0; i < 20; i++) {
+          float f = float(i) + 0.3, r = sqrt(f / 20.0) * reach, a = f * 2.39996; vec4 q = textureLod(tDiffuse, vUv + vec2(cos(a), sin(a)) * r * uPx, 0.0); float c = abs(q.a); if (q.a > here.a) c = min(c, max(2.5, c0 * 1.3));
+          float k = smoothstep(r - 2.0, r + 2.0, c) * smoothstep(0.0, 1.5, c); sum += q.rgb * k; w += k; if (q.a < -0.5) near += k;
+        }
+        gl_FragColor = vec4(sum / w, min(1.0, near / 9.0));
+      }`);
+    this.lay = drawn({ ...own, tDiffuse: { value: null }, tSoft: { value: this.soft.texture } }, `${HOW} uniform sampler2D tSoft;
+      void main(){
+        vec3 here = textureLod(tDiffuse, vUv, 0.0).rgb; float d = dist(vUv), c = abs(blur(d)); vec4 soft = vec4(0.0); for (int i = 0; i < 4; i++) soft += 0.25 * textureLod(tSoft, vUv + (vec2(float(i & 1), float(i >> 1)) - 0.5) * 1.6 * uPx, 0.0);
+        vec3 col = mix(here, soft.rgb, max(smoothstep(0.4, 2.0, c), soft.a));
+        // A dot on the outline of whoever is sharp is part him and part wall: that much of him goes back over the blurred wall, or his edge would be a row of steps.
+        if (c > 0.4) { vec2 to = vec2(0.0); for (int i = 0; i < 4; i++) { vec2 q = i < 2 ? vec2(float(i) * 2.0 - 1.0, 0.0) : vec2(0.0, float(i) * 2.0 - 5.0); float n = dist(vUv + q * uPx); if (n + 0.12 < d && abs(blur(n)) < 1.0) to += q; }
+          if (dot(to, to) > 0.01) { vec2 n = normalize(to) * uPx * 1.5; vec3 him = textureLod(tDiffuse, vUv + n, 0.0).rgb, u = him - textureLod(tDiffuse, vUv - n, 0.0).rgb; col = mix(col, him, clamp(1.0 - dot(him - here, u) / max(dot(u, u), 1e-4), 0.0, 1.0)); } }
+        gl_FragColor = vec4(col, 1.0);
+      }`);
+  }
+  setSize(w, h) { this.half.setSize(Math.ceil(w / 2), Math.ceil(h / 2)); this.soft.setSize(Math.ceil(w / 2), Math.ceil(h / 2)); }
+  render(r, write, read) {
+    this.halve.material.uniforms.tDiffuse.value = this.lay.material.uniforms.tDiffuse.value = read.texture; this.gather.material.uniforms.tDiffuse.value = this.half.texture; this.gather.material.uniforms.uMost.value = this.from.uAmount.value * this.from.uMax.value;
+    for (const [quad, to] of [[this.halve, this.half], [this.gather, this.soft], [this.lay, write]]) { r.setRenderTarget(to); quad.render(r); }
+  }
+}
+
+// Shortest time between frames, in ms: no limit in play, or sixty a second on a screen that could show twice as many from a battery; about 30 a second for scenes behind a title,
 // and a once-a-second touch-up of a frozen picture that is covered by a menu.
-export const PLAY = { gap: 0 }, REST = { gap: 29 }, STILL = { gap: 1000 };
+export const PLAY = { gap: TOUCH ? 10 : 0 }, REST = { gap: 29 }, STILL = { gap: 1000 };
 
 export class Engine {
   constructor(canvas) {
@@ -268,28 +279,29 @@ export class Engine {
     // And it goes towards black, which on anything bright yellow looks like dirt. Something bright and strongly coloured lights its own corners, so there the shade is a deeper colour instead.
     last.fragmentShader = last.fragmentShader.replaceAll('sceneTexel.a)', '1.0)').replace(clear, 'finalAo = mix(1.0, finalAo, clamp(sceneTexel.a, 0.0, 1.0));').replace(black, `vec3 lit = max(sceneTexel.rgb, vec3(0.0)); float top = max(max(lit.r, lit.g), max(lit.b, 1e-4)), low = min(lit.r, min(lit.g, lit.b)); vec3 hue = lit / top;
       vec3 aoApplied = lit * (color + hue * hue * (0.45 * (1.0 - low / top) * min(1.0, top * 1.5)));`);
-    this.plain = new RenderPass(this.scene, this.camera);
-    this.plain.enabled = false;
+    this.plain = new Plain(this.ao);
     // What glows comes in by degrees. A strip light down the far end of a train is two pixels thick, and with a hard limit a row of it counted wholly or not at all: rocking by half a pixel made the ceiling flicker.
     this.bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.35, 0.55, 1.8); this.bloom.highPassUniforms.smoothWidth.value = 0.8;
     // One pixel that is not a number would be spread by the blur over the whole picture, and black it out. The larger of it and nought is nought.
     // The other end is held too, so that a lamp caught in the edge of something doesn't flare up brighter than the lamp.
     const high = this.bloom.materialHighPassFilter, plainly = 'vec4 texel = texture2D( tDiffuse, vUv );'; high.fragmentShader = high.fragmentShader.replace(plainly, `${plainly} texel = min(max(texel, vec4(0.0)), vec4(6.0));`);
-    this.grade = new ShaderPass(GRADE); this.lens = new ShaderPass(FOCUS); this.lens.enabled = false; this.focus = { at: 5, amount: 0 };
+    this.grade = new ShaderPass(GRADE); this.lens = new ShaderPass(FOCUS); this.lens.enabled = false; this.softer = new SoftFocus(this.lens.uniforms); this.softer.enabled = false; this.focus = { at: 5, amount: 0 };
     this.smaa = new SMAAPass(); this.smaa._materialWeights.defines.SMAA_MAX_SEARCH_STEPS = '24'; // as it comes, it gives up on the long shallow steps of a door frame or a pole, and leaves them looking drawn by hand
-    this.inspect = new Inspect(this);
-    for (const p of [this.ao, this.plain, this.inspect, this.lens, this.bloom, new OutputPass(), this.smaa, this.grade]) this.composer.addPass(p);
+    for (const p of [this.ao, this.plain, this.lens, this.softer, this.bloom, new OutputPass(), this.smaa, this.grade]) this.composer.addPass(p);
     this.fx = this.grade.uniforms;
 
     this.updaters = [];
     this.tier = 0;
     this.autoQuality = true;
-    this.frame = { n: 0, t: 0 };
+    this.frame = { t: 0, all: [] }; // how long the latest frames took, to judge the machine by
+    this.due = 1 / 42; // and how long one may take. Any longer and it's asked to draw less
+    this.doubt = null; // while it's finding out whether that would help
     this.timeScale = 1;
     this.time = 0;
-    this.onResize = this.onLost = this.onBack = () => {};
+    this.onResize = this.onLost = this.onBack = this.onEase = () => {};
     this.pace = () => PLAY;
     this.stale = true; // the canvas needs drawing whatever the pace
+    this.fresh = true; this.drawnAt = 0; // whether the shadows and the reflections both do, and when they last were
     this.idle = false; // set by an updater when there's no need to draw this time
     this.cold = null; // while things are being got ready to draw
     addEventListener('resize', () => this.resize());
@@ -297,30 +309,38 @@ export class Engine {
     // A phone short of memory may take the graphics away, and give them back when it can. three.js puts nearly everything back itself.
     canvas.addEventListener('webglcontextlost', () => this.onLost());
     canvas.addEventListener('webglcontextrestored', () => { this.pmrem = new THREE.PMREMGenerator(r); this.keepShaders(); this.stale = true; this.onBack(); });
-    this.setTier(Math.min(devicePixelRatio, 2) > 1.5 || innerWidth > 900 ? 0 : 1);
+    this.setTier(1);
   }
 
   // `edges` is how many samples each pixel's outlines are drawn with. SMAA can soften a step but can't put back a bevel or a
-  // wire that fell between pixels, and these rooms are full of both.
-  static TIERS = [
-    { dpr: 1.75, ao: true, mirror: 0.6, shadow: 2048, edges: 4 },
-    { dpr: 1.35, ao: true, mirror: 0.45, shadow: 2048, edges: 4 },
-    { dpr: 1.0, ao: true, mirror: 0.35, shadow: 1024, edges: 2 },
-    { dpr: 0.85, ao: false, mirror: 0.25, shadow: 1024, edges: 0 },
+  // wire that fell between pixels, and these rooms are full of both. `lens` is how close-ups are blurred, if at all.
+  // The first is what the settings call High, the last is Low, and the second is where it starts by itself. On a phone neither contact shading nor SMAA can be told from none at the size it is, so only High has them all the time. But what's sharp in front of a blur has steps along its edges without SMAA.
+  static TIERS = PHONE ? [
+    { dpr: 1.75, ao: true, mirror: 0.6, edges: 4, smaa: true, lens: 'softer' },
+    { dpr: 1.35, ao: false, mirror: 0.5, edges: 4, smaa: 'lens', lens: 'softer' },
+    { dpr: 1.15, ao: false, mirror: 0.4, edges: 4, smaa: 'lens', lens: 'softer' },
+    { dpr: 1.0, ao: false, mirror: 0.35, edges: 2, smaa: 'lens', lens: 'softer' },
+    { dpr: 0.85, ao: false, mirror: 0.25, edges: 0, smaa: true, lens: null },
+  ] : [
+    { dpr: 1.75, ao: true, mirror: 0.6, edges: 4, smaa: true, lens: 'lens' },
+    { dpr: 1.35, ao: true, mirror: 0.45, edges: 4, smaa: true, lens: 'lens' },
+    { dpr: 1.0, ao: true, mirror: 0.35, edges: 2, smaa: true, lens: 'lens' },
+    { dpr: 0.85, ao: false, mirror: 0.25, edges: 0, smaa: true, lens: null },
   ];
 
   setTier(i) {
     this.tier = Math.max(0, Math.min(Engine.TIERS.length - 1, i));
     const t = (this.q = Engine.TIERS[this.tier]);
     this.ao.enabled = t.ao;
-    this.plain.enabled = !t.ao;
-    this.frame = { n: 0, t: 0 };
+    this.plain.enabled = !t.ao; this.smaa.enabled = t.smaa === true;
+    this.frame = { t: 0, all: [] }; this.doubt = null;
     this.resize();
   }
 
   resize() {
+    if (sideways() && this.viewWidth) return; // it's behind the cover, and comes back the size it was
     const w = Math.max(1, innerWidth), h = Math.max(1, innerHeight), d = Math.min(devicePixelRatio, this.q.dpr);
-    this.stale = true;
+    this.stale = this.fresh = true;
     this.renderer.setPixelRatio(d);
     this.renderer.setSize(w, h, false);
     const beauty = this.ao.beautyRenderTarget, edges = w * h * d * d > 4.5e6 ? Math.min(2, this.q.edges) : this.q.edges; // a very fine screen needs it less, and has less memory to spare
@@ -345,14 +365,14 @@ export class Engine {
    * Has every shader the scene will need made now, hidden things and all, side by side in the background. Left to itself each is made when it's first seen, and the game
    * stops for it. It's done as if drawing to a texture, since that's where the picture goes first and a shader is made to suit where it draws. Nothing is drawn until they're done.
    */
-  warm(work = this.cold?.work ?? null) { const r = this.renderer; r.setRenderTarget(this.stamp); r.compile(this.scene, this.camera); r.setRenderTarget(null); this.cold = { since: performance.now(), sent: null, work }; } // `work`: something to get on with meanwhile, so many milliseconds at a time, that has to be finished before anything is drawn. It says whether any is left
+  warm(work = this.cold?.work ?? null) { const r = this.renderer; r.setRenderTarget(this.stamp); r.compile(this.scene, this.camera); r.setRenderTarget(null); this.cold = { since: performance.now(), sent: null, work, thin: thinner(this.scene) }; } // `work`: something to get on with meanwhile, so many milliseconds at a time, that has to be finished before anything is drawn. It says whether any is left
   /** Whether everything can be drawn without a stop. Asking moves it along: once the shaders are made there's a rehearsal, and once the graphics card has finished with that, it's ready. */
   warmed() {
     const c = this.cold, gl = this.renderer.getContext(); if (!c) return true;
     const late = performance.now() - c.since > 6000 || gl.isContextLost(); // whatever has gone wrong, it's better to carry on
     gl.getError(); // Chrome only hears how things are getting on when it's made to ask the graphics card something, and with nothing being drawn there's nothing else to ask
     const making = !late && !c.sent && this.renderer.info.programs.some((p) => !p.isReady());
-    if (c.work) { if (c.work(late ? Infinity : making ? 30 : 150)) return false; c.work = null; } // in short goes while there are shaders to wait for, and then in long ones
+    for (const k of ['thin', 'work']) if (c[k]) { if (c[k](late ? Infinity : making ? 30 : 150)) return false; c[k] = null; } // in short goes while there are shaders to wait for, and then in long ones
     if (!c.sent) { if (making) return false; this.rehearse(); c.sent = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); return false; }
     if (!late && gl.getSyncParameter(c.sent, gl.SYNC_STATUS) !== gl.SIGNALED) return false;
     gl.deleteSync(c.sent); this.cold = null; return true;
@@ -436,8 +456,8 @@ export class Engine {
     m.up.set(up.x, -up.y, up.z);
     m.lookAt(q.x, -q.y, q.z);
     m.updateMatrixWorld();
-    m.projectionMatrix.copy(c.projectionMatrix);
-    m.projectionMatrixInverse.copy(c.projectionMatrixInverse);
+    m.projectionMatrix.copy(c.projectionMatrix); m.projectionMatrix.elements[8] *= -1; // left and right are the other way round in a mirror, which shows as soon as the picture isn't centred
+    m.projectionMatrixInverse.copy(m.projectionMatrix).invert();
     this.mirrorMat.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1)
       .multiply(m.projectionMatrix).multiply(m.matrixWorldInverse);
     this.mirrorUniforms.uReflCam.value.set(c.projectionMatrix.elements[5] / 2, c.near, c.far);
@@ -454,36 +474,30 @@ export class Engine {
 
   /** Draws every frame in play, and no more often than `pace()` asks when there is little to see. */
   start() {
-    let last = performance.now(), was = null;
+    let last = performance.now(), was = null, turn = last;
     const tick = (now) => {
-      requestAnimationFrame(tick);
+      requestAnimationFrame(tick); const beat = (now - turn) / 1000; turn = now;
       const pace = this.pace(now), resume = was === STILL && pace !== was, gap = resume ? 0 : now - last;
-      if (pace !== was) { was = pace; this.frame = { n: 0, t: 0 }; } // never judge the machine on a deliberate slowdown
+      if (pace !== was) { was = pace; this.frame = { t: 0, all: [] }; this.doubt = null; } // never judge the machine on a deliberate slowdown
+      if (this.doubt && this.wonder(beat)) return;
       if (!resume && gap < pace.gap && !this.stale) return;
       last = now; this.stale = false;
-      this.step(pace === STILL ? 0 : Math.min(gap / 1000, 0.05));
-      if (pace === PLAY) this.watchQuality(gap / 1000);
+      const seen = this.step(pace === STILL ? 0 : Math.min(gap / 1000, 0.05));
+      if (!seen) this.frame = { t: 0, all: [] }; else if (pace !== STILL) this.watchQuality((gap - (pace === REST ? REST.gap : 0)) / 1000); // at rest, only by what it took on top
     };
     requestAnimationFrame(tick);
   }
 
-  /** Blurs whatever is far from `focus.at` metres. Needs the AO pass's depth, so it's off on the lowest tier. */
+  /** Blurs whatever is far from `focus.at` metres, and picks out whoever stays in the light. Both go by the picture's depth, which with several samples to a pixel takes some working out, so it's only asked for when it's needed. */
   aim() {
-    const { uSpot, uAlso, uToWorld, uReach, tDepth, tThem } = this.fx, { x, z } = this.also?.position ?? uAlso.value; uSpot.value.z = this.q.ao ? 1 : 0; uAlso.value.set(x, z, this.also ? 1 : 0); if (!this.q.ao && this.fx.uShame.value > 0.002) this.ovals();
-    if (this.q.ao && this.fx.uShame.value > 0.002) { tDepth.value = this.ao.beautyRenderTarget.depthTexture; tThem.value = this.themRT.depthTexture; this.fx.tHaze.value = this.themRT.texture; uReach.value.set(this.camera.near, this.camera.far); uToWorld.value.multiplyMatrices(this.camera.matrixWorld, this.camera.projectionMatrixInverse); this.drawThem(this.lit); }
-    const u = this.lens.uniforms, a = this.q.ao ? this.focus.amount : 0; this.lens.enabled = a > 0.02; if (!this.lens.enabled) return;
-    u.tDepth.value = this.ao.beautyRenderTarget.depthTexture; u.uFocus.value = this.focus.at; u.uTilt.value = this.focus.tilt ?? 0; u.uAmount.value = a; u.uNear.value = this.camera.near; u.uFar.value = this.camera.far;
+    const { uAlso, uToWorld, uReach, tDepth, tThem } = this.fx, { x, z } = this.also?.position ?? uAlso.value, shame = this.fx.uShame.value > 0.002, beauty = this.ao.beautyRenderTarget; uAlso.value.set(x, z, this.also ? 1 : 0);
+    if (shame) { tDepth.value = beauty.depthTexture; tThem.value = this.themRT.depthTexture; this.fx.tHaze.value = this.themRT.texture; uReach.value.set(this.camera.near, this.camera.far); uToWorld.value.multiplyMatrices(this.camera.matrixWorld, this.camera.projectionMatrixInverse); this.drawThem(this.lit); }
+    const u = this.lens.uniforms, a = this.q.lens ? this.focus.amount : 0, on = a > 0.02; this.lens.enabled = on && this.q.lens === 'lens'; this.softer.enabled = on && this.q.lens === 'softer'; this.smaa.enabled = this.q.smaa === true || (on && this.q.smaa === 'lens'); beauty.resolveDepthBuffer = this.q.ao || shame || on; if (!on) return;
+    u.tDepth.value = beauty.depthTexture; u.uFocus.value = this.focus.at; u.uTilt.value = this.focus.tilt ?? 0; u.uAmount.value = a; u.uNear.value = this.camera.near; u.uFar.value = this.camera.far;
     const s = this.renderer.getDrawingBufferSize(new THREE.Vector2()); u.uPx.value.set(1 / s.x, 1 / s.y); u.uMax.value = s.y * 0.0115; u.uTaps.value = Math.round(Math.min(80, Math.max(41, u.uMax.value * 3.3)));
   }
-  /** Without a depth picture to tell them from the room by, each of them gets an oval of light to himself, from his shoes to whatever he's got to say. */
-  ovals() {
-    const c = this.camera, at = new THREE.Vector3(), k = 0.5 / Math.tan(c.fov * Math.PI / 360);
-    this.fx.uOvals.value.forEach((o, i) => {
-      const q = this.lit[i]; if (!q) { o.z = 0; return; } const tall = q.userData.tall ?? 1.25; q.getWorldPosition(at); at.y += tall; at.applyMatrix4(c.matrixWorldInverse); const near = k / Math.max(0.3, -at.z);
-      at.applyMatrix4(c.projectionMatrix); o.set(at.x * 0.5 + 0.5, at.y * 0.5 + 0.5, near * (0.25 + tall * 0.4) / c.aspect, near * tall);
-    });
-  }
 
+  /** Draws them once more, by themselves, and only for how far off they are. */
   drawThem(who) {
     const r = this.renderer, s = r.getDrawingBufferSize(new THREE.Vector2()), on = r.shadowMap.autoUpdate; if (this.themRT.width !== s.x || this.themRT.height !== s.y) this.themRT.setSize(s.x, s.y);
     this.them.children = who; r.shadowMap.autoUpdate = false; r.setRenderTarget(this.themRT); r.clear(); r.render(this.them, this.camera);
@@ -494,27 +508,39 @@ export class Engine {
     r.autoClear = clear; this.them.overrideMaterial = plain; r.setRenderTarget(null); r.shadowMap.autoUpdate = on; this.them.children = [];
   }
 
+  /** What's drawn afresh along with the picture. On a phone the shadows and what the floor mirrors take turns: each is then a sixtieth of a second old every other time, which can't be seen unless it's a new shot. */
+  turn() {
+    const now = this.camera.matrixWorld.elements, was = this.seen ??= new Float64Array(16); this.camera.updateMatrixWorld(); let far = Math.abs(this.time - this.drawnAt) > 0.1 ? 1 : 0; for (let i = 0; i < 16; i++) { far += Math.abs(now[i] - was[i]); was[i] = now[i]; }
+    this.drawnAt = this.time; if (!PHONE || this.fresh || far > 0.5) { this.fresh = false; return 'both'; } return (this.last = this.last === 'mirror' ? 'shadows' : 'mirror');
+  }
   step(dtRaw) {
     const dt = dtRaw * this.timeScale;
     this.time += dt; this.idle = false;
     for (const u of this.updaters) u(dt, this.time, dtRaw);
-    if (this.idle || !this.warmed()) return; // nothing to see yet: what was last drawn stays up
+    if (this.idle || !this.warmed()) return false; // nothing to see yet: what was last drawn stays up
     this.fx.uTime.value = this.time % 10;
-    this.renderer.shadowMap.autoUpdate = true;
-    this.renderMirror(); this.aim(); this.inspect.enabled = this.fx.uWindow.value.w > 0;
-    this.composer.render(dtRaw);
+    const turn = this.turn(); this.renderer.shadowMap.autoUpdate = turn !== 'mirror';
+    if (turn !== 'shadows') this.renderMirror(); this.aim();
+    this.composer.render(dtRaw); return true;
   }
 
+  /**
+   * Draws less when the machine can't keep up. That's judged over two seconds, or one if it's nowhere near, however few frames there were in them: a slow phone would take a quarter of a minute over
+   * a hundred. The slowest few are left out, since that's the machine seeing to something else.
+   */
   watchQuality(raw) {
-    if (!this.autoQuality || raw > 0.25 || document.hidden) return;
-    const f = this.frame;
-    f.n++;
-    if (f.n < 30) return; // ignore warm-up and shader compiles
-    f.t += raw;
-    if (f.n === 120) {
-      if (f.t / 90 > 1 / 42 && this.tier < Engine.TIERS.length - 1) this.setTier(this.tier + 1);
-      else this.frame = { n: 30, t: 0 };
-    }
+    const f = this.frame; if (!this.autoQuality || this.tier === Engine.TIERS.length - 1 || document.hidden || raw > 1) return;
+    f.t += raw; if (f.t < 0.5) return; // the first of them still have the change of scene to get over
+    f.all.push(raw); if (f.t < (f.again ? 2.6 : 1.6) || f.all.length < 4) return;
+    const all = [...f.all].sort((a, b) => a - b).slice(0, Math.min(f.all.length - 1, Math.ceil(f.all.length * 0.85))), each = all.reduce((s, v) => s + v, 0) / all.length;
+    if (!f.again && each < this.due * 1.6) { f.again = true; return; } this.frame = { t: 0.5, all: [] };
+    if (each > this.due) this.doubt = { each, beat: 1, left: 4 };
+  }
+  /** A phone that's saving its battery shows thirty frames a second however little there is in them, and it would lose its looks for nothing. So first a few go by with nothing drawn, to see how soon the screen would take the next. True until that's known. */
+  wonder(beat) {
+    const d = this.doubt; d.beat = Math.min(d.beat, beat); if (d.left-- > 0) return true;
+    this.doubt = null; this.due = Math.max(1 / 42, d.beat * 1.4); if (d.each > this.due) { this.setTier(this.tier + (d.each > this.due * 1.6 ? 2 : 1)); this.onEase(this.tier); }
+    return false;
   }
 
   project(v, out = {}) {

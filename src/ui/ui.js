@@ -4,6 +4,7 @@ import { LEVELS } from '../game/levels.js';
 import { VENUES } from '../world/venues.js';
 import { clamp, ease, lerp, smooth } from '../core/tween.js';
 import { NAME_MAX } from '../core/scores.js';
+import { keepUpright } from '../core/device.js';
 import office from '../assets/venues/office.webp';
 import bar from '../assets/venues/bar.webp';
 import airport from '../assets/venues/airport.webp';
@@ -22,7 +23,7 @@ const precise = matchMedia('(pointer: fine)');
 /** The whole screen, where a browser lets a page have it. An iPhone doesn't, and a game opened from the home screen has it already. */
 export const full = {
   get on() { return !!document.fullscreenElement; }, can: () => !!document.fullscreenEnabled && (full.on || !matchMedia('(display-mode: fullscreen)').matches),
-  set: (on) => (on ? document.documentElement.requestFullscreen({ navigationUI: 'hide' }) : document.exitFullscreen()).catch(() => {}),
+  set: (on) => (on ? document.documentElement.requestFullscreen({ navigationUI: 'hide' }).then(keepUpright) : document.exitFullscreen()).catch(() => {}),
 };
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 const stars = (n) => `<span class="s" role="img" aria-label="${n} of 3 stars">${[0, 1, 2].map((i) => ICON.star.replace('<svg', `<svg class="${i < n ? 'got' : ''}"`)).join('')}</span>`;
@@ -49,17 +50,21 @@ export class UI {
 
   theme(name) { const s = VENUES[name].sign, r = document.documentElement.style; r.setProperty('--sign-bg', s.bg); r.setProperty('--sign-fg', s.fg); r.setProperty('--accent', VENUES[name].accent); r.setProperty('--star', starOn(name)); }
   /** `long` is a row that an upright phone can only show small. */
-  choosing(on, long = false) { this.hud.classList.toggle('choosing', on); this.hud.classList.toggle('long', long); if (!on) this.aim(null); else this.sizePreview(); }
-  sizePreview() { this.detailHeight = this.q('.inplay').offsetTop - innerHeight * 0.5 - 38; }
-  /** On a small row, confirm the target just above the fingertip. */
-  aim(p, i, close = false, blocked = false) {
+  choosing(on, long = false) { this.hud.classList.toggle('choosing', on); this.hud.classList.toggle('long', long); if (!on) this.aim(null); }
+  /** The part of an upright screen that's free for the room, from and to how many pixels down: between the timer and the chips, however many of those there are, or once there are figures to read, between the ones over the row and the verdict. */
+  free() {
+    const from = (n) => { let y = 0; for (; n; n = n.offsetParent) y += n.offsetTop; return y; }, to = (n) => from(n) + n.offsetHeight;
+    if (this.marks && this.v) return [to(this.labels.firstElementChild) + 6 + Math.max(...this.marks.map((m) => m.h)), from(this.v)];
+    return [to(this.q('.gauge')), to(this.q('.inplay')) - (innerWidth > 700 ? 56 : innerHeight > 760 ? 90 : 45)];
+  }
+  /** On a small row, confirm the target just above the fingertip. Or if it's to be `over` the number, which is that many pixels across, that itself seems to light up. */
+  aim(p, i, blocked = false, over = 0) {
     const b = this.pointer;
     if (!p) { if (b.textContent) b.textContent = ''; return; }
     const label = String(i + 1);
-    b.classList.toggle('detail', close);
-    b.classList.toggle('blocked', blocked);
+    b.classList.toggle('blocked', blocked); b.classList.toggle('over', over > 0); if (over) b.style.setProperty('--s', `${Math.max(34, over * 1.06).toFixed(1)}px`);
     if (b.textContent !== label) b.textContent = label;
-    b.style.transform = `translate(${clamp(p.x, 24, innerWidth - 24).toFixed(1)}px,${p.y.toFixed(1)}px) translate(-50%, -100%)`;
+    b.style.transform = `translate(${clamp(p.x, 24, innerWidth - 24).toFixed(1)}px,${p.y.toFixed(1)}px) translate(-50%, ${over ? -50 : -100}%)`;
   }
   showHud(on) { this.hud.classList.toggle('on', on); if (!on) this.choosing(false); this.reach(); }
   /** Keeps Tab, and anything reading the page aloud, to what can be used now: the open sign if there is one, and never a HUD that's off screen. */
@@ -181,7 +186,7 @@ export class UI {
   }
   /** Remeasure on rotation. The slot spacing and the space above the row can both change. */
   sizePins(slotPx) {
-    const w = Math.floor(Math.min(68, clamp(innerHeight * 0.13 - 34, 36, 68), slotPx - 5));
+    const w = Math.floor(Math.min(68, clamp(innerHeight * 0.13 - 34, 36, 68), slotPx < 66 ? Math.min(55, slotPx - 7) : slotPx - 10)); // with room between them for the rings round the best one and his own
     this.labels.style.cssText = `--w:${w}px;--f:${Math.max(10.5, w * 0.31).toFixed(1)}px`;
     for (const m of this.marks) m.n.classList.toggle('tight', w < 56);
     const top = this.hud.querySelectorAll('.place, .lives, .score, .score em:not(.off), .tools');

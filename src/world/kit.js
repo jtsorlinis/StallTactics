@@ -132,9 +132,9 @@ export const ringGlow = () => cachedCanvas('ring-glow', 256, 256, (c, w) => {
   c.fillStyle = g; c.fillRect(0, 0, w, w);
 });
 
-/** Where to stand: a pair of soles, white with a dark edge, so that they show on any floor whatever colour they're given. */
-export const footprints = () => cachedCanvas('feet', 256, 384, (c, w, h) => {
-  for (const s of [-1, 1]) for (const [fat, ink] of [[22, 'rgba(10,14,22,.8)'], [0, '#fff']]) {
+/** Where to stand: a pair of soles, white with a dark edge, so that they show on any floor whatever colour they're given. `edge` is how broad that is, which has to be more where they're drawn small. */
+export const footprints = (edge = 22) => cachedCanvas(`feet${edge}`, 256, 384, (c, w, h) => {
+  for (const s of [-1, 1]) for (const [fat, ink] of [[edge, 'rgba(10,14,22,.8)'], [0, '#fff']]) {
     c.save(); c.translate(w / 2 + s * 55, h / 2); c.rotate(s * 0.1); c.scale(s * 1.02, 1.42); c.fillStyle = c.strokeStyle = ink; c.lineWidth = fat; c.lineJoin = 'round';
     c.beginPath(); c.moveTo(-3, -108); c.bezierCurveTo(30, -110, 45, -72, 41, -30); c.quadraticCurveTo(39, -8, 33, 14); c.quadraticCurveTo(0, 24, -31, 12); c.bezierCurveTo(-37, -8, -41, -22, -40, -42); c.bezierCurveTo(-39, -84, -26, -107, -3, -108); c.closePath(); if (fat) c.stroke(); c.fill();
     c.beginPath(); c.moveTo(-28, 40); c.quadraticCurveTo(0, 48, 31, 41); c.bezierCurveTo(35, 74, 28, 106, 2, 107); c.bezierCurveTo(-25, 107, -32, 74, -28, 40); c.closePath(); if (fat) c.stroke(); c.fill(); c.restore();

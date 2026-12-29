@@ -148,7 +148,7 @@ let film; const filmNormals = () => {
   film = new THREE.DataTexture(px, n, n); film.wrapS = film.wrapT = THREE.RepeatWrapping; film.magFilter = THREE.LinearFilter; film.minFilter = THREE.LinearMipmapLinearFilter; film.generateMipmaps = true; film.anisotropy = 4; film.userData.shared = true; film.needsUpdate = true; return film;
 };
 /** A band of tape from the wall, round the front and back to the wall, where a hand's breadth of each end is pressed down flat. */
-const band = (name, key, y0, slope, l = -0.455, r = 0.455) => cached(`${key}-${name}`, () => {
+const band = (name, key, y0, slope, near, l = -0.455 * near, r = 0.455 * near) => cached(`${key}-${name}-${near.toFixed(3)}`, () => {
   const N = 104, w = 0.048, at = relief(name), P = 13, line = [...Array(P).fill(0.0035), ...taut(Array.from({ length: N + 1 - 2 * P }, (_, k) => { const x = l + ((r - l) * (k + P)) / N; return k === 0 || k === N - 2 * P ? 0.0035 : at(x, y0 + slope * x, 2) + 0.005; })), ...Array(P).fill(0.0035)];
   // The stripes keep their pitch round the sides, where most of the run is away from the wall.
   const length = [0], dx = (r - l) / N;
@@ -233,7 +233,7 @@ export function buildWash(model, steel = false) {
 }
 
 /** Builds one fitted urinal. `m` is the venue's material set. */
-export function buildUrinal(m, slot) {
+export function buildUrinal(m, slot, near = 1) {
   const g = new THREE.Group();
   const body = new THREE.Group();
   g.add(body);
@@ -287,7 +287,7 @@ export function buildUrinal(m, slot) {
     patchMat ??= new THREE.MeshStandardMaterial({ color: 0x3f7fc4, roughness: 0.6, side: THREE.DoubleSide });
     for (const x of [bagMat, paperMat, tapeMat, patchMat]) x.userData.shared = true; const gloss = m.bagShine ?? 1; bagMat.envMapIntensity = 1.5 * gloss; bagMat.clearcoat = gloss; bagMat.specularIntensity = 0.4 + 0.6 * gloss; // neon on it at full strength makes it foil
     fit(g, bag(m.model), bagMat); fit(g, cached('bag-knot', () => turned([[0.03, 1.436], [0.047, 1.438, 0.006], [0.047, 1.466, 0.006], [0.03, 1.468]], { around: 24 })), tapeMat, 0, 0, knotZ(m.model), { cast: false });
-    fit(g, band(m.model, 'bag-tape-a', 1.262, 0.26), tapeMat); fit(g, band(m.model, 'bag-tape-b', 0.755, -0.17), tapeMat);
+    fit(g, band(m.model, 'bag-tape-a', 1.262, 0.26, near), tapeMat); fit(g, band(m.model, 'bag-tape-b', 0.755, -0.17, near), tapeMat);
     fit(g, paper(m.model), paperMat); fit(g, patches(m.model), patchMat, 0, 0, 0, { cast: false });
   }
   return g;
