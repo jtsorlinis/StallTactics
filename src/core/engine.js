@@ -8,6 +8,7 @@ import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { N8AOPass } from 'n8ao';
 import { PHONE, TOUCH, sideways } from './device.js';
+import { Beat } from './beat.js';
 import { thinner } from './far.js';
 import { Plate, Finish } from './plate.js';
 import { hookLights } from '../world/lights.js';
@@ -238,9 +239,9 @@ class SoftFocus extends Pass {
   }
 }
 
-// Shortest time between frames, in ms: no limit in play, or sixty a second on a screen that could show twice as many from a battery; about 30 a second for scenes behind a title,
-// and a once-a-second touch-up of a frozen picture that is covered by a menu.
-export const PLAY = { gap: TOUCH ? 10 : 0 }, REST = { gap: 29 }, STILL = { gap: 1000 };
+// Shortest time between frames, in ms: no limit in play, or sixty a second on a screen that could show twice as many from a battery; about 30 a second for scenes behind a title that
+// has been left alone (a computer's screen may be one of 75 or 144, and gets what comes nearest without going under: every third of 75 would be 25); and a once-a-second touch-up of a frozen picture that is covered by a menu.
+export const PLAY = { gap: TOUCH ? 10 : 0 }, REST = { gap: TOUCH ? 29 : 24 }, STILL = { gap: 1000 };
 
 /** Walls, floors and ceilings go last of all that's solid, so that no dot of them is worked out only to have somebody drawn in front of it. Otherwise it's in the order three.js would have it, which changes from one material to another as seldom as can be. */
 const broad = (o) => { let k = o.userData.broad; if (k === undefined) { const g = o.isInstancedMesh ? o : o.geometry; if (!g.boundingSphere) g.computeBoundingSphere(); k = o.userData.broad = o.isMesh && g.boundingSphere.radius * o.matrixWorld.getMaxScaleOnAxis() > 2 ? 1 : 0; } return k; };
@@ -314,7 +315,7 @@ export class Engine {
     this.timeScale = 1;
     this.time = 0;
     this.onResize = this.onLost = this.onBack = this.onEase = () => {};
-    this.pace = () => PLAY;
+    this.pace = () => PLAY; this.beat = new Beat();
     this.stale = true; // the canvas needs drawing whatever the pace
     this.fresh = true; this.drawnAt = 0; // whether the shadows and the reflections both do, and when they last were
     this.idle = false; // set by an updater when there's no need to draw this time
@@ -502,9 +503,9 @@ export class Engine {
   /** Draws every frame in play, and no more often than `pace()` asks when there is little to see. */
   start() {
     let last = performance.now(), was = null, turn = last;
-    const tick = (now) => {
-      requestAnimationFrame(tick); const beat = (now - turn) / 1000; turn = now;
-      const pace = this.pace(now), resume = was === STILL && pace !== was, gap = resume ? 0 : now - last;
+    const tick = (stamp) => {
+      requestAnimationFrame(tick); const beat = (stamp - turn) / 1000, now = this.beat.steady(stamp); turn = stamp;
+      const pace = this.pace(stamp), resume = was === STILL && pace !== was, gap = resume ? 0 : now - last;
       if (pace !== was) { was = pace; this.frame = { t: 0, all: [] }; this.doubt = null; } // never judge the machine on a deliberate slowdown
       if (this.doubt && this.wonder(beat)) return;
       if (!resume && gap < pace.gap && !this.stale) return;

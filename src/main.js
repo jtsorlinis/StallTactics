@@ -61,8 +61,8 @@ async function main() {
   await boot.step();
   engine.updaters.push((dt, t, real) => game.update(dt, t, real));
   do await new Promise((r) => setTimeout(r, 8)); while (!engine.warmed()); engine.step(0.016);
-  // Full speed in play, while anything is being touched and just after a change of scene. Otherwise save power.
-  let phase = null, busyTill = 0; const busy = (ms) => { busyTill = Math.max(busyTill, performance.now() + ms); };
+  // Full speed in play, while anything is being touched and just after a change of scene. Otherwise save power: soon on a phone, and on a computer once nobody has touched it for a minute, since there anyone can see the title slow down.
+  let phase = null, busyTill = 0; const busy = (ms) => { busyTill = Math.max(busyTill, performance.now() + (TOUCH ? ms : 60000)); };
   for (const e of ['pointermove', 'pointerdown', 'keydown']) addEventListener(e, () => busy(1200), { passive: true });
   engine.pace = (now) => {
     if (game.phase !== phase) { phase = game.phase; busy(phase === 'result' ? 7000 : 4000); }

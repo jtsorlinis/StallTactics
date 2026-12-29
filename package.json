@@ -9,7 +9,7 @@
     "build:offline": "vite build --mode offline --outDir dist-offline",
     "build:portable": "vite build --mode portable --outDir dist-portable",
     "preview": "vite preview",
-    "test": "node scripts/test-puzzles.mjs && node scripts/test-characters.mjs && node scripts/test-camera.mjs",
+    "test": "node scripts/test-puzzles.mjs && node scripts/test-characters.mjs && node scripts/test-camera.mjs && node scripts/test-beat.mjs",
     "deploy": "npm test && npm run build && gh-pages -d dist"
   },
   "dependencies": {
