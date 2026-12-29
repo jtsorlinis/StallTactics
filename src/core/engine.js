@@ -154,21 +154,24 @@ const FOCUS = {
     float blur(float d){ return clamp((abs(d * (1.0 - (vUv.x * 2.0 - 1.0) * uTilt) - uFocus) - 0.45) / d * 2.1, 0.0, 1.0) * uAmount * uMax; }
     // How much what's at n stands sharp in front of what's at d. The front of a head is nearer than its own rim too, but about as blurred, and then there's nothing to keep apart
     float before(float n, float d){ float a = blur(n), b = blur(d); return step(n + 0.12, d) * (1.0 - smoothstep(0.5, 2.5, a)) * smoothstep(0.1, 0.25, (b - a) / uMax); }
+    const mat2 TURN = mat2(-0.73736887, 0.67549029, -0.67549029, -0.73736887); // by the golden angle, from each sample to the next
     void main(){
-      vec3 here = texture2D(tDiffuse, vUv).rgb; float d0 = dist(vUv), c0 = blur(d0), most = uMax * uAmount, reach = min(most, c0 * 1.3 + 1.2); vec2 lean = vec2(0.0);
+      vec3 here = texture2D(tDiffuse, vUv).rgb; float d0 = dist(vUv), c0 = blur(d0), most = uMax * uAmount, reach = min(most, c0 * 1.3 + 1.2); vec2 lean = vec2(0.0), at = vec2(1.0, 0.0);
       // It only looks as far round as the blur here goes, or a few samples would have to do for a small blur and a pinhole of light would come out as a ring of dots. Further, where something nearer spreads wider than that
       for (int i = 0; i < 12; i++) { float f = float(i) + 0.5, a = f * 2.39996, d = dist(vUv + vec2(cos(a), sin(a)) * sqrt(f / 12.0) * most * uPx), c = blur(d) + 1.2; if (d < d0 && c > reach) reach = min(most, c); }
-      float w0 = max(1.0, uTaps / (3.14 * reach * reach)), w = w0; vec3 sum = here * w0;
+      // And a small blur has only so many pixels in it. Two samples for every four of those will do, and what's sharp gets by on a dozen, where the widest takes as many as there are
+      float area = 3.14 * reach * reach, taps = clamp(0.5 * area, 12.0, uTaps), w0 = taps * max(1.0 / uTaps, 1.0 / area), w = w0; vec3 sum = here * w0;
       // The same pattern at every pixel. Turned a different way at each, it would leave a grain along everything it blurs
       for (int i = 1; i < 84; i++) {
-        float f = float(i), r = sqrt(f / uTaps) * reach, a = f * 2.39996; if (f > uTaps) break; vec2 at = vec2(cos(a), sin(a)), uv = vUv + at * r * uPx;
+        float f = float(i), r = sqrt(f / taps) * reach; if (f > taps) break; at = TURN * at; vec2 uv = vUv + at * r * uPx;
         float d = dist(uv), c = blur(d); if (d > d0) c = min(c, c0 * 1.3); float s = before(d, d0), k = smoothstep(r - 1.2, r + 1.2, c) * smoothstep(0.0, 1.5, c); k *= 1.0 - s; lean += at * s; sum += min(textureLod(tDiffuse, uv, 0.0).rgb, vec3(9.0)) * k; w += k;
       }
       // With something nearer and sharper close by, once more without the pixels along its outline. They're partly him, though they lie as deep as the wall, and would leave a faint line of his colour a little way off him
       if (c0 > 0.5 && dot(lean, lean) > 0.01) {
-        lean = normalize(lean) * uPx * 1.5; w = w0 * (1.0 - 0.98 * before(dist(vUv + lean), d0)); sum = here * w;
+        taps = uTaps; w0 = max(1.0, taps / area); // so many of them don't count here that it takes them all to keep the outline even
+        lean = normalize(lean) * uPx * 1.5; w = w0 * (1.0 - 0.98 * before(dist(vUv + lean), d0)); sum = here * w; at = vec2(1.0, 0.0);
         for (int i = 1; i < 84; i++) {
-          float f = float(i), r = sqrt(f / uTaps) * reach, a = f * 2.39996; if (f > uTaps) break; vec2 uv = vUv + vec2(cos(a), sin(a)) * r * uPx;
+          float f = float(i), r = sqrt(f / taps) * reach; if (f > taps) break; at = TURN * at; vec2 uv = vUv + at * r * uPx;
           float d = dist(uv), c = blur(d); if (d > d0) c = min(c, c0 * 1.3); float k = smoothstep(r - 1.2, r + 1.2, c) * smoothstep(0.0, 1.5, c) * (1.0 - before(d, d0)) * (1.0 - before(dist(uv + lean), d)); sum += min(textureLod(tDiffuse, uv, 0.0).rgb, vec3(9.0)) * k; w += k;
         }
       }
@@ -264,7 +267,8 @@ export class Engine {
     this.mirrorCam = new THREE.PerspectiveCamera(); this.mirrorCam.mirrors = true; this.mirrored = Infinity; // and how old what's in it is, in seconds
     this.mirrorRT = new THREE.WebGLRenderTarget(512, 512, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, samples: 0, depthTexture: new THREE.DepthTexture(512, 512) });
     this.mirrorMat = new THREE.Matrix4();
-    this.stamp = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType }); // for the rehearsal
+    // For the rehearsal: one like what the floor mirrors is drawn on, and one like the picture itself, which takes several samples of each dot. A graphics card gets ready for each kind by itself.
+    this.stamp = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType }); this.grain = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(16, 16, THREE.UnsignedIntType) });
     // Whoever stays in the light when the rest of the picture goes dark, drawn once more by themselves, and only for how far off they are.
     this.lit = []; this.haze = []; this.said = []; this.also = null; this.themRT = new THREE.WebGLRenderTarget(4, 4, { format: THREE.RedFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthTexture: new THREE.DepthTexture(4, 4) });
     this.them = new THREE.Scene(); this.them.matrixWorldAutoUpdate = false; this.them.overrideMaterial = new THREE.MeshBasicMaterial({ colorWrite: false });
@@ -404,7 +408,11 @@ export class Engine {
     // let the target resize its depth texture before a sampler can upload it
     // using the previous dimensions and leave the framebuffer incomplete.
     r.initRenderTarget(this.mirrorRT); this.scene.updateMatrixWorld(); if (this.plate) { r.initRenderTarget(this.plate.target); this.camera.layers.enableAll(); }
-    r.shadowMap.autoUpdate = true; r.setRenderTarget(this.stamp); r.render(this.scene, this.camera); r.setRenderTarget(null); if (!this.drilled) { this.drilled = true; this.drawThem([this.scene]); } for (const f of undo) f(); this.fresh = true; if (this.plate) this.plate.rest();
+    const { samples } = this.ao.beautyRenderTarget; if (this.grain.samples !== samples) { this.grain.samples = samples; this.grain.dispose(); }
+    r.shadowMap.autoUpdate = true; for (const to of samples ? [this.stamp, this.grain] : [this.stamp]) { r.setRenderTarget(to); r.render(this.scene, this.camera); r.shadowMap.autoUpdate = false; } r.setRenderTarget(null);
+    // Then as they're drawn for whoever has been caught out: by themselves, with no lamps, for which three.js makes other shaders. Whichever of them it turns out to be, smoke, bubbles and all, it's been done. A bubble is new when it's needed, and keeps to the shader it's first drawn with, so here each has a new material.
+    const { haze, said } = this; this.haze = []; this.said = []; this.scene.traverse((o) => { if (o.isLight) set(o, 'visible', false); else if (o.isSprite) { const m = o.material.clone(); set(o, 'material', m); undo.push(() => m.dispose()); this.said.push(o); } else if (o.userData.veil) this.haze.push(o); }); this.drawThem([this.scene]); this.haze = haze; this.said = said;
+    for (const f of undo) f(); this.fresh = true; if (this.plate) this.plate.rest();
   }
 
   /** Lets a standard material mirror the room; used by floors and puddles. */

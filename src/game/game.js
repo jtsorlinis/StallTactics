@@ -55,7 +55,7 @@ export class Game {
   }
 
   // ------------------------------------------------------------ scene setup
-  teardown() { this.lit = this.engine.lit = []; this.engine.haze = this.engine.said = []; this.engine.also = null; this.engine.fx.uShame.value = 0; /* or whoever was caught out here would be lit in the next room too, when he and the smoke are gone */ this.chars.forEach((c) => c.dispose()); this.chars = []; tidyWardrobe(); this.fx.clear(); this.wading = null; this.ui.clearLabels(); this.ui.hideVerdict(); this.mark.visible = false; if (this.accident) { this.accident.removeFromParent(); this.engine.noReflect.delete(this.accident); this.accident = null; } this.stage?.dispose(); this.stage = null; }
+  teardown() { this.lit = this.engine.lit = []; this.engine.haze = this.engine.said = []; this.engine.also = null; this.engine.fx.uShame.value = 0; /* or whoever was caught out here would be lit in the next room too, when he and the smoke are gone */ this.chars.forEach((c) => c.dispose()); this.chars = []; this.outside?.dispose(); this.outside = null; tidyWardrobe(); this.fx.clear(); this.wading = null; this.ui.clearLabels(); this.ui.hideVerdict(); this.mark.visible = false; if (this.accident) { this.accident.removeFromParent(); this.engine.noReflect.delete(this.accident); this.accident = null; } this.stage?.dispose(); this.stage = null; }
 
   mount(venueName, puzzle) {
     this.press = null;
@@ -87,6 +87,7 @@ export class Game {
       for (let k = 0; k < 40; k++) c.update(0.05); // settle into the pose
     });
     const m = (this.accident = buildPuddle(this.venues.current.s, 3)); m.visible = false; this.engine.scene.add(m); this.engine.noReflect.add(m); // in case he leaves it too late
+    if (puzzle.played && puzzle.slots.some((_, i) => { const res = judge(puzzle, i); return res.verdict === 'violation' && this.blame(res) === 'door'; })) this.outside = this.passerBy();
     this.seat = null; this.engine.warm((ms) => this.venues.paint(ms));
     return st;
   }
@@ -386,11 +387,16 @@ export class Game {
   staying(i = 0) { return this.chars.filter((c) => c.root.visible && c.kind !== 'leaver').sort((a, b) => Math.abs(a.slot - i) - Math.abs(b.slot - i)); }
   nextTo(i) { return this.staying(i).find((c) => Math.abs(c.slot - i) <= 3); }
 
-  /** Somebody on the other side of the door with his hand out for it. He's made while there's still a door in front of him, so that he has been drawn once before anybody sees him. */
-  caller() {
+  /** What's wrong with the place he chose, if it's one of the things with a shot of its own. */
+  blame({ me, ev }) { return [whyWorse(me, ev.best), me.reasons[0]?.key].find((k) => k === 'cloud' || k === 'puddle' || k === 'door'); }
+
+  /** Somebody on the other side of the door with his hand out for it. He's dressed along with everybody else, before the round begins, if there's any place that would have him walk in: left until he's wanted, he'd hold up the picture just as a choice is made. */
+  passerBy() {
     const st = this.stage, c = new Character({ ...this.dress(), applaud: true /* with his hands open, for what he's about to do with them */ }); c.fitUnder(1.9); c.kind = 'caller'; c.slot = 99; c.place(V(st.doorX, 0, -1.4), 0); c.set('idle');
-    this.engine.scene.add(c.root); this.chars.push(c); for (let k = 0; k < 40; k++) c.update(0.05); return c;
+    c.root.visible = false; this.engine.scene.add(c.root); for (let k = 0; k < 40; k++) c.update(0.05); return c;
   }
+  /** Brings him into it, while there's still a door in front of him. */
+  caller() { const c = this.outside ?? this.passerBy(); this.outside = null; c.root.visible = true; this.chars.push(c); return c; }
   /** He gets as far as the sill, sees who's there, and finds that it can wait. */
   async walkIn(c, alerts) {
     const st = this.stage, P = this.player, far = this.farDoor(P.root.position), gone = () => this.stage !== st, walk = c.walk([V(st.doorX, 0, far ? CALLER.far : CALLER.near)], far ? 3.4 : 2.5, st.dir * (far ? -0.7 : -0.3));
@@ -476,8 +482,7 @@ export class Game {
       this.scope.tween(1.9, (k) => m.scale.set(0.01 + k * 1.05, 0.01 + k * 0.8, 1), ease.out); here.forEach((c, n) => this.scope.after(0.35 + n * 0.09, () => { c.lookTarget = P.headWorld(); c.mood = 'shock'; if (c.state === 'pee') c.set('stare'); }));
       head = 'Too late'; text = 'You ran out of time. Let us never speak of this.'; await this.scope.wait(0.7); this.audio.fx('trombone');
     } else {
-      const top = res.me.reasons[0]?.key, said = whyWorse(res.me, res.ev.best);
-      const why = [said, top].find((k) => k === 'cloud' || k === 'puddle' || k === 'door');
+      const said = whyWorse(res.me, res.ev.best), why = this.blame(res);
       const goal = st.standAt(i), near = this.staying(i), door = why === 'door', first = door ? null : this.nextTo(i);
       const sg = door ? st.dir : first ? Math.sign(first.slot - i) : Math.sign(st.cx - goal.x) || 1;
       const off = door ? Math.min(2.44, Math.abs(st.doorX - goal.x)) : first ? Math.abs(goal.x - st.slots[first.slot].x) : 0.3;
