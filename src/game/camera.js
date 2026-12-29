@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { clamp, damp } from '../core/tween.js';
 import { BACK } from '../world/row.js';
+import { PHONE } from '../core/device.js';
 
 // An upright screen: how high the camera is, which leaves room for the ceiling beams and for its own motion.
 // Then how high the exit sign reaches, and the top of what's hung over the numbers, and how far out from the wall he waits by the door, at the least and at the most.
@@ -138,20 +139,21 @@ export class CameraRig {
     // the next shot comes early it carries on at the speed it had already reached.
     const v = this.velocity, d = (i, a, b, w = this.k * 1.82) => {
       const decay = Math.exp(-w * dt), delta = a - b, step = (v[i] + w * delta) * dt;
-      v[i] = (v[i] - w * step) * decay;
-      return b + (delta + step) * decay;
-    };
+      v[i] = (v[i] - w * step) * decay; const left = (delta + step) * decay;
+      if (PHONE && Math.abs(left) < 3e-4 && Math.abs(v[i]) < 1e-3) { v[i] = 0; return b; } // there, as near as anyone can see: a phone has much less to draw once the camera is quite still
+      return b + left;
+    }, near = (a, b, k) => { const x = damp(a, b, k, dt); return PHONE && Math.abs(x - b) < 1e-3 ? b : x; };
     this.track?.(this.tPos, this.tLook);
     if (this.drift) { this.tPos.x += this.drift * dt; this.tLook.x += this.drift * dt * 0.8; }
     this.pos.set(d(0, this.pos.x, this.tPos.x), d(1, this.pos.y, this.tPos.y), d(2, this.pos.z, this.tPos.z));
     this.look.set(d(3, this.look.x, this.tLook.x), d(4, this.look.y, this.tLook.y), d(5, this.look.z, this.tLook.z));
-    this.roll = d(6, this.roll, this.tRoll); this.fov = d(7, this.fov, this.tFov); this.rise = d(8, this.rise, this.tRise); this.shake = damp(this.shake, 0, 5, dt);
-    this.px = damp(this.px, (this.calm ? 0 : this.mx) * this.parallax, 3, dt); this.py = damp(this.py, (this.calm ? 0 : this.my) * this.parallax, 3, dt);
+    this.roll = d(6, this.roll, this.tRoll); this.fov = d(7, this.fov, this.tFov); this.rise = d(8, this.rise, this.tRise); this.shake = near(this.shake, 0, 5);
+    this.px = near(this.px, (this.calm ? 0 : this.mx) * this.parallax, 3); this.py = near(this.py, (this.calm ? 0 : this.my) * this.parallax, 3);
     const c = this.e.camera, s = this.shake, n = (f) => Math.sin(t * f) * Math.sin(t * f * 0.73 + 1);
-    const lift = this.calm ? 0 : 0.012 * (Math.sin(t * 0.5) + Math.abs(Math.sin(t * 5.2)) ** 6 * this.sway);
+    const tip = this.lean(t) * 0.4, lift = this.calm || PHONE /* from so far off it comes to a fifth of a dot */ ? 0 : 0.012 * (Math.sin(t * 0.5) + Math.abs(Math.sin(t * 5.2)) ** 6 * this.sway);
     c.position.set(this.pos.x + this.px * 0.42 + n(51) * s, this.pos.y + this.py * 0.16 + n(57) * s + lift, this.pos.z);
-    c.up.set(0, 1, 0); c.lookAt(this.look.x + this.px * 0.1 + n(43) * s * 0.6, this.look.y + n(47) * s * 0.6, this.look.z); c.rotateZ(this.roll + n(39) * s * 0.06 + this.lean(t) * 0.4);
-    const beat = this.punch ? (this.punchTime += dt * 9) : 0;
+    c.up.set(0, 1, 0); c.lookAt(this.look.x + this.px * 0.1 + n(43) * s * 0.6, this.look.y + n(47) * s * 0.6, this.look.z); c.rotateZ(this.roll + n(39) * s * 0.06 + tip); if (PHONE) { const { lean } = this.e; lean.roll = tip; lean.rocks = !this.calm && this.sway > 0; }
+    const beat = this.punch ? (this.punchTime += dt * 9) : 0; if (beat > 14) this.punch = 0;
     const fov = this.fov * (1 - this.punch * beat * beat * Math.exp(2 - 2 * beat));
     this.loupe = this.calm || Math.abs(this.loupe - this.tLoupe) < 0.001 && Math.abs(v[9]) < 0.05 ? this.tLoupe : d(9, this.loupe, this.tLoupe, this.loupeK);
     this.aimLens(c, fov, Math.abs(this.rise) < 1e-5 ? 0 : this.rise, this.loupe);

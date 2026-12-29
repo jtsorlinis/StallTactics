@@ -11,6 +11,8 @@ import { box, plane, plateMaterial, numberPlate, std, glow, drawMan, footprints,
 import { leak } from './neon.js';
 import { bakeSome, bakeNone } from '../core/textures.js';
 import { damp } from '../core/tween.js';
+import { PHONE } from '../core/device.js';
+import { sortOut, loosen } from '../core/plate.js';
 import { SLOT, layOut } from './row.js';
 
 // A row of enamel signs just clear of the hats. They stand proud of the
@@ -62,7 +64,7 @@ export function buildStage(engine, rig, venues, venueName, puzzle) {
   const past = row / 2 + (upright ? 0.48 : 0.28), doorWall = doorX + dir * 0.95, farWall = -dir * (past + 1.27); // it sees nothing beyond the last man either, and what's there is moved out of the picture rather than have half of it show
   const left = Math.min(doorWall, farWall), right = Math.max(doorWall, farWall), width = right - left, cx = (left + right) / 2;
 
-  const tickers = [], powered = [], hiddenFromMirror = [];
+  const tickers = [], powered = [], hiddenFromMirror = []; let stirred = false, tall = [];
   const marked = puzzle.slots.flatMap((q, i) => (['leaver', 'incoming'].includes(q.occupant?.kind) ? [[(i - (n - 1) / 2) * pitch * 1.09, 0.5]] : [])), worded = [[exitX, 0.7]]; // where bubbles are seen against the wall from out in the room, and [where, how wide] whatever has words on it
   const runs = [[left, doorX - DOOR_W / 2 - 0.09], [doorX + DOOR_W / 2 + 0.09, right]].filter(([a, b]) => b - a > 0.02); // the foot of the wall, either side of the door's frame
   const ctx = {
@@ -80,6 +82,10 @@ export function buildStage(engine, rig, venues, venueName, puzzle) {
       worded.push([best, w]); return best;
     },
     tick: (f) => tickers.push(f),
+    /** Something that never keeps still, so on a phone it's no good drawing it with the rest of the room. */
+    live: (o) => { o.userData.live = true; return o; },
+    /** For something that keeps still but is lit otherwise than it was a moment ago: says so, each time. */
+    stir: () => { stirred = true; },
     /** A lamp for the floor to draw out into a streak: where it hangs, half how long it is, its colour and how bright. What comes back dims it, by a share. */
     streak: (x, y, z, half, color, k = 1) => {
       const u = s.floor.userData.refl, i = u.uLampAt.value.findIndex((q) => q.y === 0), own = new THREE.Color(color).multiplyScalar(k); if (i < 0) return () => {};
@@ -95,7 +101,7 @@ export function buildStage(engine, rig, venues, venueName, puzzle) {
       // A tube on its way out: steady for a while, then it drops out two or three times and struggles back, never so fast that it's a strobe. A function given for `flicker` hears how bright it is.
       if (flicker) { let wait = 2 + Math.random() * 5, drops = 0, dark = 0; tickers.push((dt) => {
         wait -= dt; dark -= dt; if (wait < 0) { drops ||= 2 + Math.floor(Math.random() * 2); dark = 0.06 + Math.random() * 0.1; wait = --drops ? 0.4 + Math.random() * 0.5 : 5 + Math.random() * 7; }
-        f = dark > 0 ? 0.2 : Math.min(1, f + dt * 4.5); set(p * f); if (flicker !== true) flicker(f);
+        const was = f; f = dark > 0 ? 0.2 : Math.min(1, f + dt * 4.5); if (f < was) engine.plate?.spoil(); else if (f > was) stirred = true; set(p * f); if (flicker !== true) flicker(f);
       }); }
     },
     emitMesh: (mesh, flicker) => { mesh.receiveShadow = false; ctx.emit(mesh.material, flicker); return mesh; },
@@ -162,6 +168,7 @@ export function buildStage(engine, rig, venues, venueName, puzzle) {
   const plateY = puzzle.quiet ? 1.805 : venueName === 'express' ? 2.04 : 2.1;
   const back = puzzle.quiet ? 0 : ({ airport: 0.123, orbital: 0.115, express: 0.075 })[venueName] ?? 0.041;
   const bigPlates = () => puzzle.quiet ? 0.77 : engine.camera.aspect <= 0.85 ? Math.min(1.83, Math.max(1.12, (row + 0.9) * 96 / innerWidth)) : 1;
+  const loose = new Set(), free = (what, parts, on) => { if (on === loose.has(what)) return; if (on) loose.add(what); else loose.delete(what); loosen(engine, parts, on); }; // what's moving just now, of what doesn't as a rule
   const hangAt = (big) => plateY + Math.max(0, big - 1) * PLATE / 2;
   const darkFeet = venueName === 'office' || venueName === 'airport';
   const print = new THREE.Color(darkFeet ? 0x123465 : v.accent);
@@ -178,13 +185,13 @@ export function buildStage(engine, rig, venues, venueName, puzzle) {
     const halo = plane(g, new THREE.MeshBasicMaterial({ map: glowTexture(), color: v.accent, opacity: 0, ...ADD }), 1.5, 2.3, x, slot.junior ? 0.85 : 1.02, 0.014); // the light that comes up behind it
     const heat = plane(g, new THREE.MeshBasicMaterial({ map: poolTexture(), transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }), pitch * 0.97, 2.1, x, 0.006, 1.1);
     halo.visible = false; ctx.noReflect(halo); for (const f of [feet, ring, heat]) { f.rotation.x = -Math.PI / 2; f.receiveShadow = false; ctx.noReflect(f); }
-    let sign; if (slot.puddle) {
-      const p = buildPuddle(s, i); p.position.set(x, 0.005, 0.7); p.scale.x = near; g.add(p); ctx.noReflect(p);
+    let sign, pool; if (slot.puddle) {
+      const p = (pool = buildPuddle(s, i)); p.position.set(x, 0.005, 0.7); p.scale.x = near; g.add(p); ctx.noReflect(p);
       // Past the puddle as seen from the door. Leave room to turn in on
       // the near side, and keep the other aisle clear for the next man.
       sign = caution(g, x - dir * 0.38 * near, 1, dir); sign.userData.tall = 0.36;
     }
-    return { i, x, group: u, plate, feet, ring, halo, sign, wet: !!slot.puddle, junior: slot.junior, heat, heatK: 0, heatT: 0, heatWait: 0, wash: u.userData.wash, lever: u.userData.lever, washT: 9, hover: 0, targetHover: 0, available: true };
+    return { i, x, group: u, plate, feet, ring, halo, sign, pool, wet: !!slot.puddle, junior: slot.junior, heat, heatK: 0, heatT: 0, heatWait: 0, wash: u.userData.wash, lever: u.userData.lever, washT: 9, hover: 0, targetHover: 0, available: true };
   });
   puzzle.dividers.forEach((on, i) => {
     if (!on) return;
@@ -199,7 +206,8 @@ export function buildStage(engine, rig, venues, venueName, puzzle) {
   if (dry !== undefined && v.drain !== false) ctx.noReflect(drain(g, s.doorMetal, (dry - n / 2) * pitch, 1.62));
 
   v.dress(g, ctx);
-  engine.scene.add(g);
+  for (const q of slots) for (const o of [q.plate, q.feet, q.ring, q.halo, q.heat, q.wash, q.pool]) if (o) ctx.live(o);
+  engine.scene.add(g); if (PHONE) { const at = hangAt(bigPlates()), far = plateReach(bigPlates()); tall = sortOut(g, at - far, at + far); engine.plate.spoil(); }
   engine.scene.environment = envRT.texture;
   engine.scene.background = new THREE.Color(0x05070b);
   // Low sun would lay his shadow right across an upright screen and out of the other side of it
@@ -241,11 +249,12 @@ export function buildStage(engine, rig, venues, venueName, puzzle) {
       return i >= 0 && i < n ? i : -1;
     },
     update(dt) {
-      time += dt;
+      time += dt; stirred = false;
       // hung on a spring: it swings a touch past open, and knocks against its frame on the way back
       const opening = Math.max(doorTarget, this.ajar);
       for (let left = Math.min(dt, 0.1); left > 1e-5; left -= 0.016) { const h = Math.min(left, 0.016); doorV += ((opening - doorOpen) * 62 - doorV * 8.6) * h; doorOpen += doorV * h; if (doorOpen < 0) { doorOpen = 0; doorV *= -0.35; } }
-      s.puddleDrip.value = time; door.swing(doorOpen * 1.6); hall.visible = doorOpen > 0.001; spill.material.opacity = Math.min(1, doorOpen) * 0.8;
+      if (PHONE) free(door, [...door.parts, hall, spill], Math.abs(doorV) > 0.004 || Math.abs(opening - doorOpen) > 0.002);
+      s.puddleDrip.value = time; door.swing(doorOpen * 1.6); hall.visible = doorOpen > 0.001; spill.material.opacity = Math.min(1, doorOpen) * 0.8; spill.visible = doorOpen > 0.001;
       const big = bigPlates(), small = Math.max(0, big - 1); // the phone may have been turned
       for (const q of slots) {
         q.hover = damp(q.hover, q.targetHover, 16, dt);
@@ -260,7 +269,8 @@ export function buildStage(engine, rig, venues, venueName, puzzle) {
         const scale = big + q.hover * 0.24;
         q.plate.position.y = hangAt(scale);
         q.plate.scale.set(scale, scale, 1);
-        if ((q.heatWait -= dt) <= 0) q.heatK = damp(q.heatK, q.heatT, 8, dt); q.heat.material.opacity = q.heatK * 0.9;
+        if ((q.heatWait -= dt) <= 0) q.heatK = damp(q.heatK, q.heatT, 8, dt); q.heat.material.opacity = q.heatK * 0.9; for (const o of [q.feet, q.ring, q.heat]) o.visible = o.material.opacity > 0.002; // what can't be seen would still be coloured in, dot by dot
+        if (PHONE && q.lever) free(q, [q.lever], q.washT < 0.6);
         if (q.washT < 3) {
           q.washT += dt; const w = q.washT; q.wash.visible = w > 0.18 && w < 2.5; q.wash.material.uniforms.k.value = Math.max(0, w - 0.18) / 2.3; q.wash.material.uniforms.t.value = w; q.wash.material.uniforms.lit.value = 0.15 + 0.85 * rig.power;
           if (q.lever) q.lever.rotation.z = -1.35 - 0.5 * Math.max(0, Math.sin(Math.min(1, w / 0.5) * Math.PI));
@@ -269,6 +279,10 @@ export function buildStage(engine, rig, venues, venueName, puzzle) {
       tickers.forEach((fn) => fn(dt, time));
     },
     showFeet: false,
+    /** Whether something that's part of the room is moving, the door or the handle of whatever has just been flushed, or a lamp in it is on the blink. */
+    get moving() { return stirred || loose.size > 0; },
+    /** What moves in it that goes up higher than a man does: how high, and how far out from the wall. */
+    get tall() { return tall; },
     dispose() {
       shade.texture.dispose();
       engine.scene.remove(g);

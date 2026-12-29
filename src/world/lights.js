@@ -2,6 +2,7 @@
 // means shaders never recompile when the scene changes.
 import * as THREE from 'three';
 import { PHONE } from '../core/device.js';
+import { ROOM } from '../core/plate.js';
 
 // A row of ceiling downlights shared by every standard material. Only the three
 // nearest to each pixel are evaluated, so a room can have any number of them.
@@ -157,6 +158,7 @@ export class LightRig {
     this.points = Array.from({ length: 4 }, () => new THREE.PointLight(0xffffff, 0, 9, 1.8));
     this.torch = new THREE.SpotLight(0xfff1d0, 0, 22, 0.15, 0.55, 1.1);
     scene.add(this.hemi, this.key, this.key.target, ...this.points, this.torch, this.torch.target);
+    for (const o of [this.hemi, this.key, ...this.points, this.torch, this.key.shadow.camera]) o.layers.enable(ROOM); // whichever part of the picture is being drawn, it's in the same light, and in the shadow of all the rest
     this.power = 1;
     this.sky = new THREE.Color(0, 0, 0);
     this.base = null;

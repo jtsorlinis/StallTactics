@@ -94,7 +94,7 @@ function clock(g, x, y, c, rim = 0x22262c) {
     c.lineWidth = 7; c.beginPath(); c.moveTo(0, 0); c.lineTo(-22, -92); c.stroke(); c.beginPath(); c.arc(0, 0, 9, 0, 7); c.fill();
   });
   const f = new THREE.Mesh(new THREE.CircleGeometry(0.178, 40), std(0xffffff, 0.4, 0, { map: tex })); f.position.set(x, y, 0.057); g.add(f);
-  const hand = new THREE.Group(); hand.position.set(x, y, 0.064); g.add(hand); const red = std(0xd8322a, 0.4); box(hand, red, 0.007, 0.185, 0.004, 0, 0.052, 0, { r: 0.001 }); cyl(hand, red, 0.012, 0.012, 0.008, 0, 0, 0).rotation.x = Math.PI / 2;
+  const hand = c.live(new THREE.Group()); hand.position.set(x, y, 0.064); g.add(hand); const red = std(0xd8322a, 0.4); box(hand, red, 0.007, 0.185, 0.004, 0, 0.052, 0, { r: 0.001 }); cyl(hand, red, 0.012, 0.012, 0.008, 0, 0, 0).rotation.x = Math.PI / 2;
   c.tick((_, t) => { const s = Math.floor(t), q = t - s; hand.rotation.z = -(s - Math.exp(-q * 16) * Math.cos(q * 42)) * Math.PI / 30; }); // jumps to each second, and quivers there
 }
 function halo(g, color, k, x, y, z, s, ctx) {
@@ -121,7 +121,7 @@ function spill(g, ctx, color, k, x0, x1, { y = 0.1, z = 0.03, up = 0.7, out = 1.
   for (const wall of [0, 1]) for (let j = 0; j <= N; j++) for (const x of xs) { const t = (j / N) ** 1.8, d = 0.02 + t * (wall ? up : out), e = (end - x) * open, f = ((0.05 / (0.05 + d)) ** 1.15 - 0.03) * (1 - t) ** 0.7 * (open ? 0.5 + (0.5 * e) / Math.hypot(e, d) : 1); pos.push(wall ? Math.min(x1, Math.max(x0, x)) : x, wall ? y + d : 0.004, wall ? z : z + d); col.push(f, f, f); }
   for (const wall of [0, 1]) for (let j = 0; j < N; j++) for (let i = 0; i + 1 < M; i++) { const a = (wall * (N + 1) + j) * M + i, b = a + 1, c = a + M, d = c + 1; if (wall) idx.push(a, b, c, b, d, c); else idx.push(a, c, b, b, c, d); }
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); geo.setIndex(idx);
-  const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(k), vertexColors: true, ...ADD })); g.add(m); ctx.emitMesh(m); ctx.noReflect(m);
+  const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(k), vertexColors: true, ...ADD })); m.userData.live = false; g.add(m); ctx.emitMesh(m); ctx.noReflect(m);
 }
 
 /** A frame for a row of round-cornered panes, or, with `seal`, the rubber lining around each of them. */

@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { glowTexture, waveTexture, sparkTexture, gloryTexture, drawMan, FONT, ADD, OVER } from './kit.js';
 import { cachedCanvas } from '../core/textures.js';
 import { clamp, damp, lerp } from '../core/tween.js';
+import { PHONE } from '../core/device.js';
+import { ROOM } from '../core/plate.js';
 import { buildSmoke, readySmoke } from './smoke.js';
 import { DROP_LIMIT, liquid, spray } from './splash.js';
 
@@ -50,7 +52,7 @@ export class Effects {
     this.dummy = new THREE.Object3D();
     const pos = new Float32Array(90 * 3); for (let i = 0; i < 90; i++) pos.set([(Math.random() - 0.5) * 14, Math.random() * 3.1, Math.random() * 5], i * 3);
     const dg = new THREE.BufferGeometry(); dg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    this.dust = new THREE.Points(dg, new THREE.PointsMaterial({ map: glowTexture(), size: 0.022, opacity: 0.35, ...ADD })); scene.add(this.dust);
+    this.dust = new THREE.Points(dg, new THREE.PointsMaterial({ map: glowTexture(), size: 0.022, opacity: 0.35, ...ADD })); if (PHONE) this.dust.layers.set(ROOM); scene.add(this.dust);
     // One of each of the things that only turn up later, never seen themselves, so that they're got ready to draw along with the room
     for (const [o, maps] of [[{ ...ADD, toneMapped: false }, [waveTexture(), sparkTexture()]], [POP, [...['leave', 'arrive', 'alert'].map(bubbleTexture), ...CURSES.flatMap((k) => INKS.map((ink) => curseTexture(k, ink)))]]]) for (const map of maps) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, ...o })); s.visible = false; scene.add(s); }
     this.fans = [{ ...ADD, blendSrc: THREE.DstColorFactor, premultipliedAlpha: true }, ADD].map((how) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: gloryTexture(), ...how, toneMapped: false })); m.renderOrder = 5; m.visible = false; scene.add(m); return m; });

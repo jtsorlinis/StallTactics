@@ -104,7 +104,7 @@ export function buildDoor(g, x, dir, s, { style = 'flush', sign, beyond = 0xffff
       for (const [m, ax, az, bx, bz] of [[arms[0], sx, sz, ex, ez], [arms[1], ex, ez, F[0], F[1]]]) { m.position.x = hinge + u * (ax + bx) / 2; m.position.z = (az + bz) / 2; m.rotation.y = -atan2(bz - az, u * (bx - ax)); }
     };
   }
-  const door = { root, leaf, on, swing(t) { leaf.rotation.y = -dir * t; arms.swing?.(t); } }; door.swing(0); return door;
+  const door = { root, leaf, on, parts: [leaf, ...arms], swing(t) { leaf.rotation.y = -dir * t; arms.swing?.(t); } }; door.swing(0); return door;
 }
 
 // -------------------------------------------------------------- partitions
@@ -546,7 +546,7 @@ const golden = () => {
 };
 /** The things that come loose where there's no gravity: a roll of paper, somebody's spanner, and what somebody else didn't quite catch. `at(i)` is where along the wall each one hangs. */
 export function adrift(g, c, at) {
-  const roll = unrolling(g, c), tool = fit(g, spanner(), std(0xdfe6ec, 0.3, 0.55)), wet = golden(), ball = cached('globule', () => new THREE.SphereGeometry(1, 36, 24)), pool = new THREE.Group(); g.add(pool);
+  const roll = unrolling(g, c), tool = fit(g, spanner(), std(0xdfe6ec, 0.3, 0.55)), wet = golden(), ball = cached('globule', () => new THREE.SphereGeometry(1, 36, 24)), pool = new THREE.Group(); g.add(pool); for (const o of [roll, tool, pool]) c.live(o);
   const drops = [[0.043, 0, 0, 0], [0.017, 0.074, 0.03, 0.02], [0.011, 0.05, -0.055, 0.03], [0.0075, -0.066, 0.036, 0.015], [0.006, -0.03, 0.07, -0.02]].map(([r, x, y, z], i) => { const lean = new THREE.Group(), m = fit(lean, ball, wet); pool.add(lean); return (t) => { const v = 0.16 * sin((t * 0.42) / sqrt(r) + i * 2), a = t * 0.11 + i; lean.position.set(x * cos(a * 0.7) - z * sin(a * 0.7), y + 0.012 * sin(t * 0.5 + i * 1.7), z * cos(a * 0.7) + x * sin(a * 0.7)); lean.rotation.set(a, i, a * 1.3 + i); m.scale.set(r * (1 + v), r / sqrt(1 + v), r / sqrt(1 + v)); }; }); // it pulls out long and springs back flat, the small ones faster
   const drift = (o, i, y, t) => o.position.set(at(i) + sin(t * 0.31 + i * 2) * 0.1, y + sin(t * 0.43 + i) * 0.1, 0.72 + i * 0.08);
   c.tick((_, t) => { drift(tool, 0, 1.12, t); tool.rotation.set(0.35 * sin(t * 0.17), 0.4 * sin(t * 0.21 + 1), t * 0.2 + 0.6); drift(roll, 1, 1.5, t); roll.rotation.set(1.05 + 0.25 * sin(t * 0.19), 0.3 * sin(t * 0.13), 0.5 + 0.35 * sin(t * 0.16 + 2)); drift(pool, 2, 1.3, t); for (const d of drops) d(t); });

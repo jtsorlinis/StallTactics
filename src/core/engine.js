@@ -9,6 +9,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { N8AOPass } from 'n8ao';
 import { PHONE, TOUCH, sideways } from './device.js';
 import { thinner } from './far.js';
+import { Plate, Finish } from './plate.js';
 import { hookLights } from '../world/lights.js';
 import { held } from '../world/kit.js';
 
@@ -238,6 +239,13 @@ class SoftFocus extends Pass {
 // and a once-a-second touch-up of a frozen picture that is covered by a menu.
 export const PLAY = { gap: TOUCH ? 10 : 0 }, REST = { gap: 29 }, STILL = { gap: 1000 };
 
+/** Walls, floors and ceilings go last of all that's solid, so that no dot of them is worked out only to have somebody drawn in front of it. Otherwise it's in the order three.js would have it, which changes from one material to another as seldom as can be. */
+const broad = (o) => { let k = o.userData.broad; if (k === undefined) { const g = o.isInstancedMesh ? o : o.geometry; if (!g.boundingSphere) g.computeBoundingSphere(); k = o.userData.broad = o.isMesh && g.boundingSphere.radius * o.matrixWorld.getMaxScaleOnAxis() > 2 ? 1 : 0; } return k; };
+const wallsLast = (a, b) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || broad(a.object) - broad(b.object) || a.material.id - b.material.id || a.materialVariant - b.materialVariant || a.z - b.z || a.id - b.id;
+
+/** The oldest that what the floor mirrors may get, in seconds: what it is on a screen that shows sixty frames in one, and a little over. A faster screen has no need of a new one for every frame while the camera is at rest. Once it stirs by more than `STIR` it does, or what's in the floor would lag behind the floor. */
+const MIRRORED = 1 / 60 + 0.0005, STIR = 1e-4;
+
 export class Engine {
   constructor(canvas) {
     this.canvas = canvas;
@@ -248,12 +256,12 @@ export class Engine {
     r.shadowMap.type = THREE.PCFShadowMap;
     r.debug.checkShaderErrors = import.meta.env.DEV; // reading back every shader's log is slow, and only of use to somebody who can mend it
     this.keepShaders();
-    this.scene = new THREE.Scene();
+    this.scene = new THREE.Scene(); this.scene.matrixWorldAutoUpdate = false; // where everything is gets worked out once a frame, in `step`, and not again for each time it's drawn
     this.camera = new THREE.PerspectiveCamera(32, 1.6, 0.1, 80);
     this.pmrem = new THREE.PMREMGenerator(r);
 
     // planar floor reflection
-    this.mirrorCam = new THREE.PerspectiveCamera();
+    this.mirrorCam = new THREE.PerspectiveCamera(); this.mirrorCam.mirrors = true; this.mirrored = Infinity; // and how old what's in it is, in seconds
     this.mirrorRT = new THREE.WebGLRenderTarget(512, 512, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, samples: 0, depthTexture: new THREE.DepthTexture(512, 512) });
     this.mirrorMat = new THREE.Matrix4();
     this.stamp = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType }); // for the rehearsal
@@ -286,9 +294,12 @@ export class Engine {
     // The other end is held too, so that a lamp caught in the edge of something doesn't flare up brighter than the lamp.
     const high = this.bloom.materialHighPassFilter, plainly = 'vec4 texel = texture2D( tDiffuse, vUv );'; high.fragmentShader = high.fragmentShader.replace(plainly, `${plainly} texel = min(max(texel, vec4(0.0)), vec4(6.0));`);
     this.grade = new ShaderPass(GRADE); this.lens = new ShaderPass(FOCUS); this.lens.enabled = false; this.softer = new SoftFocus(this.lens.uniforms); this.softer.enabled = false; this.focus = { at: 5, amount: 0 };
-    this.smaa = new SMAAPass(); this.smaa._materialWeights.defines.SMAA_MAX_SEARCH_STEPS = '24'; // as it comes, it gives up on the long shallow steps of a door frame or a pole, and leaves them looking drawn by hand
-    for (const p of [this.ao, this.plain, this.lens, this.softer, this.bloom, new OutputPass(), this.smaa, this.grade]) this.composer.addPass(p);
+    this.smaa = new SMAAPass(); if (!PHONE) this.smaa._edgesRT.texture.type = THREE.UnsignedByteType; /* whether there's an edge or not is all that's kept there, which takes up half the room this way */ this.smaa._materialWeights.defines.SMAA_MAX_SEARCH_STEPS = '24'; // as it comes, it gives up on the long shallow steps of a door frame or a pole, and leaves them looking drawn by hand
+    const film = new OutputPass(); if (!PHONE) { this.alongside(film); r.setOpaqueSort(wallsLast); }
+    for (const p of [this.ao, this.plain, this.lens, this.softer, this.bloom, film, this.smaa, this.grade]) this.composer.addPass(p);
     this.fx = this.grade.uniforms;
+    // A phone draws the room on a plate whenever it can, and takes fewer passes to finish the picture: see plate.js.
+    this.astir = 0; this.lean = { roll: 0, rocks: false }; this.resting = false; this.reach = null; this.plate = PHONE ? new Plate(this) : null; this.finish = PHONE ? new Finish(this, GRADE.fragmentShader) : null; if (PHONE) { this.ao.configuration.autoRenderBeauty = false; const { texture } = this.ao.beautyRenderTarget; texture.minFilter = texture.magFilter = THREE.LinearFilter; }
 
     this.updaters = [];
     this.tier = 0;
@@ -308,8 +319,16 @@ export class Engine {
     document.addEventListener('visibilitychange', () => { this.stale = true; });
     // A phone short of memory may take the graphics away, and give them back when it can. three.js puts nearly everything back itself.
     canvas.addEventListener('webglcontextlost', () => this.onLost());
-    canvas.addEventListener('webglcontextrestored', () => { this.pmrem = new THREE.PMREMGenerator(r); this.keepShaders(); this.stale = true; this.onBack(); });
+    canvas.addEventListener('webglcontextrestored', () => { this.pmrem = new THREE.PMREMGenerator(r); this.keepShaders(); this.stale = this.fresh = true; this.plate?.spoil(); this.onBack(); });
     this.setTier(1);
+  }
+
+  /** The glow is added in along with the film curve, which looks at every dot of the picture anyway, rather than drawn over all of it beforehand. */
+  alongside(film) {
+    const { bloom } = this, { _fsQuad: quad, blendMaterial } = bloom, plainly = 'gl_FragColor = texture2D( tDiffuse, vUv );', m = film.material;
+    if (!m.fragmentShader.includes(plainly)) { console.warn('three.js has another film curve: the glow is drawn by itself again'); return; }
+    m.fragmentShader = m.fragmentShader.replace(plainly, `${plainly} gl_FragColor.rgb += texture2D( tGlow, vUv ).rgb;`).replace('uniform sampler2D tDiffuse;', 'uniform sampler2D tDiffuse, tGlow;'); m.uniforms.tGlow = { value: bloom.renderTargetsHorizontal[0].texture };
+    const draw = quad.render; quad.render = function (r) { if (this.material !== blendMaterial) draw.call(this, r); };
   }
 
   // `edges` is how many samples each pixel's outlines are drawn with. SMAA can soften a step but can't put back a bevel or a
@@ -340,7 +359,7 @@ export class Engine {
   resize() {
     if (sideways() && this.viewWidth) return; // it's behind the cover, and comes back the size it was
     const w = Math.max(1, innerWidth), h = Math.max(1, innerHeight), d = Math.min(devicePixelRatio, this.q.dpr);
-    this.stale = this.fresh = true;
+    this.stale = this.fresh = true; this.plate?.spoil();
     this.renderer.setPixelRatio(d);
     this.renderer.setSize(w, h, false);
     const beauty = this.ao.beautyRenderTarget, edges = w * h * d * d > 4.5e6 ? Math.min(2, this.q.edges) : this.q.edges; // a very fine screen needs it less, and has less memory to spare
@@ -365,7 +384,7 @@ export class Engine {
    * Has every shader the scene will need made now, hidden things and all, side by side in the background. Left to itself each is made when it's first seen, and the game
    * stops for it. It's done as if drawing to a texture, since that's where the picture goes first and a shader is made to suit where it draws. Nothing is drawn until they're done.
    */
-  warm(work = this.cold?.work ?? null) { const r = this.renderer; r.setRenderTarget(this.stamp); r.compile(this.scene, this.camera); r.setRenderTarget(null); this.cold = { since: performance.now(), sent: null, work, thin: thinner(this.scene) }; } // `work`: something to get on with meanwhile, so many milliseconds at a time, that has to be finished before anything is drawn. It says whether any is left
+  warm(work = this.cold?.work ?? null) { const r = this.renderer; r.setRenderTarget(this.stamp); r.compile(this.scene, this.camera); r.setRenderTarget(null); this.finish?.warm(); this.cold = { since: performance.now(), sent: null, work, thin: thinner(this.scene) }; } // `work`: something to get on with meanwhile, so many milliseconds at a time, that has to be finished before anything is drawn. It says whether any is left
   /** Whether everything can be drawn without a stop. Asking moves it along: once the shaders are made there's a rehearsal, and once the graphics card has finished with that, it's ready. */
   warmed() {
     const c = this.cold, gl = this.renderer.getContext(); if (!c) return true;
@@ -384,8 +403,8 @@ export class Engine {
     // Rehearsal samples the floor before its first reflection. After a resize,
     // let the target resize its depth texture before a sampler can upload it
     // using the previous dimensions and leave the framebuffer incomplete.
-    r.initRenderTarget(this.mirrorRT);
-    r.shadowMap.autoUpdate = true; r.setRenderTarget(this.stamp); r.render(this.scene, this.camera); r.setRenderTarget(null); if (!this.drilled) { this.drilled = true; this.drawThem([this.scene]); } for (const f of undo) f();
+    r.initRenderTarget(this.mirrorRT); this.scene.updateMatrixWorld(); if (this.plate) { r.initRenderTarget(this.plate.target); this.camera.layers.enableAll(); }
+    r.shadowMap.autoUpdate = true; r.setRenderTarget(this.stamp); r.render(this.scene, this.camera); r.setRenderTarget(null); if (!this.drilled) { this.drilled = true; this.drawThem([this.scene]); } for (const f of undo) f(); this.fresh = true; if (this.plate) this.plate.rest();
   }
 
   /** Lets a standard material mirror the room; used by floors and puddles. */
@@ -446,8 +465,8 @@ export class Engine {
     return mat;
   }
 
-  renderMirror() {
-    const c = this.camera, m = this.mirrorCam;
+  renderMirror(c = this.camera) {
+    const m = this.mirrorCam;
     c.updateMatrixWorld();
     const p = new THREE.Vector3().setFromMatrixPosition(c.matrixWorld);
     const q = new THREE.Vector3(0, 0, -1).transformDirection(c.matrixWorld).add(p);
@@ -481,7 +500,7 @@ export class Engine {
       if (pace !== was) { was = pace; this.frame = { t: 0, all: [] }; this.doubt = null; } // never judge the machine on a deliberate slowdown
       if (this.doubt && this.wonder(beat)) return;
       if (!resume && gap < pace.gap && !this.stale) return;
-      last = now; this.stale = false;
+      last = now; this.stale = false; this.resting = pace === REST;
       const seen = this.step(pace === STILL ? 0 : Math.min(gap / 1000, 0.05));
       if (!seen) this.frame = { t: 0, all: [] }; else if (pace !== STILL) this.watchQuality((gap - (pace === REST ? REST.gap : 0)) / 1000); // at rest, only by what it took on top
     };
@@ -508,20 +527,31 @@ export class Engine {
     r.autoClear = clear; this.them.overrideMaterial = plain; r.setRenderTarget(null); r.shadowMap.autoUpdate = on; this.them.children = [];
   }
 
-  /** What's drawn afresh along with the picture. On a phone the shadows and what the floor mirrors take turns: each is then a sixtieth of a second old every other time, which can't be seen unless it's a new shot. */
-  turn() {
-    const now = this.camera.matrixWorld.elements, was = this.seen ??= new Float64Array(16); this.camera.updateMatrixWorld(); let far = Math.abs(this.time - this.drawnAt) > 0.1 ? 1 : 0; for (let i = 0; i < 16; i++) { far += Math.abs(now[i] - was[i]); was[i] = now[i]; }
-    this.drawnAt = this.time; if (!PHONE || this.fresh || far > 0.5) { this.fresh = false; return 'both'; } return (this.last = this.last === 'mirror' ? 'shadows' : 'mirror');
+  /** Whether it's a new shot, or so much later that nothing in it is where it was. Or, with a smaller `much`, whether the camera has stirred at all. */
+  moved(much = 0.5) {
+    const now = this.camera.matrixWorld.elements, was = this.seen ??= new Float64Array(16); this.camera.updateMatrixWorld(); let far = this.fresh || Math.abs(this.time - this.drawnAt) > 0.1 ? 1 : 0; for (let i = 0; i < 16; i++) { far += Math.abs(now[i] - was[i]); was[i] = now[i]; }
+    this.drawnAt = this.time; this.fresh = false; return far > much;
   }
+  /** What's drawn afresh along with the picture. On a phone the shadows and what the floor mirrors take turns: each is then a sixtieth of a second old every other time, which can't be seen unless it's a new shot. */
+  turn() { return this.moved() ? 'both' : (this.last = this.last === 'mirror' ? 'shadows' : 'mirror'); }
   step(dtRaw) {
     const dt = dtRaw * this.timeScale;
     this.time += dt; this.idle = false;
     for (const u of this.updaters) u(dt, this.time, dtRaw);
     if (this.idle || !this.warmed()) return false; // nothing to see yet: what was last drawn stays up
-    this.fx.uTime.value = this.time % 10;
-    const turn = this.turn(); this.renderer.shadowMap.autoUpdate = turn !== 'mirror';
-    if (turn !== 'shadows') this.renderMirror(); this.aim();
-    this.composer.render(dtRaw); return true;
+    this.fx.uTime.value = this.time % 10; if (PHONE) { this.sparing(); return true; }
+    const { shadowMap } = this.renderer; this.scene.updateMatrixWorld(); shadowMap.autoUpdate = true;
+    this.mirrored += dtRaw; if (this.moved(STIR) || this.mirrored + dtRaw > MIRRORED) { this.mirrored = 0; this.renderMirror(); } this.aim(); // it's done now if by the next frame it would be too old
+    this.composer.render(dtRaw); shadowMap.autoUpdate = false; return true;
+  }
+  /** The same on a phone, with whatever needn't be drawn afresh taken off the plate. */
+  sparing() {
+    const { plate, camera: c, lean, renderer: r, scene } = this; scene.updateMatrixWorld(); c.updateMatrixWorld();
+    const plan = plate.plan(c, lean, this.astir, this.resting), turn = plan ? null : this.turn(), does = (k, whole) => (plan ? plan.includes(k) : turn === 'both' || turn === whole); if (plan?.includes('m')) this.fresh = false;
+    r.shadowMap.autoUpdate = does('s', 'shadows'); if (does('m', 'mirror')) this.renderMirror(plan ? plate.cam : c); this.aim();
+    const band = plan && this.reach && !lean.rocks && !this.q.ao && !this.smaa.enabled && !this.softer.enabled && !this.lens.enabled && this.fx.uShame.value <= 0.002 ? plate.span(c, this.reach) : null; // a man who has been caught out is lit by how far off he is, and whatever is blurred goes by that too: they need the whole of it
+    if (plan) { if (plan.includes('r')) plate.make(lean.rocks); plate.over(lean, band); } else { r.setRenderTarget(this.ao.beautyRenderTarget); r.render(scene, c); }
+    this.finish.render(!plan || plan.includes('g'), band);
   }
 
   /**

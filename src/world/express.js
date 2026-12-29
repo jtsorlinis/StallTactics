@@ -1,6 +1,7 @@
 // The Non-Stop: the Endless stage. One night train whose every carriage is faster,
 // and further from anywhere on the map, than the one before.
 import * as THREE from 'three';
+import { PHONE } from '../core/device.js';
 import { tiles, panels, canvasTexture } from '../core/textures.js';
 import { cached } from '../core/sdf.js';
 import { box, cyl, plane, std, glow, signTexture, FONT } from './kit.js';
@@ -103,7 +104,7 @@ export const EXPRESS = {
     at.forEach((x, i) => {
       fit(g, surround(false), rim, x, WIN.y);
       fit(g, surround(true), dark, x, WIN.y, 0, { cast: false });
-      const p = new THREE.Mesh(paneGeo(), sky); p.position.set(x, WIN.y, 0.0075); g.add(p);
+      const p = c.live(new THREE.Mesh(paneGeo(), sky)); p.position.set(x, WIN.y, 0.0075); g.add(p); if (PHONE) { const q = new THREE.Mesh(p.geometry, sky); q.position.set(x, WIN.y, 0.0055); g.add(q); c.noReflect(q); } // one that goes on the plate, or the wall would show in a thin line round the edge of it
       if (i % 3 === shadeAt) {
         const n = [6, 4, 9][(i / 3 | 0) % 3];
         fit(g, pleats(n), blind, x, WIN.y + WIN.h / 2, SLOT);
@@ -118,7 +119,7 @@ export const EXPRESS = {
       x.fillStyle = 'rgba(0,0,0,.62)'; for (let i = 0; i < w; i += 5) x.fillRect(i, 0, 1.6, h); for (let i = 0; i < h; i += 5) x.fillRect(0, i, w, 1.6);
     });
     led.wrapS = THREE.RepeatWrapping; led.repeat.x = (2.4 / 0.14) * (64 / long); const lm = new THREE.MeshBasicMaterial({ map: led, color: new THREE.Color(2.1, 2.1, 2.1) }), bx = c.mid(0.0);
-    box(g, dark, 2.5, 0.21, 0.09, bx, 2.965, 0.3, { r: 0.02 }); plane(g, lm, 2.4, 0.14, bx, 2.965, 0.347).receiveShadow = false; for (const s of [-1, 1]) cyl(g, steel, 0.012, 0.012, 0.18, bx + s * 1.1, 3.16, 0.3, { cast: false });
+    box(g, dark, 2.5, 0.21, 0.09, bx, 2.965, 0.3, { r: 0.02 }); c.live(plane(g, lm, 2.4, 0.14, bx, 2.965, 0.347)).receiveShadow = false; for (const s of [-1, 1]) cyl(g, steel, 0.012, 0.012, 0.18, bx + s * 1.1, 3.16, 0.3, { cast: false });
 
     // ---- ceiling: curved down to the walls, lit in strips, with air coming out along the middle. An upright screen sees a long way back along it
     c.emit(c.s.cove); fit(g, cove(W), c.s.cove, mid, c.H, 0, { cast: false }); for (const [x, o] of [[c.left, 1], [c.right, -1]]) fit(g, cove(17.5), c.s.cove, x, c.H, 8.75, { cast: false }).rotation.y = o * Math.PI / 2;
@@ -128,7 +129,7 @@ export const EXPRESS = {
     // a grab rail and its straps
     const rail = cyl(g, steel, 0.017, 0.017, W, mid, 3.03, 1.75, { cast: false }); rail.rotation.z = Math.PI / 2;
     const band = std(0x22302f, 0.7), grip = std(0xf0561d, 0.4), ring = cached('strap-grip', () => new THREE.TorusGeometry(0.052, 0.011, 8, 20)), straps = [];
-    spread(c.left + 0.3, c.right - 0.3, 0.78).forEach((x, i) => { if (Math.abs(x - bx) < 1.5) return; const s = new THREE.Group(); s.position.set(x, 3.03, 1.75); box(s, band, 0.028, 0.15, 0.008, 0, -0.075, 0, { r: 0.003, cast: false }); const r = new THREE.Mesh(ring, grip); r.position.y = -0.2; s.add(r); g.add(s); straps.push([s, i * 0.37]); });
+    spread(c.left + 0.3, c.right - 0.3, 0.78).forEach((x, i) => { if (Math.abs(x - bx) < 1.5) return; const s = new THREE.Group(); s.position.set(x, 3.03, 1.75); box(s, band, 0.028, 0.15, 0.008, 0, -0.075, 0, { r: 0.003, cast: false }); const r = new THREE.Mesh(ring, grip); r.position.y = -0.2; s.add(r); g.add(c.live(s)); straps.push([s, i * 0.37]); });
 
     // ---- floor: advice for passengers
     const lines = (x, w, h) => { x.fillStyle = '#ffc400'; x.fillRect(0, 0, w, 14); x.fillRect(0, h - 14, w, 14); }, paint = (map) => new THREE.MeshStandardMaterial({ map, transparent: true, roughness: 0.5, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 });
@@ -137,15 +138,15 @@ export const EXPRESS = {
 
     // ---- by the far wall
     bin(g, brushed(), c.far(0.84), 0.36);
-    const red = std(0xd02a20, 0.4), bk = new THREE.Group(); bk.position.set(c.far(0.78), 1.3, 0); g.add(bk); box(bk, red, 0.26, 0.34, 0.07, 0, 0, 0.035, { r: 0.02 }); box(bk, dark, 0.18, 0.16, 0.01, 0, 0.05, 0.072, { r: 0.004 }); const pull = box(bk, std(0xffd23b, 0.4), 0.13, 0.035, 0.03, 0, 0.05, 0.09, { r: 0.012 });
+    const red = std(0xd02a20, 0.4), bk = new THREE.Group(); bk.position.set(c.far(0.78), 1.3, 0); g.add(bk); box(bk, red, 0.26, 0.34, 0.07, 0, 0, 0.035, { r: 0.02 }); box(bk, dark, 0.18, 0.16, 0.01, 0, 0.05, 0.072, { r: 0.004 }); const pull = c.live(box(bk, std(0xffd23b, 0.4), 0.13, 0.035, 0.03, 0, 0.05, 0.09, { r: 0.012 }));
     const tag = signTexture('brake', 256, 96, (x, w, h) => { x.fillStyle = '#fff6df'; x.fillRect(0, 0, w, h); x.fillStyle = '#14171c'; x.textAlign = 'center'; x.font = `900 40px ${FONT}`; x.fillText('BRAKE', w / 2, 44); x.fillStyle = '#d02a20'; x.font = `900 26px ${FONT}`; x.fillText('OUT OF ORDER', w / 2, 80); }); const note = plane(bk, std(0xffffff, 0.8, 0, { map: tag }), 0.21, 0.079, 0.01, -0.1, 0.0735); note.rotation.z = 0.07;
-    const bag = suitcase(g, 0x2f9fa0, c.far(0.42), 0.72, 0.35, { code: 'NVR' });
+    const bag = c.live(suitcase(g, 0x2f9fa0, c.far(0.42), 0.72, 0.35, { code: 'NVR' }));
 
     // ---- motion
     const lamp = c.rig.points[2], slow = calm ? 0.25 : 1;
     const tint = new THREE.Color(m.tint), reflected = new THREE.Color(), bright = new THREE.Color();
     const spill = [1.65, 2.12, 2.27, 1.99, 2.72, 2.48][sc.kind];
-    let bolt = 5 + Math.random() * 4;
+    let bolt = 5 + Math.random() * 4, wasLit = 0, wasAt = 0;
     c.tick((dt, t) => {
       travelled += m.speed * slow * dt;
       const u = sky.uniforms;
@@ -188,6 +189,8 @@ export const EXPRESS = {
         }
         lamp.position.x = x;
         lamp.userData.base = power;
+        // What goes by outside has its light sweep along the wall, or come and go.
+        const lit = power + 7 * u.flash.value; if (Math.abs(lit - wasLit) / 7 + (power > 0.05 ? Math.abs(x - wasAt) / 2 : 0) > 0.2 * dt) c.stir(); wasLit = lit; wasAt = x;
         lamp.intensity = power * (0.02 + 0.98 * c.rig.power);
       }
       c.rig.throughGlass(at[0], at[1] - at[0] || WIN.w, at.length, WIN.y, reflected);

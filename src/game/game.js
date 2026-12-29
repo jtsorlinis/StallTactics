@@ -51,7 +51,7 @@ export class Game {
     this.player = new Character(null, { player: true }); engine.scene.add(this.player.root); this.player.root.visible = false; this.player.watched = engine.camera.position;
     this.ghost = new Character(null, { player: true, ghost: true }); this.ghost.set('pee'); this.ghost.setGhost(0); engine.scene.add(this.ghost.root); engine.noReflect.add(this.ghost.root);
     this.mark = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 1.08), new THREE.MeshBasicMaterial({ map: reservedTexture(), transparent: true, opacity: 0.97, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -5 })); this.mark.rotation.x = -Math.PI / 2; this.mark.visible = false; engine.scene.add(this.mark); engine.noReflect.add(this.mark);
-    cam.free = () => ui.free(); this.shadows = new ContactShadows(engine); this.accident = null; this.torchAt = V(0, 1, 0); this.footT = 0;
+    cam.free = () => ui.free(); this.shadows = new ContactShadows(engine); this.accident = null; this.torchAt = V(0, 1, 0); this.torchWas = V(0, 1, 0); this.footT = 0;
   }
 
   // ------------------------------------------------------------ scene setup
@@ -809,6 +809,8 @@ export class Game {
       const c = this.engine.camera.position, d = c.distanceTo(this.torchAt); torch.position.set(c.x, c.y - 0.4, c.z); torch.target.position.copy(this.torchAt); torch.angle = Math.atan(1.12 / d); torch.distance = d + 8; torch.intensity = dark * Math.max(16 + d * 3.2, 3.5 * d ** 1.1);
     }
     if (this.phase !== 'choose') this.mark.visible = false;
+    // How much is going on that the room shows: 2 if its light is changing, 1 if a door's swinging, or somebody's walking about in it, or can't keep still for much longer, or it's no time for standing still.
+    const swung = this.torchWas.distanceTo(this.torchAt); this.torchWas.copy(this.torchAt); e.astir = this.power !== prev || (dark > 0.02 && swung > 0.002) ? 2 : this.phase !== 'choose' || this.stage.moving || this.player.path || this.player.urge > 0.6 || this.chars.some((c) => c.path || c.state === 'sorry') ? 1 : 0;
 
     // where he'd be standing
     const on = this.phase === 'choose' && this.hover >= 0 && isAvailable(this.puzzle, this.hover), g = this.ghost, st = this.stage;
@@ -859,6 +861,7 @@ export class Game {
       }
     }
     this.shadows.update([...this.chars, this.player]); this.fx.update(dt, t, this.power, [...this.chars, this.player]);
+    this.engine.reach = this.phase === 'choose' && this.cam.portrait() ? { top: 3.05, z: Math.max(2.3, ...[...this.chars, this.player].map((c) => (c.root.visible ? c.root.position.z + 0.6 : 0))), tall: [...this.stage.tall, ...this.fx.bubbles.map(({ s: { position: p, scale, center } }) => [p.y + scale.y * (1 - center.y) + 0.05, p.z])] } : null; // from the floor to the ceiling lamps, and out as far as the nearest man
     if (f.uTitleScale.value && f.uIris.value < 90) {
       // Follow the expression on the front of the sphere on the way in
       // and out. Scale the sign with the projected radius on phones too.
