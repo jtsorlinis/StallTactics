@@ -8,7 +8,7 @@ import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { N8AOPass } from 'n8ao';
 import { PHONE, TOUCH, view } from './device.js';
-import { Beat } from './beat.js';
+import { Beat, SAVER } from './beat.js';
 import { thinner } from './far.js';
 import { Plate, Finish } from './plate.js';
 import { hookLights } from '../world/lights.js';
@@ -308,7 +308,7 @@ export class Engine {
 
     this.updaters = [];
     this.tier = 0;
-    this.autoQuality = true;
+    this.saver = false; // whether to spare the battery, with the least of the TIERS and fewer frames
     this.frame = { t: 0, all: [] }; // how long the latest frames took, to judge the machine by
     this.due = 1 / 42; // and how long one may take. Any longer and it's asked to draw less
     this.doubt = null; // while it's finding out whether that would help
@@ -327,7 +327,7 @@ export class Engine {
     // A phone short of memory may take the graphics away, and give them back when it can. three.js puts nearly everything back itself.
     canvas.addEventListener('webglcontextlost', () => this.onLost());
     canvas.addEventListener('webglcontextrestored', () => { this.pmrem = new THREE.PMREMGenerator(r); this.keepShaders(); this.stale = this.fresh = true; this.plate?.spoil(); this.onBack(); });
-    this.setTier(1);
+    this.setTier(0);
   }
 
   /** The glow is added in along with the film curve, which looks at every dot of the picture anyway, rather than drawn over all of it beforehand. */
@@ -340,15 +340,13 @@ export class Engine {
 
   // `edges` is how many samples each pixel's outlines are drawn with. SMAA can soften a step but can't put back a bevel or a
   // wire that fell between pixels, and these rooms are full of both. `lens` is how close-ups are blurred, if at all.
-  // The first is what the settings call High, the last is Low, and the second is where it starts by itself. On a phone neither contact shading nor SMAA can be told from none at the size it is, so only High has them all the time. But what's sharp in front of a blur has steps along its edges without SMAA.
+  // It starts with the first and goes down as far as it has to. The last is also what Battery saver gets. On a phone neither contact shading nor SMAA can be told from none at the size it is. But what's sharp in front of a blur has steps along its edges without SMAA.
   static TIERS = PHONE ? [
-    { dpr: 1.75, ao: true, mirror: 0.6, edges: 4, smaa: true, lens: 'softer' },
     { dpr: 1.35, ao: false, mirror: 0.5, edges: 4, smaa: 'lens', lens: 'softer' },
     { dpr: 1.15, ao: false, mirror: 0.4, edges: 4, smaa: 'lens', lens: 'softer' },
     { dpr: 1.0, ao: false, mirror: 0.35, edges: 2, smaa: 'lens', lens: 'softer' },
     { dpr: 0.85, ao: false, mirror: 0.25, edges: 0, smaa: true, lens: null },
   ] : [
-    { dpr: 1.75, ao: true, mirror: 0.6, edges: 4, smaa: true, lens: 'lens' },
     { dpr: 1.35, ao: true, mirror: 0.45, edges: 4, smaa: true, lens: 'lens' },
     { dpr: 1.0, ao: true, mirror: 0.35, edges: 2, smaa: true, lens: 'lens' },
     { dpr: 0.85, ao: false, mirror: 0.25, edges: 0, smaa: true, lens: null },
@@ -513,7 +511,7 @@ export class Engine {
     r.shadowMap.autoUpdate = false;
   }
 
-  /** Draws every frame in play, and no more often than `pace()` asks when there is little to see. */
+  /** Draws every frame in play, and no more often than `pace()` asks when there is little to see, or than the battery saver allows. */
   start() {
     let last = performance.now(), was = null, turn = last;
     const tick = (stamp) => {
@@ -521,7 +519,7 @@ export class Engine {
       const pace = this.pace(stamp), resume = was === STILL && pace !== was, gap = resume ? 0 : now - last;
       if (pace !== was) { was = pace; this.frame = { t: 0, all: [] }; this.doubt = null; } // never judge the machine on a deliberate slowdown
       if (this.doubt && this.wonder(beat)) return;
-      if (!resume && gap < pace.gap && !this.stale) return;
+      if (!resume && gap < Math.max(pace.gap, this.saver ? SAVER : 0) && !this.stale) return;
       last = now; this.stale = false; this.resting = pace === REST;
       const seen = this.step(pace === STILL ? 0 : Math.min(gap / 1000, 0.05));
       if (!seen) this.frame = { t: 0, all: [] }; else if (pace !== STILL) this.watchQuality((gap - (pace === REST ? REST.gap : 0)) / 1000); // at rest, only by what it took on top
@@ -581,7 +579,7 @@ export class Engine {
    * a hundred. The slowest few are left out, since that's the machine seeing to something else.
    */
   watchQuality(raw) {
-    const f = this.frame; if (!this.autoQuality || this.tier === Engine.TIERS.length - 1 || document.hidden || raw > 1) return;
+    const f = this.frame; if (this.saver || this.tier === Engine.TIERS.length - 1 || document.hidden || raw > 1) return;
     f.t += raw; if (f.t < 0.5) return; // the first of them still have the change of scene to get over
     f.all.push(raw); if (f.t < (f.again ? 2.6 : 1.6) || f.all.length < 4) return;
     const all = [...f.all].sort((a, b) => a - b).slice(0, Math.min(f.all.length - 1, Math.ceil(f.all.length * 0.85))), each = all.reduce((s, v) => s + v, 0) / all.length;

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { Beat } from '../src/core/beat.js';
+import { Beat, SAVER } from '../src/core/beat.js';
 import { makeRng } from '../src/game/rules.js';
 
 const rng = makeRng(5);
@@ -29,4 +29,10 @@ assert.ok(rough(two.slice(150), 1000 / 144) < 0.2);
 const wild = screen(new Beat(), 12, 800, 0, { stray: 5.5 }), gap = [b.steady(two.at(-1).now + 4000)];
 for (const r of [one, two, wild]) { assert.ok(steps(r, 'at').every((d) => d >= 0)); assert.ok(r.every((x) => Math.abs(x.at - x.now) < 6)); }
 assert.ok(Math.abs(gap[0] - two.at(-1).now - 4000) < 2);
+
+// The battery saver never shows more than thirty a second, on any screen and before the beat is found too, and leaves the same time between them.
+for (const hz of [30, 60, 75, 90, 100, 120, 144, 165, 240]) {
+  const each = 1000 / hz, shown = []; for (const x of screen(new Beat(), each, 1200, 1000, { stray: Math.min(0.9, each * 0.1) })) if (!shown.length || x.at - shown.at(-1).at >= SAVER) shown.push(x);
+  const gaps = steps(shown, 't'), fps = 1000 / (gaps.reduce((a, d) => a + d, 0) / gaps.length); assert.ok(fps < 30.1 && fps >= 24.9, `${hz} Hz is saved to ${fps}`); assert.ok(gaps.every((d) => Math.abs(d - gaps[0]) < 0.01), `${hz} Hz is saved evenly`);
+}
 console.log('ok: a steady beat at 60 to 240 Hz, through missed frames, a change of screen and a long pause');

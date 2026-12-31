@@ -129,12 +129,12 @@ export class Game {
   }
   toTitleButtons() { const b = document.querySelector('.title [data-a=mute]'); if (b) b.innerHTML = this.ui.q('[data-a=mute]').innerHTML; }
 
-  openSettings(done) { this.ui.settings(this.save.settings, (k, v) => { this.save.settings[k] = v; if (k === 'quality') { this.save.eased = null; this.applyQuality(); } else { this.save.muted = false; this.applyVolume(); } this.persist(); }, done); }
+  openSettings(done) { this.ui.settings(this.save.settings, (k, v) => { this.save.settings[k] = v; if (k === 'saver') this.applyQuality(); else { this.save.muted = false; this.applyVolume(); } this.persist(); }, done); }
   applyVolume() { const s = this.save.settings; this.audio.setVolumes(this.save.muted ? 0 : s.music, this.save.muted ? 0 : s.sfx); this.ui.muted(this.save.muted); }
   /** Left to itself it starts with what this machine could manage last time, so that it doesn't stutter through the title again to find out. On another day it tries for one better: it may only have been hot, or busy. */
   applyQuality() {
-    const e = this.engine, q = this.save.settings.quality, was = this.save.eased, today = new Date().toDateString(), last = e.constructor.TIERS.length - 1; e.autoQuality = q === 'auto'; e.onEase = (tier) => { this.save.eased = { tier, day: today }; this.persist(); };
-    e.setTier(q === 'low' ? last : q === 'high' ? 0 : was ? clamp(was.tier - (was.day === today ? 0 : 1), 1, last) : 1);
+    const e = this.engine, { saver } = this.save.settings, was = this.save.eased, today = new Date().toDateString(), last = e.constructor.TIERS.length - 1; e.saver = saver; e.onEase = (tier) => { this.save.eased = { tier, day: today }; this.persist(); };
+    e.setTier(saver ? last : was ? clamp(was.tier - (was.day === today ? 0 : 1), 0, last) : 0);
   }
   toggleMute() { this.save.muted = !this.save.muted; this.applyVolume(); this.persist(); }
 

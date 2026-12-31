@@ -314,15 +314,12 @@ export class UI {
     const n = this.sign('Settings', `
       <label class="opt">Music<input type="range" min="0" max="100" value="${s.music * 100}" data-k="music"></label>
       <label class="opt">Effects<input type="range" min="0" max="100" value="${s.sfx * 100}" data-k="sfx"></label>
-      <div class="opt">Graphics<div class="seg">${['auto', 'high', 'low'].map((q) => `<button data-q="${q}" aria-pressed="${s.quality === q}">${q[0].toUpperCase() + q.slice(1)}</button>`).join('')}</div></div>
-      ${full.can() ? `<div class="opt">Full screen<div class="seg">${['Off', 'On'].map((t, i) => `<button data-f="${i}">${t}</button>`).join('')}</div></div>` : ''}
+      <button class="opt switch" role="switch" aria-checked="${s.saver}"><span>Battery saver<small>Simpler graphics, 30 fps</small></span><i></i></button>
       <div class="stack"><button class="btn" data-close>Done</button><button class="btn quiet" data-credits>Credits</button></div>`);
     const c = () => { this.audio.fx('click'); this.close(); onClose(); }; this.open(n, { onKey: c });
-    const sync = () => { if (!n.isConnected) { document.removeEventListener('fullscreenchange', sync); return; } n.querySelectorAll('[data-f]').forEach((b) => b.setAttribute('aria-pressed', full.on === !!+b.dataset.f)); }; sync(); document.addEventListener('fullscreenchange', sync); // it can be left with Escape too
-    n.querySelectorAll('[data-f]').forEach((b) => { b.onclick = () => { this.audio.fx('click'); full.set(!!+b.dataset.f); }; });
     n.querySelector('[data-credits]').onclick = () => { this.audio.fx('click'); this.credits(() => this.settings(s, onChange, onClose)); };
     n.querySelectorAll('input').forEach((i) => { const f = () => { i.style.setProperty('--v', i.value); }; f(); i.oninput = () => { f(); onChange(i.dataset.k, i.value / 100); }; i.onchange = () => this.audio.fx('coin'); });
-    n.querySelectorAll('[data-q]').forEach((b) => { b.onclick = () => { n.querySelectorAll('[data-q]').forEach((x) => x.setAttribute('aria-pressed', x === b)); this.audio.fx('click'); onChange('quality', b.dataset.q); }; });
+    const saver = n.querySelector('.switch'); saver.onclick = () => { const on = !s.saver; saver.setAttribute('aria-checked', on); this.audio.fx('click'); onChange('saver', on); };
     n.querySelector('[data-close]').onclick = c;
   }
 
