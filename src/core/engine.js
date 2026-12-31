@@ -7,7 +7,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { N8AOPass } from 'n8ao';
-import { PHONE, TOUCH, sideways } from './device.js';
+import { PHONE, TOUCH, upright } from './device.js';
 import { Beat } from './beat.js';
 import { thinner } from './far.js';
 import { Plate, Finish } from './plate.js';
@@ -362,8 +362,8 @@ export class Engine {
   }
 
   resize() {
-    if (sideways() && this.viewWidth) return; // it's behind the cover, and comes back the size it was
-    const w = Math.max(1, innerWidth), h = Math.max(1, innerHeight), d = Math.min(devicePixelRatio, this.q.dpr);
+    const away = upright(); if (away && this.viewWidth) return; // it's behind the cover, and comes back the size it was
+    const [w, h] = (away ? [innerHeight, innerWidth] /* as it'll be once the phone's turned */ : [innerWidth, innerHeight]).map((v) => Math.max(1, v)), d = Math.min(devicePixelRatio, this.q.dpr);
     this.stale = this.fresh = true; this.plate?.spoil();
     this.renderer.setPixelRatio(d);
     this.renderer.setSize(w, h, false);

@@ -9,7 +9,7 @@ import { VenueCache } from './world/stage.js';
 import { Effects } from './world/fx.js';
 import { Character, randomLook, agitate } from './world/character.js';
 import { UI } from './ui/ui.js';
-import { upright } from './ui/upright.js';
+import { sidewaysOnly } from './ui/turn.js';
 import { loading } from './ui/boot.js';
 import { CameraRig } from './game/camera.js';
 import { Game } from './game/game.js';
@@ -39,7 +39,7 @@ const COSTS = [53, 219, 99, 93, 19, 54, 91, 54, 5, 22, 51, 65, 52, 61, 63, 87, 4
 // guess for a first visit, like the rest of these. After that a phone goes by its own times too.
 const GRAPHICS = 2, LONGER = 3, costs = TOUCH ? COSTS.map((c, i) => (i < COSTS.length - GRAPHICS ? c : c * LONGER)) : COSTS;
 const WORDS = ['Mopping the floors', 'Polishing the porcelain', 'Seating the regulars', 'Delaying the flights', 'Filling the stands', 'Stacking the chips', 'Sealing the airlock', 'Refilling the soap', 'Holding the door'];
-const audio = new Audio(), ui = new UI(root, audio), boot = loading(root, costs, WORDS), cover = upright(root);
+const audio = new Audio(), ui = new UI(root, audio), boot = loading(root, costs, WORDS), cover = sidewaysOnly(root);
 
 async function main() {
   await boot.step();

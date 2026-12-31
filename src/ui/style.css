@@ -372,6 +372,8 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 30px;
 }
 @media (max-height: 520px) and (max-width: 740px) and (aspect-ratio > 17/20) { .gauge { width: 210px; margin-left: -90px; } .title .go { gap: 10px; } .btn.huge { padding-inline: 16px 18px; font-size: 21px; } .btn.endless { gap: 12px; } .title nav { flex-wrap: nowrap; } .title .link { gap: 4px; padding-inline: 4px 3px; font-size: 13px; } .title .link svg { width: 18px; height: 18px; } }
 @media (max-height: 350px) and (aspect-ratio > 17/20) { .title { gap: 7px; } .title h1 { font-size: 21vh; } .title .go .btn { min-height: 60px; } }
+/* a phone's own keyboard is up, and leaves room for the name and little else */
+@media (max-height: 240px) and (aspect-ratio > 17/20) { .sign:has(.post) { > header, .sum, .rank { display: none !important; } .body.more { mask-image: none; } } }
 /* Keep the timer and all ten round markers readable on short screens. */
 @media (orientation: portrait) and (max-width: 460px) {
   .hud .score em { right: calc(100% + 6px); font-size: 17px; padding: 6px 7px 3px; }
@@ -483,10 +485,10 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 30px;
     .stack { margin-top: 6px; } .stack .btn { padding-block: 11px 8px; }
   }
 }
-/* A phone held sideways: see upright.js. It turns the way his has to go, and he is on his feet again once it's up. */
+/* A phone held upright: see turn.js. It turns the way theirs has to go, and he lands on his feet in it. */
 .aside { position: fixed; inset: 0; z-index: 9; display: grid; place-content: center; justify-items: center; background: var(--ink); text-align: center; visibility: hidden; opacity: 0; transition: opacity .22s .16s, visibility 0s .38s; } .aside.on { visibility: visible; opacity: 1; transition: none; } /* it stays a moment, until what's behind it has turned as well */
-.aside i { display: grid; place-items: center; width: 74px; height: 132px; margin-bottom: 20px; border: 5px solid #a9b4c6; border-radius: 17px; animation: aside-turn 3.4s infinite; } .aside i svg { height: 84px; color: var(--yellow); transform-origin: 50% 96%; animation: aside-stand 3.4s infinite; }
-.aside b { font-weight: 900; font-size: 27px; line-height: 1; letter-spacing: -.03em; } .aside p { margin-top: 9px; font-size: 17px; color: #a9b4c6; }
-@keyframes aside-turn { 0% { transform: rotate(var(--way)); opacity: 0; } 7%, 20% { transform: rotate(var(--way)); opacity: 1; animation-timing-function: cubic-bezier(.45, 0, .3, 1.35); } 40%, 92% { transform: none; opacity: 1; } 100% { transform: none; opacity: 0; } }
-@keyframes aside-stand { 0%, 35% { transform: none; animation-timing-function: ease-out; } 40% { transform: scale(1.1, .88); animation-timing-function: cubic-bezier(.2, .8, .4, 1); } 47% { transform: translateY(-9%) scale(.95, 1.06); animation-timing-function: cubic-bezier(.6, 0, .8, .4); } 53% { transform: scale(1.06, .93); animation-timing-function: ease-out; } 58%, 100% { transform: none; } }
+.aside i { display: grid; place-items: center; width: 74px; height: 132px; margin-bottom: 20px; border: 5px solid #a9b4c6; border-radius: 17px; animation: aside-turn 3.4s infinite; } .aside i svg { height: 84px; color: var(--yellow); animation: aside-stand 3.4s infinite; }
+.aside b { font-weight: 900; font-size: min(27px, 7.4vw); line-height: 1; letter-spacing: -.03em; } .aside p { max-width: 292px; margin-top: 9px; font-size: 17px; color: #a9b4c6; text-wrap: balance; } .aside .btn { margin-top: 18px; }
+@keyframes aside-turn { 0% { transform: none; opacity: 0; } 7%, 20% { transform: none; opacity: 1; animation-timing-function: cubic-bezier(.45, 0, .3, 1.35); } 40%, 92% { transform: rotate(-90deg); opacity: 1; } 100% { transform: rotate(-90deg); opacity: 0; } }
+@keyframes aside-stand { 0%, 20% { transform: none; animation-timing-function: cubic-bezier(.45, 0, .3, 1.35); } 40% { transform: rotate(90deg) scale(.68, .54); animation-timing-function: cubic-bezier(.2, .8, .4, 1); } 47% { transform: translateX(7%) rotate(90deg) scale(.58, .65); animation-timing-function: cubic-bezier(.6, 0, .8, .4); } 53% { transform: rotate(90deg) scale(.65, .57); animation-timing-function: ease-out; } 58%, 100% { transform: rotate(90deg) scale(.62); } }
 @media (prefers-reduced-motion: reduce) { #ui *, #ui *::after, #ui *::before, .aside * { animation-duration: .01s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: .01s !important; } }

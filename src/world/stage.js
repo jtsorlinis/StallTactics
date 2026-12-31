@@ -167,9 +167,9 @@ export function buildStage(engine, rig, venues, venueName, puzzle) {
   // ---- the row
   const plateY = puzzle.quiet ? 1.805 : venueName === 'express' ? 2.04 : 2.1;
   const back = puzzle.quiet ? 0 : ({ airport: 0.123, orbital: 0.115, express: 0.075 })[venueName] ?? 0.041;
-  const bigPlates = () => puzzle.quiet ? 0.77 : engine.camera.aspect <= 0.85 ? Math.min(1.83, Math.max(1.12, (row + 0.9) * 96 / innerWidth)) : 1;
+  const bigPlates = () => puzzle.quiet ? 0.77 : engine.camera.aspect <= 0.85 ? Math.min(1.83, Math.max(1.12, (row + 0.9) * 96 / innerWidth)) : PHONE ? Math.min(1.4, Math.max(1, (row + 3.25) * 82 / innerWidth)) : 1;
   const loose = new Set(), free = (what, parts, on) => { if (on === loose.has(what)) return; if (on) loose.add(what); else loose.delete(what); loosen(engine, parts, on); }; // what's moving just now, of what doesn't as a rule
-  const hangAt = (big) => plateY + Math.max(0, big - 1) * PLATE / 2;
+  const hangAt = (big) => plateY + (Math.max(0, big - 1) - (engine.camera.aspect <= 0.85 ? 0 : 2 * Math.max(0, bigPlates() - 1)) /* on a phone's wide screen the bigger ones reach further down, since what's on the wall is just over them */) * PLATE / 2;
   const darkFeet = venueName === 'office' || venueName === 'airport';
   const print = new THREE.Color(darkFeet ? 0x123465 : v.accent);
   const lit = new THREE.Color(v.accent).multiplyScalar(1.45), slots = puzzle.slots.map((slot, i) => {

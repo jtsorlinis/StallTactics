@@ -255,7 +255,7 @@ export class Game {
     this.gone = setTimeout(() => { if (document.hidden) { this.lost(); return; } this.gone = 0; this.ui.menu('Lights out', '<p>The browser has switched the graphics off, most likely to save memory. The washrooms you’ve cleared are saved.</p>', [['Switch them back on', () => location.reload()]]); }, 4000);
   }
   back() { this.venues.relight(); if (this.gone) { clearTimeout(this.gone); return; } this.ui.close(); if (this.paused) { this.hold(false); this.pause(); } }
-  /** A phone has been turned on its side, or back again. Everything waits behind the cover meanwhile, and somebody who was choosing gets to say when he's ready. */
+  /** A phone has been turned upright, or back on its side. Everything waits behind the cover meanwhile, and somebody who was choosing gets to say when he's ready. */
   turned(away) { this.pointerCancel(); if (away && this.phase === 'choose') this.pause(); this.audio.muffle(away || this.paused); }
   /** The window has changed shape. */
   resized() {

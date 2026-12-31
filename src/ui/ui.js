@@ -4,7 +4,7 @@ import { LEVELS } from '../game/levels.js';
 import { VENUES } from '../world/venues.js';
 import { clamp, ease, lerp, smooth } from '../core/tween.js';
 import { NAME_MAX } from '../core/scores.js';
-import { keepUpright } from '../core/device.js';
+import { keepSideways } from '../core/device.js';
 import office from '../assets/venues/office.webp';
 import bar from '../assets/venues/bar.webp';
 import airport from '../assets/venues/airport.webp';
@@ -23,7 +23,7 @@ const precise = matchMedia('(pointer: fine)');
 /** The whole screen, where a browser lets a page have it. An iPhone doesn't, and a game opened from the home screen has it already. */
 export const full = {
   get on() { return !!document.fullscreenElement; }, can: () => !!document.fullscreenEnabled && (full.on || !matchMedia('(display-mode: fullscreen)').matches),
-  set: (on) => (on ? document.documentElement.requestFullscreen({ navigationUI: 'hide' }).then(keepUpright) : document.exitFullscreen()).catch(() => {}),
+  set: (on) => (on ? document.documentElement.requestFullscreen({ navigationUI: 'hide' }).then(keepSideways) : document.exitFullscreen()).catch(() => {}),
 };
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 const stars = (n) => `<span class="s" role="img" aria-label="${n} of 3 stars">${[0, 1, 2].map((i) => ICON.star.replace('<svg', `<svg class="${i < n ? 'got' : ''}"`)).join('')}</span>`;
