@@ -52,12 +52,18 @@ html, body { height: 100%; margin: 0; overflow: hidden; background: #0d1420; }
 .boot p > * { grid-area: 1 / 1; } .boot p span { opacity: 0; } .boot p span, .boot p span i { display: block; will-change: transform, opacity; } /* two boxes again: one comes in, the other goes out */
 .boot p strong { font-weight: inherit; font-size: 1.2em; color: #fff; animation: boot-in .3s .12s backwards, boot-beckon 1.5s .5s ease-in-out infinite; } .boot p em { max-width: min(26em, 86vw); font-style: normal; white-space: normal; text-align: center; text-wrap: balance; }
 .boot.ready { cursor: pointer; } .boot.off .men s { animation: none; } /* nothing is on its way any more */
+/* On a phone held upright. It can be played like that, but a row is all width. */
+.boot .sideways { display: none; position: absolute; left: 0; right: 0; bottom: max(9%, env(safe-area-inset-bottom) + 18px); align-items: center; justify-content: center; gap: 20px; font-size: 16px; line-height: 1.3; color: #a9b4c6; }
+.boot .sideways b { display: block; margin-bottom: 1px; font-size: 19px; color: #fff; } .boot .sideways span { max-width: 224px; text-wrap: balance; }
+.boot .sideways i { flex: none; box-sizing: border-box; width: 30px; height: 54px; margin: 0 12px; border: 3px solid #ffc400; border-radius: 7px; animation: boot-turn 3.4s infinite; will-change: transform; }
+@media (orientation: portrait) and (pointer: coarse) and (max-width: 599px) { .boot:not(.off) .sideways { display: flex; } }
+@keyframes boot-turn { 0%, 22% { transform: none; animation-timing-function: cubic-bezier(.45, 0, .3, 1.35); } 42%, 84% { transform: rotate(-90deg); animation-timing-function: ease-in-out; } 100% { transform: none; } }
 .boot .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 @keyframes boot-wait { 0%, 60%, 100% { opacity: 1; } 30% { opacity: .6; } }
 @keyframes boot-swell { to { transform: translateX(-25%); } }
 @keyframes boot-bubble { 0% { transform: translateY(0) scale(.5); opacity: 0; } 20%, 75% { opacity: 1; } 100% { transform: translateY(calc(var(--h) * -.3)) scale(1); opacity: 0; } }
 @keyframes boot-in { from { transform: translateY(.5em); opacity: 0; } } @keyframes boot-beckon { 50% { opacity: .5; } }
-@media (prefers-reduced-motion: reduce) { .boot, .boot * { animation: none !important; transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { .boot, .boot * { animation: none !important; transition: none !important; } .boot .sideways i { transform: rotate(-90deg); } }
 </style>
 </head>
 <body>
@@ -77,6 +83,7 @@ html, body { height: 100%; margin: 0; overflow: hidden; background: #0d1420; }
 </div>
 <p aria-hidden="true"></p>
 <noscript><p class="on"><em>This game needs JavaScript, which is turned off here.</em></p></noscript>
+<div class="sideways"><i></i><span><b>Better sideways</b>Turn your phone for a bigger view, or play like this.</span></div>
 <span class="sr">Loading</span>
 </div>
 </div>

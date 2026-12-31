@@ -4,7 +4,7 @@ import { LEVELS } from '../game/levels.js';
 import { VENUES } from '../world/venues.js';
 import { clamp, ease, lerp, smooth } from '../core/tween.js';
 import { NAME_MAX } from '../core/scores.js';
-import { keepSideways } from '../core/device.js';
+import { view } from '../core/device.js';
 import office from '../assets/venues/office.webp';
 import bar from '../assets/venues/bar.webp';
 import airport from '../assets/venues/airport.webp';
@@ -23,7 +23,7 @@ const precise = matchMedia('(pointer: fine)');
 /** The whole screen, where a browser lets a page have it. An iPhone doesn't, and a game opened from the home screen has it already. */
 export const full = {
   get on() { return !!document.fullscreenElement; }, can: () => !!document.fullscreenEnabled && (full.on || !matchMedia('(display-mode: fullscreen)').matches),
-  set: (on) => (on ? document.documentElement.requestFullscreen({ navigationUI: 'hide' }).then(keepSideways) : document.exitFullscreen()).catch(() => {}),
+  set: (on) => (on ? document.documentElement.requestFullscreen({ navigationUI: 'hide' }) : document.exitFullscreen()).catch(() => {}),
 };
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 const stars = (n) => `<span class="s" role="img" aria-label="${n} of 3 stars">${[0, 1, 2].map((i) => ICON.star.replace('<svg', `<svg class="${i < n ? 'got' : ''}"`)).join('')}</span>`;
@@ -51,11 +51,13 @@ export class UI {
   theme(name) { const s = VENUES[name].sign, r = document.documentElement.style; r.setProperty('--sign-bg', s.bg); r.setProperty('--sign-fg', s.fg); r.setProperty('--accent', VENUES[name].accent); r.setProperty('--star', starOn(name)); }
   /** `long` is a row that an upright phone can only show small. */
   choosing(on, long = false) { this.hud.classList.toggle('choosing', on); this.hud.classList.toggle('long', long); if (!on) this.aim(null); }
+  /** How much of the screen, in from either end, is no good for anything that matters: that's where a phone on its side has its camera. */
+  side() { return this.q('.col.left').offsetLeft; }
   /** The part of an upright screen that's free for the room, from and to how many pixels down: between the timer and the chips, however many of those there are, or once there are figures to read, between the ones over the row and the verdict. */
   free() {
     const from = (n) => { let y = 0; for (; n; n = n.offsetParent) y += n.offsetTop; return y; }, to = (n) => from(n) + n.offsetHeight;
     if (this.marks && this.v) return [to(this.labels.firstElementChild) + 6 + Math.max(...this.marks.map((m) => m.h)), from(this.v)];
-    return [to(this.q('.gauge')), to(this.q('.inplay')) - (innerWidth > 700 ? 56 : innerHeight > 760 ? 90 : 45)];
+    return [to(this.q('.gauge')), to(this.q('.inplay')) - (view.w > 700 ? 56 : view.h > 760 ? 90 : 45)];
   }
   /** On a small row, confirm the target just above the fingertip. Or if it's to be `over` the number, which is that many pixels across, that itself seems to light up. */
   aim(p, i, blocked = false, over = 0) {
@@ -64,7 +66,7 @@ export class UI {
     const label = String(i + 1);
     b.classList.toggle('blocked', blocked); b.classList.toggle('over', over > 0); if (over) b.style.setProperty('--s', `${Math.max(34, over * 1.06).toFixed(1)}px`);
     if (b.textContent !== label) b.textContent = label;
-    b.style.transform = `translate(${clamp(p.x, 24, innerWidth - 24).toFixed(1)}px,${p.y.toFixed(1)}px) translate(-50%, ${over ? -50 : -100}%)`;
+    b.style.transform = `translate(${clamp(p.x, 24, view.w - 24).toFixed(1)}px,${p.y.toFixed(1)}px) translate(-50%, ${over ? -50 : -100}%)`;
   }
   showHud(on) { this.hud.classList.toggle('on', on); if (!on) this.choosing(false); this.reach(); }
   /** Keeps Tab, and anything reading the page aloud, to what can be used now: the open sign if there is one, and never a HUD that's off screen. */
@@ -156,7 +158,7 @@ export class UI {
       return { i, node };
     });
     return (k, project, slotPx) => {
-      const size = Math.max(18, Math.min(56, slotPx * 0.68, innerHeight * 0.078));
+      const size = Math.max(18, Math.min(56, slotPx * 0.68, view.h * 0.078));
       for (const { i, node } of items) {
         if (k === 1) { node.remove(); continue; }
         const p = project(i), up = clamp(k / 0.21);
@@ -186,15 +188,15 @@ export class UI {
   }
   /** Remeasure on rotation. The slot spacing and the space above the row can both change. */
   sizePins(slotPx) {
-    const w = Math.floor(Math.min(68, clamp(innerHeight * 0.13 - 34, 36, 68), slotPx < 66 ? Math.min(55, slotPx - 7) : slotPx - 10)); // with room between them for the rings round the best one and his own
+    const w = Math.floor(Math.min(68, clamp(view.h * 0.13 - 34, 36, 68), slotPx < 66 ? Math.min(55, slotPx - 7) : slotPx - 10)); // with room between them for the rings round the best one and his own
     this.labels.style.cssText = `--w:${w}px;--f:${Math.max(10.5, w * 0.31).toFixed(1)}px`;
     for (const m of this.marks) m.n.classList.toggle('tight', w < 56);
     const top = this.hud.querySelectorAll('.place, .lives, .score, .score em:not(.off), .tools');
     const l = this.labels.firstElementChild;
-    this.above = [{ x: innerWidth / 2, w: l.offsetWidth / 2 + 6, y: l.offsetTop + l.offsetHeight + 6 }];
+    this.above = [{ x: view.w / 2, w: l.offsetWidth / 2 + 6, y: l.offsetTop + l.offsetHeight + 6 }];
     for (const n of top) {
       const r = n.getBoundingClientRect();
-      if (r.bottom > innerHeight / 2 || getComputedStyle(n).getPropertyValue('--clear-pins')) continue;
+      if (r.bottom > view.h / 2 || getComputedStyle(n).getPropertyValue('--clear-pins')) continue;
       this.above.push({ x: r.x + r.width / 2, w: r.width / 2 + 4, y: r.bottom + 6 });
     }
     for (const m of this.marks) { m.w = m.n.offsetWidth / 2; m.h = m.n.offsetHeight; }
@@ -215,7 +217,7 @@ export class UI {
       }
       // Bring each in with its plate. Even a cramped final layout must
       // show the complete read-out once the camera has settled.
-      const side = Math.min(p.x, innerWidth - p.x) - m.w;
+      const side = Math.min(p.x, view.w - p.x) - m.w;
       const clear = smooth(19, 4, y - p.y);
       m.n.style.opacity = smooth(-2, 4, side) * Math.max(settled, clear);
       m.n.style.transform = `translate(${p.x.toFixed(1)}px, ${y.toFixed(1)}px) translateY(-100%)`;
@@ -243,10 +245,10 @@ export class UI {
       // wrap above the tally and the player is framed in the middle.
       const a = from.getBoundingClientRect(), b = to.getBoundingClientRect();
       const top = v.getBoundingClientRect().top, tools = this.q('.tools').getBoundingClientRect();
-      const x0 = clamp(Math.max(a.left + a.width / 2, innerWidth * 0.67), 58, innerWidth - 58);
+      const x0 = clamp(Math.max(a.left + a.width / 2, view.w * 0.67), 58, view.w - 58);
       const x1 = b.left + b.width / 2, y1 = b.top + b.height / 2;
       // Where there are buttons under the score, go up to the left of them and turn in towards it, and not through them.
-      const end = tools.top < innerHeight / 2 && innerHeight > 520 ? tools.left - 46 : x1;
+      const end = tools.top < view.h / 2 && view.h > 520 ? tools.left - 46 : x1;
       const n = el(`<div class="flyer" aria-hidden="true">+${fmt(gain)}</div>`);
       this.root.append(n);
       const way = [[x0, top - 19], [end, lerp(top, y1, 0.36)], [end, y1], [x1, y1]], curve = (t, k) => { const u = 1 - t; return u * u * u * way[0][k] + 3 * u * u * t * way[1][k] + 3 * u * t * t * way[2][k] + t * t * t * way[3][k]; };
@@ -273,7 +275,7 @@ export class UI {
     const v = el(`<div class="veil ${side ? 'side' : ''} ${cls}" role="dialog" aria-modal="true"></div>`), body = node.querySelector('.body'); v.setAttribute('aria-label', node.querySelector('h2')?.textContent ?? ''); v.append(node); this.root.append(v);
     this.modal = { v, onKey, side, from, at: performance.now() }; this.reach();
     ((precise.matches && v.querySelector('[data-focus]')) || v.querySelector('.btn') || v.querySelector('button'))?.focus({ preventScroll: true, focusVisible: false });
-    const more = () => body.classList.toggle('more', body.scrollHeight - body.clientHeight - body.scrollTop > 6); if (body) { body.addEventListener('scroll', more, { passive: true }); new ResizeObserver(more).observe(body); for (const c of body.children) new ResizeObserver(more).observe(c); } // whether there's more of it to scroll to
+    const more = () => body.classList.toggle('more', body.scrollHeight - body.clientHeight - body.scrollTop > 6); if (body) { body.addEventListener('scroll', more, { passive: true }); body.addEventListener('animationend', more); /* what slides in sticks out until it has landed */ new ResizeObserver(more).observe(body); for (const c of body.children) new ResizeObserver(more).observe(c); } // whether there's more of it to scroll to
     return v;
   }
   /** True once a full-screen menu has settled over the scene. */
@@ -379,7 +381,7 @@ export class UI {
   /** The vertical space left for him, before any slide-in transforms. */
   titleGap() {
     const lede = this.t?.querySelector('.lede'), go = this.t?.querySelector('.go');
-    return lede && go ? [(lede.offsetTop + lede.offsetHeight) / innerHeight, go.offsetTop / innerHeight] : [0.32, 0.71];
+    return lede && go ? [(lede.offsetTop + lede.offsetHeight) / view.h, go.offsetTop / view.h] : [0.32, 0.71];
   }
   /** Where his head is on the title, and how big. Only written when it has moved enough to matter, since the whole shade is painted again. */
   halo(x, y, r) { const t = this.t, h = this.haloAt; if (!t || (h?.t === t && Math.max(Math.abs(h.x - x), Math.abs(h.y - y), Math.abs(h.r - r)) < r * 0.12)) return; this.haloAt = { t, x, y, r }; for (const [k, v] of [['--hx', x], ['--hy', y], ['--hr', r]]) t.style.setProperty(k, `${v.toFixed(1)}px`); }

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { glowTexture, waveTexture, sparkTexture, gloryTexture, drawMan, FONT, ADD, OVER } from './kit.js';
 import { cachedCanvas } from '../core/textures.js';
 import { clamp, damp, lerp } from '../core/tween.js';
-import { PHONE } from '../core/device.js';
+import { PHONE, view } from '../core/device.js';
 import { ROOM } from '../core/plate.js';
 import { buildSmoke, readySmoke } from './smoke.js';
 import { DROP_LIMIT, liquid, spray } from './splash.js';
@@ -105,9 +105,9 @@ export class Effects {
    * has no room, and goes, sooner than show half of itself behind a button.
    */
   tuck(b, w, h, dt) {
-    const p = b.s.position, e = this.camera.matrixWorld.elements, q = W.copy(p).applyMatrix4(this.camera.matrixWorldInverse), px = (innerHeight * this.camera.projectionMatrix.elements[5]) / (-2 * q.z); q.copy(p).project(this.camera);
-    const x = (0.5 + q.x / 2) * innerWidth, end = (0.5 - q.y / 2) * innerHeight, half = (w * px) / 2 + 9, top = end - h * px - 9; let down = 0, side = 0;
-    for (const [l, t, r, u] of this.corners) if (x - half < r && x + half > l && top < u && end > t) { down = Math.max(down, u - top); side = l + r > innerWidth ? Math.min(side, l - x - half) : Math.max(side, r - x + half); }
+    const p = b.s.position, e = this.camera.matrixWorld.elements, q = W.copy(p).applyMatrix4(this.camera.matrixWorldInverse), px = (view.h * this.camera.projectionMatrix.elements[5]) / (-2 * q.z); q.copy(p).project(this.camera);
+    const x = (0.5 + q.x / 2) * view.w, end = (0.5 - q.y / 2) * view.h, half = (w * px) / 2 + 9, top = end - h * px - 9; let down = 0, side = 0;
+    for (const [l, t, r, u] of this.corners) if (x - half < r && x + half > l && top < u && end > t) { down = Math.max(down, u - top); side = l + r > view.w ? Math.min(side, l - x - half) : Math.max(side, r - x + half); }
     const low = down / (0.4 * h * px), wide = Math.abs(side) / (0.36 * w * px), least = Math.min(low, wide); b.room = least < (b.room === false ? 0.85 : 1); if (!b.room) return;
     const to = [wide < low ? side / px : 0, wide < low ? 0 : -down / px]; b.off = b.off ? b.off.map((v, i) => damp(v, to[i], 12, dt)) : to;
     for (let i = 0; i < 3; i++) p.setComponent(i, p.getComponent(i) + e[i] * b.off[0] + e[4 + i] * b.off[1]);

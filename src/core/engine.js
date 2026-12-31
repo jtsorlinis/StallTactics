@@ -7,7 +7,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { N8AOPass } from 'n8ao';
-import { PHONE, TOUCH, upright } from './device.js';
+import { PHONE, TOUCH, view } from './device.js';
 import { Beat } from './beat.js';
 import { thinner } from './far.js';
 import { Plate, Finish } from './plate.js';
@@ -321,6 +321,8 @@ export class Engine {
     this.idle = false; // set by an updater when there's no need to draw this time
     this.cold = null; // while things are being got ready to draw
     addEventListener('resize', () => this.resize());
+    // An iPhone says it has been turned before the page has its new size, and what it says of the window can be out of date even then. The canvas itself never is, so it has the last word, or the picture would stay stretched until the next turn.
+    new ResizeObserver(() => { if (canvas.clientWidth !== view.w || canvas.clientHeight !== view.h) this.resize(); }).observe(canvas);
     document.addEventListener('visibilitychange', () => { this.stale = true; });
     // A phone short of memory may take the graphics away, and give them back when it can. three.js puts nearly everything back itself.
     canvas.addEventListener('webglcontextlost', () => this.onLost());
@@ -362,8 +364,7 @@ export class Engine {
   }
 
   resize() {
-    const away = upright(); if (away && this.viewWidth) return; // it's behind the cover, and comes back the size it was
-    const [w, h] = (away ? [innerHeight, innerWidth] /* as it'll be once the phone's turned */ : [innerWidth, innerHeight]).map((v) => Math.max(1, v)), d = Math.min(devicePixelRatio, this.q.dpr);
+    const { clientWidth, clientHeight } = this.renderer.domElement, w = Math.max(1, clientWidth), h = Math.max(1, clientHeight), d = Math.min(devicePixelRatio, this.q.dpr);
     this.stale = this.fresh = true; this.plate?.spoil();
     this.renderer.setPixelRatio(d);
     this.renderer.setSize(w, h, false);
@@ -377,8 +378,8 @@ export class Engine {
     this.fx.uAspect.value = w / h;
     // A change of render scale leaves both the framing and the spot
     // under a held finger alone. A change of viewport invalidates both.
-    if (w !== this.viewWidth || h !== this.viewHeight) {
-      this.viewWidth = w; this.viewHeight = h;
+    if (w !== view.w || h !== view.h) {
+      view.w = w; view.h = h;
       this.onResize(w, h);
     }
   }
@@ -389,20 +390,29 @@ export class Engine {
    * Has every shader the scene will need made now, hidden things and all, side by side in the background. Left to itself each is made when it's first seen, and the game
    * stops for it. It's done as if drawing to a texture, since that's where the picture goes first and a shader is made to suit where it draws. Nothing is drawn until they're done.
    */
-  warm(work = this.cold?.work ?? null) { const r = this.renderer; r.setRenderTarget(this.stamp); r.compile(this.scene, this.camera); r.setRenderTarget(null); this.finish?.warm(); this.cold = { since: performance.now(), sent: null, work, thin: thinner(this.scene) }; } // `work`: something to get on with meanwhile, so many milliseconds at a time, that has to be finished before anything is drawn. It says whether any is left
-  /** Whether everything can be drawn without a stop. Asking moves it along: once the shaders are made there's a rehearsal, and once the graphics card has finished with that, it's ready. */
-  warmed() {
+  warm(work = this.cold?.work ?? null) { const r = this.renderer; r.setRenderTarget(this.stamp); r.compile(this.scene, this.camera); r.setRenderTarget(null); this.finish?.warm(); this.cold = { since: performance.now(), made: 0, of: 1, share: 0, rehearsal: null, sent: null, work, thin: thinner(this.scene) }; } // `work`: something to get on with meanwhile, so many milliseconds at a time, that has to be finished before anything is drawn. It says whether any is left
+  /**
+   * Whether everything can be drawn without a stop. Asking moves it along: once the shaders are made there's a rehearsal, and once the graphics card has finished with that, it's ready.
+   * `slowly` has the rehearsal done a bit at a time as well, for a loading screen that wants to show how it's going: see `readiness`. Nothing else in the scene may change until it's over.
+   */
+  warmed(slowly = false) {
     const c = this.cold, gl = this.renderer.getContext(); if (!c) return true;
-    const late = performance.now() - c.since > 6000 || gl.isContextLost(); // whatever has gone wrong, it's better to carry on
+    const { programs } = this.renderer.info, made = c.rehearsal ? c.made : programs.filter((p) => p.isReady()).length; if (made > c.made) { c.made = made; c.since = performance.now(); } c.of = programs.length;
+    const late = performance.now() - c.since > 6000 || gl.isContextLost(); // nothing has come of it for so long that whatever has gone wrong, it's better to carry on
     gl.getError(); // Chrome only hears how things are getting on when it's made to ask the graphics card something, and with nothing being drawn there's nothing else to ask
-    const making = !late && !c.sent && this.renderer.info.programs.some((p) => !p.isReady());
+    const making = !late && !c.rehearsal && made < programs.length;
     for (const k of ['thin', 'work']) if (c[k]) { if (c[k](late ? Infinity : making ? 30 : 150)) return false; c[k] = null; } // in short goes while there are shaders to wait for, and then in long ones
-    if (!c.sent) { if (making) return false; this.rehearse(); c.sent = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); return false; }
+    if (!c.sent) { if (making) return false; c.rehearsal ??= this.rehearse(slowly); let go; const till = performance.now() + 40; do { go = c.rehearsal.next(); gl.getError(); } while (!go.done && performance.now() < till); if (!go.done) { c.share = go.value; return false; } c.sent = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); return false; }
     if (!late && gl.getSyncParameter(c.sent, gl.SYNC_STATUS) !== gl.SIGNALED) return false;
     gl.deleteSync(c.sent); this.cold = null; return true;
   }
-  /** Draws every last thing, hidden or behind the camera, the size of a stamp: what a graphics card only sees to when it first draws something is then out of the way. */
-  rehearse() {
+  /** How far that has got: up to 1 while the shaders are being made, up to 2 while what's left of the other work is done, up to 3 in the rehearsal, and 3 when it's only for the graphics card to finish. */
+  get readiness() { const c = this.cold; return !c || c.sent ? 3 : c.rehearsal ? 2 + c.share : c.made < c.of ? c.made / c.of : c.thin || c.work ? 1 : 2; }
+  /**
+   * Draws every last thing, hidden or behind the camera, the size of a stamp: what a graphics card only sees to when it first draws something is then out of the way.
+   * If it's to go `slowly` that's a few shaders at a time, since it's for each of those that there's something to see to. It says what share of it is done after every few.
+   */
+  *rehearse(slowly) {
     const r = this.renderer, undo = [], set = (o, k, v) => { const was = o[k]; o[k] = v; undo.push(() => { o[k] = was; }); };
     this.scene.traverse((o) => { if (o.isLight) return; if (!o.visible) set(o, 'visible', true); if (o.frustumCulled) set(o, 'frustumCulled', false); if (o.isInstancedMesh && !o.count) set(o, 'count', 1); });
     // Rehearsal samples the floor before its first reflection. After a resize,
@@ -410,9 +420,12 @@ export class Engine {
     // using the previous dimensions and leave the framebuffer incomplete.
     r.initRenderTarget(this.mirrorRT); this.scene.updateMatrixWorld(); if (this.plate) { r.initRenderTarget(this.plate.target); this.camera.layers.enableAll(); }
     const { samples } = this.ao.beautyRenderTarget; if (this.grain.samples !== samples) { this.grain.samples = samples; this.grain.dispose(); }
-    r.shadowMap.autoUpdate = true; for (const to of samples ? [this.stamp, this.grain] : [this.stamp]) { r.setRenderTarget(to); r.render(this.scene, this.camera); r.shadowMap.autoUpdate = false; } r.setRenderTarget(null);
+    const lots = new Map(), layers = []; this.scene.traverse((o) => { if (!o.material) return; layers.push([o, o.layers.mask]); const by = r.properties.get([o.material].flat()[0]).currentProgram ?? null; if (lots.has(by)) lots.get(by).add(o); else lots.set(by, new Set([o])); });
+    const each = [...lots.values()], goes = slowly ? Math.ceil(each.length / 4) : 1, to = samples ? [this.stamp, this.grain] : [this.stamp], whole = goes * (to.length + 1); let gone = 0;
+    const inGoes = function* (draw) { for (let k = 0; k < goes; k++) { if (goes > 1) { const now = each.slice(k * 4, k * 4 + 4); for (const [o, mask] of layers) o.layers.mask = now.some((lot) => lot.has(o)) ? mask : 0; } draw(); if (slowly && ++gone < whole) yield gone / whole; } for (const [o, mask] of layers) o.layers.mask = mask; };
+    for (const at of to) yield* inGoes(() => { r.shadowMap.autoUpdate = at === to[0]; r.setRenderTarget(at); r.render(this.scene, this.camera); r.setRenderTarget(null); }); r.shadowMap.autoUpdate = false;
     // Then as they're drawn for whoever has been caught out: by themselves, with no lamps, for which three.js makes other shaders. Whichever of them it turns out to be, smoke, bubbles and all, it's been done. A bubble is new when it's needed, and keeps to the shader it's first drawn with, so here each has a new material.
-    const { haze, said } = this; this.haze = []; this.said = []; this.scene.traverse((o) => { if (o.isLight) set(o, 'visible', false); else if (o.isSprite) { const m = o.material.clone(); set(o, 'material', m); undo.push(() => m.dispose()); this.said.push(o); } else if (o.userData.veil) this.haze.push(o); }); this.drawThem([this.scene]); this.haze = haze; this.said = said;
+    const { haze, said } = this; this.haze = []; this.said = []; this.scene.traverse((o) => { if (o.isLight) set(o, 'visible', false); else if (o.isSprite) { const m = o.material.clone(); set(o, 'material', m); undo.push(() => m.dispose()); this.said.push(o); } else if (o.userData.veil) this.haze.push(o); }); yield* inGoes(() => this.drawThem([this.scene])); this.haze = haze; this.said = said;
     for (const f of undo) f(); this.fresh = true; if (this.plate) this.plate.rest();
   }
 
@@ -584,8 +597,8 @@ export class Engine {
 
   project(v, out = {}) {
     const p = v.clone().project(this.camera);
-    out.x = (p.x * 0.5 + 0.5) * innerWidth;
-    out.y = (-p.y * 0.5 + 0.5) * innerHeight;
+    out.x = (p.x * 0.5 + 0.5) * view.w;
+    out.y = (-p.y * 0.5 + 0.5) * view.h;
     return out;
   }
 }

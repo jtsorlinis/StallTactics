@@ -11,7 +11,7 @@ import { box, plane, plateMaterial, numberPlate, std, glow, drawMan, footprints,
 import { leak } from './neon.js';
 import { bakeSome, bakeNone } from '../core/textures.js';
 import { damp } from '../core/tween.js';
-import { PHONE } from '../core/device.js';
+import { PHONE, view } from '../core/device.js';
 import { sortOut, loosen } from '../core/plate.js';
 import { SLOT, layOut } from './row.js';
 
@@ -72,7 +72,7 @@ export function buildStage(engine, rig, venues, venueName, puzzle) {
     mid: (t) => t * row,
     far: (t) => -dir * (past + (1 - t) * 1.0),
     /** What's in the picture of the wall between the way out and the far end of the row, measured from the middle: how far it goes towards the door, and how far the other way. And where the way out is. */
-    upright, clear: !upright || (innerHeight - 262) / Math.min(innerWidth * 0.256, innerWidth / (Math.abs(exitX) + 0.35 + row / 2)) > 3.84 /* whether there's room in the picture for what's over the numbers, or it'd be cut off by the timer */, near: Math.abs(exitX) - 0.28, end: upright ? row / 2 + 0.08 : -dir * farWall, exitX,
+    upright, clear: !upright || (view.h - 262) / Math.min(view.w * 0.256, view.w / (Math.abs(exitX) + 0.35 + row / 2)) > 3.84 /* whether there's room in the picture for what's over the numbers, or it'd be cut off by the timer */, near: Math.abs(exitX) - 0.28, end: upright ? row / 2 + 0.08 : -dir * farWall, exitX,
     /** Somewhere near `x` on the wall for words `w` wide, where they can be read: clear of the bubbles over a man on his way out or in, of the way out, and of any others. */
     legible: (x, w) => {
       const over = (q, [at, wide], gap) => Math.max(0, (w + wide) / 2 + gap - Math.abs(q - at)), lo = upright && dir > 0 ? -ctx.end : left + 0.2, hi = upright && dir < 0 ? ctx.end : right - 0.2; let best = x, least = 1e9;
@@ -167,7 +167,7 @@ export function buildStage(engine, rig, venues, venueName, puzzle) {
   // ---- the row
   const plateY = puzzle.quiet ? 1.805 : venueName === 'express' ? 2.04 : 2.1;
   const back = puzzle.quiet ? 0 : ({ airport: 0.123, orbital: 0.115, express: 0.075 })[venueName] ?? 0.041;
-  const bigPlates = () => puzzle.quiet ? 0.77 : engine.camera.aspect <= 0.85 ? Math.min(1.83, Math.max(1.12, (row + 0.9) * 96 / innerWidth)) : PHONE ? Math.min(1.4, Math.max(1, (row + 3.25) * 82 / innerWidth)) : 1;
+  const bigPlates = () => puzzle.quiet ? 0.77 : engine.camera.aspect <= 0.85 ? Math.min(1.83, Math.max(1.12, (row + 0.9) * 96 / view.w)) : PHONE ? Math.min(1.4, Math.max(1, (row + 3.25) * 82 / view.w)) : 1;
   const loose = new Set(), free = (what, parts, on) => { if (on === loose.has(what)) return; if (on) loose.add(what); else loose.delete(what); loosen(engine, parts, on); }; // what's moving just now, of what doesn't as a rule
   const hangAt = (big) => plateY + (Math.max(0, big - 1) - (engine.camera.aspect <= 0.85 ? 0 : 2 * Math.max(0, bigPlates() - 1)) /* on a phone's wide screen the bigger ones reach further down, since what's on the wall is just over them */) * PLATE / 2;
   const darkFeet = venueName === 'office' || venueName === 'airport';

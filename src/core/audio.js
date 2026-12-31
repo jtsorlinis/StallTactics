@@ -154,7 +154,7 @@ export class Audio {
       case 'click': T(520, t, 0.07, { type: 'triangle', g: 0.28, to: 760 }); N(t, 0.03, { f: 3000, g: 0.14 }); break;
       case 'pick': T(330, t, 0.1, { type: 'triangle', g: 0.25, to: 660, send: 0.3 }); T(660, t + 0.06, 0.14, { type: 'triangle', g: 0.18, send: 0.3 }); break;
       case 'blocked': T(150, t, 0.12, { type: 'square', g: 0.1, lp: 900 }); T(120, t + 0.11, 0.16, { type: 'square', g: 0.1, lp: 800 }); break;
-      case 'step': N(t, 0.07, { f: 420 + Math.random() * 160, q: 1.4, g: 0.85 * (x || 1), send: 0.35 }); N(t, 0.025, { f: 2600, q: 2, g: 0.26 * (x || 1), send: 0.3 }); break;
+      case 'step': N(t, 0.07, { f: 420 + Math.random() * 160, q: 1.4, g: 0.51 * (x || 1), send: 0.35 }); N(t, 0.025, { f: 2600, q: 2, g: 0.156 * (x || 1), send: 0.3 }); break;
       case 'door': T(170, t, 0.5, { type: 'sawtooth', g: 0.05, to: 320, lp: 900, send: 0.5 }); N(t, 0.4, { f: 300, to: 700, g: 0.26, send: 0.4 }); break;
       case 'shut': N(t, 0.14, { type: 'lowpass', f: 420, g: 0.4, send: 0.6 }); T(82, t, 0.16, { g: 0.3, to: 50 }); break;
       case 'trickle': for (let i = 0; i < 26; i++) { const q = t + i * 0.052 + Math.random() * 0.03; T(700 + Math.random() * 900, q, 0.05, { g: 0.018 + Math.random() * 0.018, to: 500 + Math.random() * 500, send: 0.5 }); } N(t, 1.5, { f: 2400, q: 0.8, g: 0.035, a: 0.15, send: 0.4 }); break;

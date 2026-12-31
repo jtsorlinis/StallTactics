@@ -3,6 +3,7 @@
   --ink: #0d1420; --paper: #fbfaf5; --line: #d9d5c8; --yellow: #ffc400; --deep: #b78300; --go: #18a957; --stop: #e5352b;
   --sign-bg: #1c4fa1; --sign-fg: #fff; --accent: #ffc400;
   --pad: clamp(12px, 1.8vw, 26px);
+  /* Heights are in dvh throughout, never vh: an iPhone measures vh as if the address bar were out of the way, and sideways the bar is a sixth of the screen */
   /* the same margin on each side, or more where the screen has a notch, a rounded corner or a home bar in the way */
   --pt: max(var(--pad), env(safe-area-inset-top)); --pr: max(var(--pad), env(safe-area-inset-right)); --pb: max(var(--pad), env(safe-area-inset-bottom)); --pl: max(var(--pad), env(safe-area-inset-left));
   --spring: cubic-bezier(.3, 1.6, .5, 1); --out: cubic-bezier(.2, 1, .3, 1);
@@ -76,7 +77,7 @@ i, em { font-style: normal; }
 .score b.bump, .score em.bump { animation: bump .4s; }
 .score em { position: absolute; right: calc(100% + 10px); top: 50%; display: grid; justify-items: center; padding: 8px 12px 5px; translate: 0 -50%; border-radius: 10px; background: var(--yellow); color: var(--ink); font-weight: 900; font-size: 24px; line-height: 1; white-space: nowrap; box-shadow: 0 5px 14px rgb(0 0 0 / .3); transition: opacity .25s, transform .35s var(--spring); }
 .score em small { margin-top: 2px; font-size: 12.5px; font-weight: 800; } .score em.off { opacity: 0; transform: scale(.4); }
-.flyer { position: absolute; left: 0; top: 0; translate: -50% -50%; white-space: nowrap; font-weight: 900; font-size: clamp(23px, min(7vw, 6vh), 34px); line-height: 1; letter-spacing: -.03em; color: var(--yellow); text-shadow: 0 2px 0 var(--ink), 0 4px 14px rgb(0 0 0 / .6); z-index: 4; }
+.flyer { position: absolute; left: 0; top: 0; translate: -50% -50%; white-space: nowrap; font-weight: 900; font-size: clamp(23px, min(7vw, 6dvh), 34px); line-height: 1; letter-spacing: -.03em; color: var(--yellow); text-shadow: 0 2px 0 var(--ink), 0 4px 14px rgb(0 0 0 / .6); z-index: 4; }
 
 .tools { display: flex; gap: 7px; }
 .tool { width: clamp(44px, 2.5vw, 50px); height: clamp(44px, 2.5vw, 50px); padding: clamp(11px, .62vw, 12.5px); border-radius: 12px; background: rgb(13 20 32 / .74); transition: background .15s, transform .2s var(--spring); }
@@ -157,7 +158,7 @@ kbd { display: inline-block; margin-left: 10px; padding: 5px 8px 2px; border-rad
 @media (hover: none) { kbd { display: none; } }
 
 /* ---------------------------------------------------------- venue intro */
-.arrive { position: absolute; left: var(--pl); bottom: clamp(36px, 10vh, 100px); }
+.arrive { position: absolute; left: var(--pl); bottom: clamp(36px, 10dvh, 100px); }
 .arrive .plate { display: flex; align-items: center; gap: clamp(16px, 2.4vw, 34px); padding: clamp(22px, 2.6vw, 36px) clamp(30px, 4vw, 58px) clamp(16px, 2vw, 28px) clamp(24px, 2.6vw, 40px); border-radius: 20px; transform-origin: 0 100%; animation: swing .75s var(--spring) backwards; }
 .arrive.out .plate { animation: slideout .35s forwards ease-in; }
 @keyframes swing { from { transform: translateX(-70%) rotate(-12deg); opacity: 0; } } @keyframes slideout { to { transform: translateX(-120%); } }
@@ -185,11 +186,11 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 30px;
 .seg { display: flex; gap: 6px; } .seg button { flex: 1; min-width: 0; padding: 12px 4px 8px; border-radius: 10px; background: #eeebe0; font-weight: 800; } .seg button:hover { background: #e4e0d1; } .seg button[aria-pressed=true] { background: var(--ink); color: #fff; }
 
 /* the hanging rule card */
-.card { position: relative; width: min(100%, 640px); transform-origin: 50% -60vh; animation: hang .95s cubic-bezier(.3, 1.35, .5, 1) backwards; }
-@keyframes hang { 0% { transform: translateY(-110vh) rotate(5deg); } 60% { transform: rotate(-1.6deg); } 80% { transform: rotate(.7deg); } }
-.card .sign { width: 100%; animation: none; text-align: center; } .card .cord { position: absolute; left: 17%; bottom: calc(100% - 12px); width: 16px; height: 60vh; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='32'%3E%3Cdefs%3E%3ClinearGradient id='a' x2='1'%3E%3Cstop stop-color='%23f7fafc'/%3E%3Cstop offset='.5' stop-color='%239ea9b7'/%3E%3Cstop offset='1' stop-color='%23515b69'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='3' y='1' width='10' height='18.500' rx='5' fill='none' stroke='%231a212c' stroke-width='4.600'/%3E%3Crect x='3' y='1' width='10' height='18.500' rx='5' fill='none' stroke='url(%23a)' stroke-width='3'/%3E%3Cg fill='url(%23a)' stroke='%231a212c' stroke-width='.8'%3E%3Crect x='6.200' y='15.500' width='3.600' height='21' rx='1.800'/%3E%3Crect x='6.200' y='-16.500' width='3.600' height='21' rx='1.800'/%3E%3C/g%3E%3C/svg%3E") 0 100% repeat-y; } .card .cord + .cord { left: auto; right: 17%; }
+.card { position: relative; width: min(100%, 640px); transform-origin: 50% -60dvh; animation: hang .95s cubic-bezier(.3, 1.35, .5, 1) backwards; }
+@keyframes hang { 0% { transform: translateY(-110dvh) rotate(5deg); } 60% { transform: rotate(-1.6deg); } 80% { transform: rotate(.7deg); } }
+.card .sign { width: 100%; animation: none; text-align: center; } .card .cord { position: absolute; left: 17%; bottom: calc(100% - 12px); width: 16px; height: 60dvh; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='32'%3E%3Cdefs%3E%3ClinearGradient id='a' x2='1'%3E%3Cstop stop-color='%23f7fafc'/%3E%3Cstop offset='.5' stop-color='%239ea9b7'/%3E%3Cstop offset='1' stop-color='%23515b69'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='3' y='1' width='10' height='18.500' rx='5' fill='none' stroke='%231a212c' stroke-width='4.600'/%3E%3Crect x='3' y='1' width='10' height='18.500' rx='5' fill='none' stroke='url(%23a)' stroke-width='3'/%3E%3Cg fill='url(%23a)' stroke='%231a212c' stroke-width='.8'%3E%3Crect x='6.200' y='15.500' width='3.600' height='21' rx='1.800'/%3E%3Crect x='6.200' y='-16.500' width='3.600' height='21' rx='1.800'/%3E%3C/g%3E%3C/svg%3E") 0 100% repeat-y; } .card .cord + .cord { left: auto; right: 17%; }
 .card header { justify-content: center; gap: 14px; min-height: 74px; padding-block: 15px; } .card header svg { width: 40px; height: 40px; } .card .tag { order: 2; padding-top: 6px; font-weight: 900; font-size: 27px; line-height: 1; letter-spacing: -.025em; }
-.scene { overflow: hidden; border-radius: 14px; background: #1c2739; } .scene .diagram { display: block; width: 100%; height: 100%; overflow: visible; } .card .scene { height: min(clamp(126px, 27vh, 214px), 46vw); padding: 14px 10px 10px; } .card .body { padding: 14px 14px 28px; }
+.scene { overflow: hidden; border-radius: 14px; background: #1c2739; } .scene .diagram { display: block; width: 100%; height: 100%; overflow: visible; } .card .scene { height: min(clamp(126px, 27dvh, 214px), 46vw); padding: 14px 10px 10px; } .card .body { padding: 14px 14px 28px; }
 .card h2 { margin: 24px 24px 0; font-size: clamp(27px, 3.6vw, 42px); line-height: 1.04; } .card p { margin: 11px auto 22px; padding: 0 24px; max-width: 31em; font-size: 19px; line-height: 1.35; font-weight: 600; text-wrap: pretty; }
 .diagram .t, .diagram .m { transform-box: fill-box; transform-origin: 50% 100%; }
 .card .diagram .t { animation: popin .45s backwards var(--spring); animation-delay: calc(.55s + var(--i) * .09s); } .card .diagram .m { transform-origin: 50% 50%; animation: popin .4s backwards var(--spring); } .card .diagram .m.bad { animation-delay: 1.35s; } .card .diagram .m.good { animation-delay: 1.75s; }
@@ -207,7 +208,7 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 30px;
 .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
 .venue {
   position: relative; display: block; container-type: inline-size; width: 100%; overflow: hidden; padding: 0;
-  aspect-ratio: 1.36; max-height: max(140px, 50vh - 105px); border-radius: 16px; text-align: left; background: var(--ink); color: #fff;
+  aspect-ratio: 1.36; max-height: max(140px, 50dvh - 105px); border-radius: 16px; text-align: left; background: var(--ink); color: #fff;
   transition: transform .25s var(--spring), box-shadow .2s; animation: rise .4s backwards; animation-delay: calc(.1s + var(--i) * .045s);
   --strip: 52px; --edge: 8px;
 }
@@ -257,9 +258,9 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 30px;
 .veil.side { justify-items: end; padding-right: max(clamp(20px, 8vw, 150px), env(safe-area-inset-right)); background: linear-gradient(270deg, rgb(8 12 20 / .66), rgb(8 12 20 / .25) 55%, transparent 75%); backdrop-filter: none; -webkit-backdrop-filter: none; } .veil.side .sign { width: min(100%, 470px); }
 
 /* ---------------------------------------------------------------- title */
-.title { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: clamp(16px, 3vh, 30px); padding: var(--pt) clamp(20px, 6vw, 100px) var(--pb) max(clamp(20px, 6vw, 100px), env(safe-area-inset-left)); background: linear-gradient(90deg, rgb(9 14 24 / .84) 0, rgb(9 14 24 / .6) 32%, transparent 62%); }
+.title { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: clamp(16px, 3dvh, 30px); padding: var(--pt) clamp(20px, 6vw, 100px) var(--pb) max(clamp(20px, 6vw, 100px), env(safe-area-inset-left)); background: linear-gradient(90deg, rgb(9 14 24 / .84) 0, rgb(9 14 24 / .6) 32%, transparent 62%); }
 .title.out { animation: gone .3s forwards; } .title.out > * { animation: slideout .35s forwards ease-in; }
-.title h1 { font-weight: 900; font-size: clamp(64px, min(12.6vw, 25vh), 216px); line-height: .8; letter-spacing: -.05em; padding-top: .06em; }
+.title h1 { font-weight: 900; font-size: clamp(64px, min(12.6vw, 25dvh), 216px); line-height: .8; letter-spacing: -.05em; padding-top: .06em; }
 .title h1 > span { display: block; width: fit-content; filter: drop-shadow(0 8px 18px rgb(0 0 0 / .35)); animation: slide .8s var(--out) backwards; } .title h1 > span + span { color: var(--yellow); animation-delay: .09s; } @keyframes slide { from { transform: translateX(-145%); opacity: 0; } 24% { opacity: 1; } }
 .title .who { display: inline-block; height: .84em; margin: -.1em .05em 0 .035em; color: #fff; vertical-align: -.012em; } .title .who svg { height: 100%; width: auto; animation: wiggle .62s infinite ease-in-out; transform-origin: 50% 100%; }
 .title .lede { max-width: 22em; font-size: clamp(18px, 1.75vw, 25px); animation: rise .5s .35s backwards; text-wrap: balance; }
@@ -290,15 +291,15 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 30px;
 /* Upright windows, tablets too: the same ones the camera frames as upright (see portrait() in camera.js). */
 @media (max-aspect-ratio: 17/20) {
   /* the name at the top, the buttons at the bottom, and him in between */
-  .title { gap: 14px; background: none; isolation: isolate; justify-content: flex-start; padding-top: calc(var(--pt) + 5.6vh); padding-bottom: calc(var(--pb) + 2px); } .title h1 { font-size: min(23.5vw, 150px); } .title .lede { max-width: none; font-size: clamp(17px, 4.4vw, 26px); }
+  .title { gap: 14px; background: none; isolation: isolate; justify-content: flex-start; padding-top: calc(var(--pt) + 5.6dvh); padding-bottom: calc(var(--pb) + 2px); } .title h1 { font-size: min(23.5vw, 150px); } .title .lede { max-width: none; font-size: clamp(17px, 4.4vw, 26px); }
   /* the shade behind both, with an opening for his head, which would look dirty under it (see UI.halo) */
   .title::before { content: ''; position: absolute; inset: 0; z-index: -1; background: linear-gradient(0deg, rgb(9 14 24 / .96) 0, rgb(9 14 24 / .86) 20%, rgb(9 14 24 / 0) 38%, rgb(9 14 24 / 0) 58%, rgb(9 14 24 / .78) 72%, rgb(9 14 24 / .95) 82%); -webkit-mask: radial-gradient(circle at var(--hx, 50%) var(--hy, 50%), transparent var(--hr, 0px), #000 calc(var(--hr, 0px) * 1.75)); mask: radial-gradient(circle at var(--hx, 50%) var(--hy, 50%), transparent var(--hr, 0px), #000 calc(var(--hr, 0px) * 1.75)); }
   .title .go { align-self: stretch; margin-top: auto; flex-direction: column; gap: 14px; } .title .go .btn { width: min(100%, 480px); min-height: 76px; padding-block: 15px 10px; } .title .best { position: absolute; top: calc(var(--pt) + 12px); left: clamp(20px, 6vw, 100px); }
   .title .lede { text-shadow: 0 1px 3px rgb(9 14 24 / .7), 0 0 14px rgb(9 14 24 / .8); }
-  @media (max-height: 740px) { .title h1 { font-size: min(23.5vw, 11.2vh); } .title .go { gap: 11px; } .title .go .btn { min-height: 66px; padding-block: 12px 8px; } }
+  @media (max-height: 740px) { .title h1 { font-size: min(23.5vw, 11.2dvh); } .title .go { gap: 11px; } .title .go .btn { min-height: 66px; padding-block: 12px 8px; } }
   .title nav { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; width: min(100%, 480px); margin: 0; } .title .link { flex-direction: column; justify-content: center; gap: 5px; padding: 8px 0 4px; font-size: clamp(13px, 3.5vw, 17px); } .title .link svg { width: 26px; height: 26px; margin: 0; }
   /* what came of it goes one above the other */
-  .verdict { flex-direction: column; bottom: calc(var(--pb) + 10px); } .verdict .head { margin: 0 0 -15px; } .verdict h2 { font-size: clamp(24px, min(9.2vw, 5.5vh), 72px); } .say { flex-direction: column; gap: 10px; max-width: 100%; min-height: 0; padding: 27px 20px 13px; text-align: center; } .say p { font-size: clamp(16.5px, 4.4vw, 24px); } .tally { justify-content: center; } .verdict button { margin: -4px 0 0; }
+  .verdict { flex-direction: column; bottom: calc(var(--pb) + 10px); } .verdict .head { margin: 0 0 -15px; } .verdict h2 { font-size: clamp(24px, min(9.2vw, 5.5dvh), 72px); } .say { flex-direction: column; gap: 10px; max-width: 100%; min-height: 0; padding: 27px 20px 13px; text-align: center; } .say p { font-size: clamp(16.5px, 4.4vw, 24px); } .tally { justify-content: center; } .verdict button { margin: -4px 0 0; }
   /* The timeout leaves him in the foreground even after we pull back
      to the row. Keep the stamp beside the message and clear of his face. */
   .verdict.late { display: grid; grid-template-columns: auto 1fr; }
@@ -329,7 +330,7 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 30px;
 }
 @media (orientation: portrait) and (max-width: 900px), (max-width: 500px) {
   .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-  .venue { aspect-ratio: 1.31; max-height: max(130px, 33.33vh - 56px); }
+  .venue { aspect-ratio: 1.31; max-height: max(130px, 33.33dvh - 56px); }
 }
 @media (max-width: 700px) {
   .venue { --edge: 5px; border-radius: 13px; }
@@ -358,20 +359,19 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 30px;
   .hud.pins .col.left, .hud.pins .tools { --clear-pins: 1; } .legend { top: max(6px, env(safe-area-inset-top)); gap: 8px; padding: 7px 12px 4px; font-size: 14px; } .legend i { width: 64px; height: 8px; }
   .tools :is([data-a=book], [data-a=mute]) { display: none; } /* both are a tap away under Pause, and here they'd cover who's coming in at the door */
   .verdict { bottom: max(8px, env(safe-area-inset-bottom)); } .verdict h2 { font-size: 30px; padding: 12px 20px 6px; } .say { gap: 11px; min-height: 58px; padding: 8px 24px 7px 32px; } .verdict p { font-size: 15px; } .why { gap: 6px; } .why i { width: 36px; padding: 6px; border-radius: 9px; } .tally { margin-top: 4px; font-size: 13px; } .tally span { padding: 6px 9px 4px; } .tally strong { padding: 5px 10px 3px; }
-  .btn { padding: 12px 20px 8px; font-size: 18px; } .btn.huge { padding: 14px 32px 9px 22px; font-size: 24px; } .title { gap: 10px; } .title .go .btn { min-height: 72px; } .title h1 { font-size: 24vh; } .title nav { gap: 0; margin-left: -6px; } .link { min-height: 40px; gap: 7px; padding: 8px 11px 8px 6px; font-size: 15px; } .link svg { width: 23px; height: 23px; } .title .best { display: none; }
+  .btn { padding: 12px 20px 8px; font-size: 18px; } .btn.huge { padding: 14px 32px 9px 22px; font-size: 24px; } .title { gap: 10px; } .title .go .btn { min-height: 72px; } .title h1 { font-size: 24dvh; } .title nav { gap: 0; margin-left: -6px; } .link { min-height: 40px; gap: 7px; padding: 8px 11px 8px 6px; font-size: 15px; } .link svg { width: 23px; height: 23px; } .title .best { display: none; }
   .sign { border-width: 5px; border-radius: 20px; } .sign > header { min-height: 54px; padding: 13px 32px 8px; } .sign h2 { font-size: 25px; } .sign .body { padding: 12px 20px 16px; } .stack { gap: 11px; margin-top: 14px; }
   .card { width: min(100%, 720px); } .card header { min-height: 46px; padding-block: 8px; } .card header svg { width: 26px; height: 26px; } .card .tag { font-size: 20px; } .card .body { padding: 8px 8px 14px; } .card .scene { height: 104px; padding: 8px; } .card h2 { margin-top: 12px; font-size: 24px; } .card p { margin: 4px auto 11px; font-size: 15.5px; }
   .veil { --pad: 8px; } .veil.side .sign:not(:has(.post, .posted)) { width: min(100%, 420px); } .veil.side .sum div { padding-block: 3px 1px; } .veil.side .stack { margin-top: 8px; gap: 8px; } .veil.side .quiet { padding-block: 5px 2px; margin-top: 0; font-size: 16px; }
   .stars { margin-bottom: 4px; } .stars svg { width: 48px; height: 48px; } .sum { font-size: 16px; margin-top: 4px; } .sum div { padding: 5px 2px 2px; } .sum .big dd { font-size: 28px; } .sum .big { padding-top: 6px; } .pips.large { --chip: 28px; grid-template-columns: repeat(10, max-content); } .rank b { font-size: 22px; } .rank { font-size: 16px; }
   .sign.select .body { padding: 9px 10px 11px; } .cards { gap: 8px; }
-  .select .venue { aspect-ratio: 1.45; max-height: max(102px, 50vh - 61px); --strip: 47px; --edge: 4px; }
+  .select .venue { aspect-ratio: 1.45; max-height: max(102px, 50dvh - 61px); --strip: 47px; --edge: 4px; }
   .venue .plate { padding: 8px 7px 6px; } .venue .plate b { font-size: clamp(12px, 9cqw, 17px); }
   .venue .s svg { height: 12px; } .venue small { font-size: 11.5px; }
   .sign:has(.post, .posted) .sum div:nth-child(-n+2) { display: none; } .post { margin-top: 4px; } .post label { display: none; } .post > div { margin-top: 4px; } .post input { height: 46px; font-size: 18px; } .post .btn { padding: 11px 20px 7px; } .post p { margin-top: 5px; font-size: 14px; } .sign:has(.post, .posted) .stack { grid-auto-flow: column; grid-auto-columns: auto; align-items: center; } .sign:has(.post, .posted) .stack .btn { padding-inline: 14px; white-space: nowrap; } .posted { margin-top: 6px; padding: 8px 14px 6px; font-size: 15px; } .posted b { font-size: 19px; } .posted svg { width: 30px; height: 30px; }
   .board .body { padding: 8px 10px 10px; } .board li { padding: 7px 14px 4px 6px; font-size: 16px; } .note { padding: 24px 12px 22px; }
 }
 @media (max-height: 520px) and (max-width: 740px) and (aspect-ratio > 17/20) { .gauge { width: 210px; margin-left: -90px; } .title .go { gap: 10px; } .btn.huge { padding-inline: 16px 18px; font-size: 21px; } .btn.endless { gap: 12px; } .title nav { flex-wrap: nowrap; } .title .link { gap: 4px; padding-inline: 4px 3px; font-size: 13px; } .title .link svg { width: 18px; height: 18px; } }
-@media (max-height: 350px) and (aspect-ratio > 17/20) { .title { gap: 7px; } .title h1 { font-size: 21vh; } .title .go .btn { min-height: 60px; } }
 /* a phone's own keyboard is up, and leaves room for the name and little else */
 @media (max-height: 240px) and (aspect-ratio > 17/20) { .sign:has(.post) { > header, .sum, .rank { display: none !important; } .body.more { mask-image: none; } } }
 /* Keep the timer and all ten round markers readable on short screens. */
@@ -416,14 +416,24 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 30px;
   .verdict .btn { padding: 13px 17px 8px; font-size: 17px; }
   .title .link { padding-inline: .28em; } .title .lede { font-size: clamp(15px, 2.3vw, 18px); }
 }
+/* A phone on its side in a browser with its bars showing. Safari's address bar leaves 338 of an iPhone's 402 pixels, and a row of tabs under it only 292. */
+@media (aspect-ratio > 17/20) and (max-height: 370px) {
+  .title { gap: clamp(6px, 2.6dvh, 10px); } .title h1 { font-size: 20dvh; } .title .lede { max-width: none; font-size: clamp(14px, 1.85vw, 16px); text-shadow: 0 1px 3px rgb(9 14 24 / .7), 0 0 12px rgb(9 14 24 / .8); }
+  .title .go .btn { min-height: clamp(54px, 21dvh, 80px); padding-block: .5em .3em; }
+  .veil:not(.side) .sign { > header { min-height: 46px; padding-block: 8px 4px; } .body { padding-block: 9px; } .stack { gap: 8px; margin-top: 10px; } }
+  .veil:not(.side) .stack:has(> :nth-child(4)) { grid-template-columns: 1fr 1fr; > :first-child, > :last-child { grid-column: 1 / -1; } } .stack .quiet { margin-top: 0; padding-block: 6px 3px; }
+  .opt { margin-top: 9px; } .opt ~ .stack { grid-template-columns: 1fr auto; align-items: center; }
+  .card .scene { height: clamp(66px, 27.5dvh, 104px); } .card h2 { margin-top: 8px; font-size: 22px; } .card p { max-width: none; margin-bottom: 9px; padding: 0 8px; font-size: clamp(13px, 1.62vw, 15px); text-wrap: balance; }
+  .cards { gap: 7px; } .select .venue { max-height: calc((100dvh - 98px - max(8px, env(safe-area-inset-bottom))) / 2); }
+}
 @media (max-aspect-ratio: 17/20) {
-  .title h1 { font-size: min(23.5vw, 13vh, 150px); }
-  .title .best { top: calc(var(--pt) + 4px); font-size: clamp(14px, 2vh, 18px); }
+  .title h1 { font-size: min(23.5vw, 13dvh, 150px); }
+  .title .best { top: calc(var(--pt) + 4px); font-size: clamp(14px, 2dvh, 18px); }
   .title .go, .title nav { width: 100%; max-width: 550px; align-self: center; }
   .title .go .btn { width: 100%; }
   .title .link { font-size: clamp(11.5px, 3.45vw, 17px); }
   @media (max-height: 740px) {
-    .title { gap: 10px; } .title h1 { font-size: min(23.5vw, 11.2vh); }
+    .title { gap: 10px; } .title h1 { font-size: min(23.5vw, 11.2dvh); }
     .title .go { display: grid; grid-template-columns: 1fr 1.28fr; gap: 8px; }
     .title .go .btn { min-height: 70px; padding: 11px 12px 8px; font-size: clamp(19px, 5.7vw, 26px); gap: 3px; }
     .title .go .btn small { font-size: clamp(11px, 3vw, 14px); text-wrap: balance; }
@@ -443,7 +453,7 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 30px;
   .veil.side .sign:not(:has(.post, .posted)) {
     .pips.large { --chip: min(29px, (100% - 6px) / 12); grid-template-columns: repeat(10, 1fr); gap: 1.6%; width: min(100%, 350px); margin-inline: auto; }
     .pips.large i { width: 100%; height: auto; aspect-ratio: 1; border-radius: 25%; }
-    .stars { margin-bottom: 9px; } .stars svg { height: clamp(38px, 6.3vh, 60px); width: auto; }
+    .stars { margin-bottom: 9px; } .stars svg { height: clamp(38px, 6.3dvh, 60px); width: auto; }
     .body { padding: 15px 18px; } .sum { margin-top: 6px; } .sum div { padding-block: 5px 3px; }
     .sum .big dd { font-size: 32px; } .rank { font-size: 16px; text-wrap: pretty; } .rank b { font-size: 23px; }
     .stack { gap: 10px; margin-top: 12px; } .stack .btn { padding-inline: 12px; font-size: 18px; } .quiet { padding-block: 8px 5px; }
@@ -462,7 +472,7 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 30px;
 @media (aspect-ratio > 17/20) and (max-height: 520px) {
   .veil.side .sign:not(:has(.post, .posted)) {
     .body { padding: 8px 12px 11px; }
-    .stars { margin-bottom: 5px; } .stars svg { height: clamp(28px, 9vh, 44px); }
+    .stars { margin-bottom: 5px; } .stars svg { height: clamp(28px, 9dvh, 44px); }
     .pips.large { max-width: 276px; } .sum { margin-top: 3px; font-size: 15px; } .sum div { padding-block: 2px 0; } .sum .big dd { font-size: 26px; }
     .rank { font-size: 14px; } .rank b { font-size: 19px; }
     .stack { display: flex; justify-content: center; align-items: center; gap: 6px; margin-top: 8px; }
@@ -485,10 +495,4 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 30px;
     .stack { margin-top: 6px; } .stack .btn { padding-block: 11px 8px; }
   }
 }
-/* A phone held upright: see turn.js. It turns the way theirs has to go, and he lands on his feet in it. */
-.aside { position: fixed; inset: 0; z-index: 9; display: grid; place-content: center; justify-items: center; background: var(--ink); text-align: center; visibility: hidden; opacity: 0; transition: opacity .22s .16s, visibility 0s .38s; } .aside.on { visibility: visible; opacity: 1; transition: none; } /* it stays a moment, until what's behind it has turned as well */
-.aside i { display: grid; place-items: center; width: 74px; height: 132px; margin-bottom: 20px; border: 5px solid #a9b4c6; border-radius: 17px; animation: aside-turn 3.4s infinite; } .aside i svg { height: 84px; color: var(--yellow); animation: aside-stand 3.4s infinite; }
-.aside b { font-weight: 900; font-size: min(27px, 7.4vw); line-height: 1; letter-spacing: -.03em; } .aside p { max-width: 292px; margin-top: 9px; font-size: 17px; color: #a9b4c6; text-wrap: balance; } .aside .btn { margin-top: 18px; }
-@keyframes aside-turn { 0% { transform: none; opacity: 0; } 7%, 20% { transform: none; opacity: 1; animation-timing-function: cubic-bezier(.45, 0, .3, 1.35); } 40%, 92% { transform: rotate(-90deg); opacity: 1; } 100% { transform: rotate(-90deg); opacity: 0; } }
-@keyframes aside-stand { 0%, 20% { transform: none; animation-timing-function: cubic-bezier(.45, 0, .3, 1.35); } 40% { transform: rotate(90deg) scale(.68, .54); animation-timing-function: cubic-bezier(.2, .8, .4, 1); } 47% { transform: translateX(7%) rotate(90deg) scale(.58, .65); animation-timing-function: cubic-bezier(.6, 0, .8, .4); } 53% { transform: rotate(90deg) scale(.65, .57); animation-timing-function: ease-out; } 58%, 100% { transform: rotate(90deg) scale(.62); } }
-@media (prefers-reduced-motion: reduce) { #ui *, #ui *::after, #ui *::before, .aside * { animation-duration: .01s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: .01s !important; } }
+@media (prefers-reduced-motion: reduce) { #ui *, #ui *::after, #ui *::before { animation-duration: .01s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: .01s !important; } }

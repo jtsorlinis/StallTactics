@@ -4,7 +4,7 @@ import { LEVELS, ENDLESS, endlessRound, carriageSign } from './levels.js';
 import { generate, judge, makeRng, awkwardness, inCloud, isAvailable, whyWorse } from './rules.js';
 import { buildStage } from '../world/stage.js';
 import { SLOT } from '../world/row.js';
-import { TOUCH } from '../core/device.js';
+import { PHONE, TOUCH, view } from '../core/device.js';
 import { buildPuddle, inPuddle } from '../world/puddle.js';
 import { VENUES } from '../world/venues.js';
 import { reservedTexture } from '../world/kit.js';
@@ -51,7 +51,7 @@ export class Game {
     this.player = new Character(null, { player: true }); engine.scene.add(this.player.root); this.player.root.visible = false; this.player.watched = engine.camera.position;
     this.ghost = new Character(null, { player: true, ghost: true }); this.ghost.set('pee'); this.ghost.setGhost(0); engine.scene.add(this.ghost.root); engine.noReflect.add(this.ghost.root);
     this.mark = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 1.08), new THREE.MeshBasicMaterial({ map: reservedTexture(), transparent: true, opacity: 0.97, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -5 })); this.mark.rotation.x = -Math.PI / 2; this.mark.visible = false; engine.scene.add(this.mark); engine.noReflect.add(this.mark);
-    cam.free = () => ui.free(); this.shadows = new ContactShadows(engine); this.accident = null; this.torchAt = V(0, 1, 0); this.torchWas = V(0, 1, 0); this.footT = 0;
+    this.upright = cam.portrait(); cam.free = () => ui.free(); cam.side = () => ui.side(); this.shadows = new ContactShadows(engine); this.accident = null; this.torchAt = V(0, 1, 0); this.torchWas = V(0, 1, 0); this.footT = 0;
   }
 
   // ------------------------------------------------------------ scene setup
@@ -121,7 +121,7 @@ export class Game {
       }
       // Clear the controls on wide screens and in small, low windows, and keep the
       // last letters of the name off the man at 3 when the window is squarer.
-      const off = clamp((this.cam.aspect - 1.5) * 2.1, 0.42, 1.9) + clamp((800 - innerWidth) / 160, 0, 1.5) * 0.68;
+      const off = clamp((this.cam.aspect - 1.5) * 2.1, 0.42, 1.9) + clamp((800 - view.w) / 160, 0, 1.5) * 0.68;
       return [[st.cx + 2.9, 1.2, 6.9], [st.cx - 0.36 - off, 1.14, 1], { ...o, parallax: 0.76, fov: 32 }];
     });
     this.dark().then(() => this.irisOpen(V(st.cx + TITLE, 1.2, 2.5)));
@@ -147,7 +147,7 @@ export class Game {
   glance(c, sec = 1.1, mood = 'calm') { if (!c || c.state === 'walk') return; c.lookTarget = this.player.headWorld(); c.mood = mood; c.glanceUntil = c.t + sec; }
 
   // ------------------------------------------------------------------ iris
-  irisAt(p) { const q = this.engine.project(p), f = this.engine.fx; f.uIrisAt.value.set(clamp(q.x / innerWidth, 0.05, 0.95), clamp(1 - q.y / innerHeight, 0.1, 0.9)); }
+  irisAt(p) { const q = this.engine.project(p), f = this.engine.fx; f.uIrisAt.value.set(clamp(q.x / view.w, 0.05, 0.95), clamp(1 - q.y / view.h, 0.1, 0.9)); }
   /** Size of the man-shaped window: pops up, holds for a beat, then rushes past the camera. */
   irisSize(k) { return k >= 1 ? 99 : k < 0.34 ? 0.4 * ease.outBack(k / 0.34) : k < 0.46 ? 0.4 : 0.4 * Math.exp(3.7 * ((k - 0.46) / 0.54) ** 1.35); }
   irisOpen(p, d = 0.8) {
@@ -255,11 +255,9 @@ export class Game {
     this.gone = setTimeout(() => { if (document.hidden) { this.lost(); return; } this.gone = 0; this.ui.menu('Lights out', '<p>The browser has switched the graphics off, most likely to save memory. The washrooms you’ve cleared are saved.</p>', [['Switch them back on', () => location.reload()]]); }, 4000);
   }
   back() { this.venues.relight(); if (this.gone) { clearTimeout(this.gone); return; } this.ui.close(); if (this.paused) { this.hold(false); this.pause(); } }
-  /** A phone has been turned upright, or back on its side. Everything waits behind the cover meanwhile, and somebody who was choosing gets to say when he's ready. */
-  turned(away) { this.pointerCancel(); if (away && this.phase === 'choose') this.pause(); this.audio.muffle(away || this.paused); }
-  /** The window has changed shape. */
+  /** The window has changed shape. If that's a phone being turned over while somebody's choosing, the clock stops until he says he's ready. The room keeps the layout it was built with, and the next one gets the new one. */
   resized() {
-    this.pointerCancel();
+    this.pointerCancel(); const upright = this.cam.portrait(); if (PHONE && upright !== this.upright && this.phase === 'choose') this.pause(); this.upright = upright;
     this.cam.refit(); this.fx.corners = this.ui.corners();
     if (this.phase === 'choose') this.takePlace();
     if (this.ui.marks) this.ui.sizePins(this.cam.slotPx(this.stage));
@@ -371,7 +369,7 @@ export class Game {
       const { aspect } = this.cam, tall = this.cam.portrait(), fov = tall ? 50 : 31;
       // A tall frame includes his full stride. Raise the lens so the
       // number clears his head, even when he springs back off the floor.
-      const half = tall ? 1.56 : innerHeight <= 520 ? 0.53 : 0.42;
+      const half = tall ? 1.56 : view.h <= 520 ? 0.53 : 0.42;
       const range = Math.max(half, 0.69 / aspect) / Math.tan(fov * Math.PI / 360);
       return [[x + dir * 0.32, tall ? 1.89 : 0.49, 1 + range], [x - dir * 0.04, tall ? 1.18 : 0.21, 1],
         { cut: true, fov, roll: dir * 0.046, focus: V(x, 0.16, 0.98), blur: 0.48, parallax: 0 }];
@@ -557,7 +555,7 @@ export class Game {
       const fov = tall ? 46 : 34, t = Math.tan(fov * Math.PI / 360), w = t * this.cam.aspect;
       const o = { k: 2.2, cut, fov, focus: V(st.cx, 1.2, group && !tall ? 2.1 : 2.65), blur: group ? 0.32 : 0.75 };
       if (tall) {
-        const free = sign ? clamp(sign.offsetTop / innerHeight, 0.19, 0.72) : 0.45;
+        const free = sign ? clamp(sign.offsetTop / view.h, 0.19, 0.72) : 0.45;
         // A wide tablet runs out of headroom before it runs out of width.
         const room = (group ? 1.5 : 1.27) / (free * t);
         const z = group ? Math.max(3.6 + room, 1.59 + 2.73 / w) : 2.65 + Math.max(4.8, room);
@@ -565,7 +563,7 @@ export class Game {
         const x = middle(0.12, z);
         return [[x + 0.12, y, z], [x, y - d * Math.tan(down), z - d], o];
       }
-      const free = sign ? clamp(sign.offsetLeft / innerWidth, 0.35, 0.8) : 0.57;
+      const free = sign ? clamp(sign.offsetLeft / view.w, 0.35, 0.8) : 0.57;
       const z = group ? Math.max(7.3, 1.36 + 2.96 / (w * free)) : 7.6;
       const at = group ? 1.55 : 2.65, dx = (z - at) * w * (1 - free);
       const side = Math.min(dx * 0.87, 3.52), x = middle(side, z);
@@ -723,9 +721,9 @@ export class Game {
     }
     this.engine.canvas.style.cursor = '';
   }
-  pointerMove(nx, ny, view = true) {
+  pointerMove(nx, ny, onRow = true) {
     this.cam.mx = nx; this.cam.my = ny;
-    if (!view || this.phase !== 'choose' || this.paused) { this.pointerAway(); return; }
+    if (!onRow || this.phase !== 'choose' || this.paused) { this.pointerAway(); return; }
     this.pointer.set(nx, ny); this.usePointer = true;
     this.setHover(this.pick());
   }
@@ -862,7 +860,7 @@ export class Game {
       this.lines = f.uLines.value = Math.max(0, (this.lines ?? 0) - real * 1.7);
       if (this.linesFrom) {
         const q = e.project(this.linesFrom);
-        f.uLinesAt.value.set(clamp(q.x / innerWidth), clamp(1 - q.y / innerHeight));
+        f.uLinesAt.value.set(clamp(q.x / view.w), clamp(1 - q.y / view.h));
       }
     }
     this.shadows.update([...this.chars, this.player]); this.fx.update(dt, t, this.power, [...this.chars, this.player]);

@@ -18,7 +18,8 @@ const OUT = [{ opacity: 1, transform: 'none', easing: 'ease-in' }, { opacity: 0,
 
 /**
  * `costs` is the work in order: about how many milliseconds each step of it took on the laptop it was timed on. Call `step()` as
- * each starts and `finish()` when the last is done. `words` are things to say meanwhile; as many are used as there is time to read.
+ * each starts and `finish()` when the last is done. A step that knows how far it has got says so with `reached()`. `words` are things to say meanwhile; as many are used as there is time to read.
+ * The last `graphics` steps are up to the graphics card, which may take ten times as long as the last time, if it has forgotten everything. How the rest went says nothing about that, so those are judged by themselves.
  *
  * The page is too busy to draw during a step, so nothing here is moved by the page. The fill is sent along a path, a list of
  * [when, how full], and every man gets his part of it as keyframes pinned to the clock, which the browser plays out by itself.
@@ -29,8 +30,8 @@ const OUT = [{ opacity: 1, transform: 'none', easing: 'ease-in' }, { opacity: 0,
  *
  * What each step took is kept, so the next visit is timed by this machine and not by the laptop.
  */
-export function loading(root, costs, words) {
-  const b = root.querySelector('.boot'), men = [...b.querySelectorAll('.men > i')], say = b.querySelector('p'), N = costs.length, ms = (x) => (still.matches ? 0 : x);
+export function loading(root, costs, words, graphics = 0) {
+  const b = root.querySelector('.boot'), men = [...b.querySelectorAll('.men > i')], say = b.querySelector('p'), N = costs.length, G = N - graphics, ms = (x) => (still.matches ? 0 : x);
   let mine = null; try { const m = JSON.parse(localStorage.getItem(KEY)); if (Array.isArray(m) && m.length === N && m.every((x) => x >= 0 && x < 6e4)) mine = m; } catch { /* nothing kept: go by the laptop */ }
   // A machine nobody has timed is taken to be a little slower than the laptop: a fill that picks up speed is better than one that loses it.
   const base = mine ?? costs, prior = mine ? 1 : 1.25, sum = (i, j) => { let s = 0; for (; i < j; i++) s += base[i] ?? 0; return s; };
@@ -39,7 +40,7 @@ export function loading(root, costs, words) {
   say.innerHTML = lines.map((w) => `<span><i>${w}</i></span>`).join(''); const spans = [...say.children], lettered = () => say.classList.add('on');
   Promise.race([document.fonts.load('700 18px "Overpass Variable"'), new Promise((r) => setTimeout(r, 2500))]).then(lettered, lettered); // not shown in some other letters first
 
-  let n = 0, due = 0, aim = 0, speed = 1 / 3000, path = [[0, 0]], zero = 0, skew = 0, live = [], away = document.hidden; const at = [];
+  let n = 0, part = 0, due = 0, aim = 0, speed = 1 / 3000, path = [[0, 0]], zero = 0, skew = 0, live = [], away = document.hidden; const at = [];
   // Until the next frame is on screen: no wait in a tab nobody is looking at, and 80 ms at most wherever frames have stopped coming. It also checks the animation clock against the page's: they should agree.
   const drawn = () => new Promise((r) => { if (document.hidden) { away = true; setTimeout(r); return; } requestAnimationFrame((t) => { skew = (document.timeline.currentTime ?? t) - t; setTimeout(r); }); setTimeout(r, 80); });
   const pin = (a, t) => { a.startTime = t + skew; return a; };
@@ -85,27 +86,34 @@ export function loading(root, costs, words) {
     try { localStorage.setItem(KEY, JSON.stringify(took.map((t, i) => Math.round(mine ? (mine[i] + t) / 2 : t)))); } catch { /* by the laptop again next time */ }
   };
 
+  // How the steps from `a` up to `b` are doing against what was expected of them, by as much as has been done. `guess` is what to go by until there's something to see, and counts for `some` milliseconds.
+  const pace = (a, b, now, guess, some, most) => { const i = n - 1, over = i >= b; return clamp(((over ? at[b] : now) - at[a] + some * guess) / (sum(a, Math.min(i, b)) + (over ? 0 : base[i] * part) + some), 0.25, most); };
+  /** Sends the fill on its way to where it should be by when loading ends, going by how it has gone so far. Says whether there was any need to. */
+  const plan = (now) => {
+    const i = n - 1, spent = now - at[0], crowd = pace(0, G, now, prior, 80, 8);
+    // What the graphics took the last time is worth more than a guess
+    const rate = i < G ? crowd : pace(G, N, now, crowd, sum(G, N) * (mine ? 0.5 : 0.12), 40), left = Math.max(0, sum(i, N) - base[i] * part) * rate, whole = spent + left;
+    // The fill is to reach the top a moment after loading ends: the last of it is the finish, and a last step that runs a little long doesn't show.
+    const tail = Math.max(80, whole * 0.04), slack = Math.max(60, whole * 0.04), eta = now + left + tail;
+    if (i && i < due && Math.abs(eta - aim) < slack) return false; // going to plan: there is nothing to tell the browser, so no stopping for it
+    const beat = Math.max(180, whole / 14); due = i + 1; while (due < N && sum(i, due) * rate < beat) due++; // the step to stop at next, whatever happens
+    aim = eta;
+    if (still.matches) { const p = sum(0, i) / (sum(0, N) || 1); send([[0, p], [0, p]]); }
+    else {
+      // At one speed until the step to stop at is due, and a little longer in case it is only a little late. Past that nobody knows how long is left, so the fill slows to a crawl, and stops just short of full.
+      const p0 = shown(now), to = [[0, p0]], top = 0.985; speed = (1 - p0) / (left + tail);
+      const due_in = Math.max(0, sum(i, due) - base[i] * part) * rate + slack, cruise = Math.max(0, Math.min(due_in, (top - 0.012 - p0) / speed)), d = clamp(due_in * 0.6, 150, 600);
+      let t = cruise, p = p0 + speed * cruise; if (cruise) to.push([t, p]);
+      const room = Math.min(top - p, speed * d * 1.6); for (const [k, x] of [[0.42, 1], [0.24, 1], [0.18, 2], [0.1, 4], [0.06, 8]]) { t += d * x; p += room * k; to.push([t, p]); }
+      send(to);
+    }
+    return true;
+  };
+
   return {
-    step: async () => {
-      const now = performance.now(), i = n++; at[i] = now; away ||= document.hidden;
-      // How this machine is doing against what was expected of it so far, which the steps still to come are then expected to do too.
-      const spent = now - at[0], rate = clamp((spent + 80 * prior) / (sum(0, i) + 80), 0.25, 8), left = sum(i, N) * rate, whole = spent + left;
-      // The fill is to reach the top a moment after loading ends: the last of it is the finish, and a last step that runs a little long doesn't show.
-      const tail = Math.max(80, whole * 0.04), slack = Math.max(60, whole * 0.04), eta = now + left + tail;
-      if (i && i < due && Math.abs(eta - aim) < slack) return; // going to plan: there is nothing to tell the browser, so no stopping for it
-      const beat = Math.max(180, whole / 14); due = i + 1; while (due < N && sum(i, due) * rate < beat) due++; // the step to stop at next, whatever happens
-      aim = eta;
-      if (still.matches) { const p = sum(0, i) / (sum(0, N) || 1); send([[0, p], [0, p]]); }
-      else {
-        // At one speed until the step to stop at is due, and a little longer in case it is only a little late. Past that nobody knows how long is left, so the fill slows to a crawl, and stops just short of full.
-        const p0 = shown(now), to = [[0, p0]], top = 0.985; speed = (1 - p0) / (left + tail);
-        const due_in = sum(i, due) * rate + slack, cruise = Math.max(0, Math.min(due_in, (top - 0.012 - p0) / speed)), d = clamp(due_in * 0.6, 150, 600);
-        let t = cruise, p = p0 + speed * cruise; if (cruise) to.push([t, p]);
-        const room = Math.min(top - p, speed * d * 1.6); for (const [k, x] of [[0.42, 1], [0.24, 1], [0.18, 2], [0.1, 4], [0.06, 8]]) { t += d * x; p += room * k; to.push([t, p]); }
-        send(to);
-      }
-      await drawn();
-    },
+    step: async () => { const now = performance.now(); at[n++] = now; part = 0; away ||= document.hidden; if (plan(now)) await drawn(); },
+    /** How much of the step it's on is done, from 0 to 1. Worth saying even if that's no more than the last time, since the fill then takes it a little slower. */
+    reached: (share) => { part = clamp(share); plan(performance.now()); },
     /** Fills what is left at the speed it was going, or faster if there is a lot of it. Done once the last man has had his hop. */
     finish: async () => {
       const now = performance.now(), p0 = shown(now), t = ms(clamp((1 - p0) / speed, 100, 320)); at[n] = now;

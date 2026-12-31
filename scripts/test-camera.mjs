@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { PerspectiveCamera, Ray, Vector3 } from 'three';
+import { view } from '../src/core/device.js';
 import { CameraRig } from '../src/game/camera.js';
 import { Character } from '../src/world/character.js';
 import { PLAYER_HEAD } from '../src/world/faces.js';
@@ -7,8 +8,7 @@ import { layOut, SLOT } from '../src/world/row.js';
 
 // A projection test needs the lens and the actor, but no WebGL context.
 globalThis.matchMedia = () => ({ matches: false });
-globalThis.innerWidth = 1600;
-globalThis.innerHeight = 900;
+view.w = 1600; view.h = 900;
 const camera = new PerspectiveCamera(32, 16 / 9, 0.1, 80);
 const rig = new CameraRig({ camera, focus: { at: 4, amount: 0 } });
 
@@ -67,10 +67,10 @@ function washroom(dir, n, wet = false) {
 const UPRIGHT = [[360, 640], [390, 664], [375, 553], [390, 844], [412, 915], [360, 900], [768, 1024], [765, 900]];
 const WIDE = [[774, 900], [900, 900], [1200, 900], [1600, 900], [2100, 900]];
 function screen([w, h]) {
-  globalThis.innerWidth = w; globalThis.innerHeight = h; camera.aspect = w / h; camera.updateProjectionMatrix();
+  view.w = w; view.h = h; camera.aspect = w / h; camera.updateProjectionMatrix();
   rig.free = () => w > 700 ? [94, h - 118] : h > 760 ? [174, h - 164] : [142, h - 112];
 }
-const across = (p) => p.clone().project(camera).x * innerWidth / 2, down = (p) => (1 - p.clone().project(camera).y) * innerHeight / 2;
+const across = (p) => p.clone().project(camera).x * view.w / 2, down = (p) => (1 - p.clone().project(camera).y) * view.h / 2;
 
 // A finger can pull the camera either way. The waiting player must clear
 // what's at the place by the door: on an upright screen the urinal itself,
@@ -104,11 +104,11 @@ for (const dir of [-1, 1]) for (let n = 3; n <= 10; n++) {
     if (rig.portrait()) {
       // The whole row, the exit sign over the door and both his feet, all of them between the timer and the chips
       const [top, low] = rig.free(), far = new Vector3(-dir * room.row / 2, 1, 0.79), sign = new Vector3(room.exitX + dir * 0.28, 2.565, 0.09);
-      assert.ok(across(far) * -dir <= innerWidth / 2 + 0.5 && across(sign) * dir < innerWidth / 2, `row off the side at ${size}, ${n} fixtures`);
+      assert.ok(across(far) * -dir <= view.w / 2 + 0.5 && across(sign) * dir < view.w / 2, `row off the side at ${size}, ${n} fixtures`);
       assert.ok(down(sign) > top, `exit sign behind the timer at ${size}, ${n} fixtures`);
-      if (n % 2 === 0) { const board = new Vector3(-dir * ((room.row - room.pitch) / 2 + 0.38 * room.pitch / SLOT + 0.14), 0.3, 1); assert.ok(across(board) * -dir <= innerWidth / 2, `floor sign off the side at ${size}, ${n} fixtures`); }
+      if (n % 2 === 0) { const board = new Vector3(-dir * ((room.row - room.pitch) / 2 + 0.38 * room.pitch / SLOT + 0.14), 0.3, 1); assert.ok(across(board) * -dir <= view.w / 2, `floor sign off the side at ${size}, ${n} fixtures`); }
       for (const { toes } of poses) for (const toe of toes) assert.ok(down(toe) < low, `feet behind the chips at ${size}, ${n} fixtures`);
-      assert.ok(rig.slotPx(room) > (innerWidth < 380 ? 29 : 32), `${n} fixtures too small at ${size}`);
+      assert.ok(rig.slotPx(room) > (view.w < 380 ? 29 : 32), `${n} fixtures too small at ${size}`);
     }
     for (const side of [-1, 1]) {
       rig.px = rig.py = rig.parallax * side;
@@ -118,12 +118,12 @@ for (const dir of [-1, 1]) for (let n = 3; n <= 10; n++) {
         assert.ok(clearance(fold) > 0, `hidden collar at aspect ${aspect}, ${n} fixtures`);
         // At a distance even the far shoulder must leave a pixel of air when he looks back.
         if (rig.pos.z - spot.z > 20) for (const p of shoulders) {
-          const pixel = camera.position.distanceTo(center) * 2 * Math.tan(camera.fov * Math.PI / 360) / innerHeight;
+          const pixel = camera.position.distanceTo(center) * 2 * Math.tan(camera.fov * Math.PI / 360) / view.h;
           assert.ok(clearance(p) > 0.0675 + pixel, `hidden shoulder at aspect ${aspect}, ${n} fixtures`);
         }
       }
       if (rig.portrait()) {
-        const china = across(new Vector3(x + dir * 0.19, 0.9, 0.3)) * dir, metre = camera.projectionMatrix.elements[5] * innerHeight / 2 / (rig.pos.z - spot.z);
+        const china = across(new Vector3(x + dir * 0.19, 0.9, 0.3)) * dir, metre = camera.projectionMatrix.elements[5] * view.h / 2 / (rig.pos.z - spot.z);
         for (const { center, shoulders, toes } of poses) for (const [p, wide] of [[center, PLAYER_HEAD], ...shoulders.map((q) => [q, 0.07]), ...toes.map((q) => [q, 0.05])]) {
           assert.ok(across(p) * dir - wide * metre > china, `hidden urinal at ${size}, ${n} fixtures`);
         }

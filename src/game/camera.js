@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { clamp, damp } from '../core/tween.js';
 import { BACK } from '../world/row.js';
-import { PHONE } from '../core/device.js';
+import { PHONE, view } from '../core/device.js';
 
 // An upright screen: how high the camera is, which leaves room for the ceiling beams and for its own motion.
 // Then how high the exit sign reaches, and the top of what's hung over the numbers, and how far out from the wall he waits by the door, at the least and at the most.
@@ -20,9 +20,9 @@ export class CameraRig {
   get aspect() { return this.e.camera.aspect; }
   portrait() { return this.aspect <= 0.85; }
   /** Holds the shot that `frame` describes, as [position, target, options], and asks for it again whenever the window changes shape. */
-  show(frame) { this.frame = frame; this.framed = this.aspect; this.height = innerHeight; this.shot(...frame()); }
+  show(frame) { this.frame = frame; this.framed = this.aspect; this.height = view.h; this.shot(...frame()); }
   /** Re-frames after a resize or rotation. */
-  refit() { if (!this.frame || (this.framed === this.aspect && this.height === innerHeight)) return; this.framed = this.aspect; this.height = innerHeight; const [pos, look, o] = this.frame(); this.shot(pos, look, { ...o, cut: true }); }
+  refit() { if (!this.frame || (this.framed === this.aspect && this.height === view.h)) return; this.framed = this.aspect; this.height = view.h; const [pos, look, o] = this.frame(); this.shot(pos, look, { ...o, cut: true }); }
   /** `rise` is how far the picture is shifted up behind the lens, in half screens. */
   shot(pos, look, { k = 4, roll = 0, fov = 32, rise = 0, parallax = 0.35, cut = false, drift = 0, focus = null, blur = 0, across = 0, track = null } = {}) {
     this.tRise = rise; this.tFocus = focus; this.tBlur = blur; this.across = across; this.punch = 0; this.track = track;
@@ -36,7 +36,9 @@ export class CameraRig {
     return { cx: (st.frameLeft + st.frameRight) / 2, d, fov, y: Math.min(3, 2.25 + d * 0.035), at: Math.min(1.3, 1.18 + (d - 7.55) * 0.05) };
   }
   /** The part of an upright screen that's free for the room: from and to how many pixels down. The game puts the interface's own answer here. */
-  free() { return [innerHeight * 0.21, innerHeight * 0.83]; }
+  free() { return [view.h * 0.21, view.h * 0.83]; }
+  /** And how many pixels to keep clear of at either end of a wide one, on a phone. That's the interface's answer too. */
+  side() { return 0; }
   /**
    * An upright screen has height to spare and no width, and a row is all width. So the row gets every bit of that, from the last man's elbow to the end of the exit sign. The camera is square on to
    * the wall and level, so that nobody leans, and it's the picture that's shifted up behind the lens, as it is when a building's photographed. He waits by the door, as far out as there's room for beside the
@@ -44,7 +46,7 @@ export class CameraRig {
    * then it draws back until what it's about, down to the marks on the floor, can be seen over it, if there's any room for that.
    */
   upright(st, reading = null) {
-    const h = innerHeight, w = h * this.aspect; if (reading === null && this.up?.st === st && this.up.w === w && this.up.h === h) return this.up;
+    const h = view.h, w = h * this.aspect; if (reading === null && this.up?.st === st && this.up.w === w && this.up.h === h) return this.up;
     // With the door on the right. `clear` is how far out the footprints at the last place reach, as seen on the wall behind them, and `deep` how far below the foot of the wall the floor is seen, so many metres out.
     const [top, low] = this.free(), jamb = Math.abs(st.doorX) - 0.5, clear = ((st.row - st.pitch) / 2 + 0.22) * BACK / (BACK - 1), near = Math.max(Math.abs(st.exitX) + 0.35, clear + 0.93), far = st.row / 2 + (st.slots[st.dir > 0 ? 0 : st.n - 1].sign ? 0.17 : 0) /* a warning on the floor stands past its puddle */, deep = (z) => EYE * z / (BACK - z);
     // How many pixels a metre of the wall can be, for the width and for the height. The men are nearer than the wall, and so a little further apart on the screen.
@@ -62,7 +64,7 @@ export class CameraRig {
       if (this.portrait()) { const { cx, d, fov, y, rise } = this.upright(st, readout); return [[cx, y, d], [cx, y, 0], { k: 3.6, fov, rise, parallax: 0.08, ...o }]; }
       const { cx, d, fov, y, at } = this.wideFrame(st);
       // Make space for the verdict again if the phone rotates during the readout.
-      const down = readout && innerHeight > 520 ? d * 0.022 : low;
+      const down = readout && view.h > 520 ? d * 0.022 : low;
       return [[cx, y - down * 0.3, d], [cx, at - down, 0], { k: 3.6, fov, parallax: 1, ...o }];
     });
   }
@@ -72,7 +74,9 @@ export class CameraRig {
   waitSpot(st) {
     if (this.portrait()) { const [x, z] = this.upright(st).spot; return new THREE.Vector3(x, 0, z); }
     const { cx, d, fov } = this.wideFrame(st), half = (z) => (d - z) * Math.tan((fov * Math.PI) / 360) * this.aspect;
-    const z = clamp(d * 0.3 - 0.47, 1.76, 2.35), out = Math.abs(st.doorX - st.dir * 0.25 - cx); return new THREE.Vector3(cx + st.dir * Math.min(out, half(z) - 0.62), 0, z);
+    const z = clamp(d * 0.3 - 0.47, 1.76, 2.35), out = Math.abs(st.doorX - st.dir * 0.25 - cx);
+    const room = PHONE ? half(z) * (1 - 2 * this.side() / view.w) - 0.34 : Infinity; // with all of his head in sight, and not behind the phone's camera
+    return new THREE.Vector3(cx + st.dir * Math.min(out, half(z) - 0.62, room), 0, z);
   }
   // Preserve the space above the collar. In the overhead phone shot the
   // head hides it at close range. In a wide shot it shrinks to a pixel
@@ -104,7 +108,7 @@ export class CameraRig {
   /** Width of one urinal slot on screen once the wide shot has settled, in CSS pixels. */
   slotPx(st) {
     const { d, fov } = this.wideFrame(st); // the tangent of half of it is what half the screen's height comes to a metre away
-    return (st.row / st.n) * innerHeight / (2 * Math.tan(fov * Math.PI / 360) * (d - 0.3));
+    return (st.row / st.n) * view.h / (2 * Math.tan(fov * Math.PI / 360) * (d - 0.3));
   }
   /** A quick push towards the subject that eases back. */
   zoom(v) { if (!this.calm) { this.punch = v; this.punchTime = 0; } }

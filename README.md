@@ -53,7 +53,7 @@ For a standalone copy with the recorded songs, run `npm run build:portable` and 
 
 ## Phones
 
-On a phone the game is played sideways, since a row is all width, and held upright it asks to be turned (`src/ui/turn.js`). An iPhone won’t let a page turn itself, so there its rotation lock has to be off. A tablet or a tall window can still be played upright: the camera stands square to the wall, as close as the row allows, and a finger held on the row brings it closer. On a phone shapes are simpler and less is drawn, to spare the battery. `src/core/device.js` decides what counts as a phone, `upright()` in `src/game/camera.js` does the framing, and `TIERS` in `src/core/engine.js` has the steps of quality.
+On a phone the game can be played either way up. Sideways is better, since a row is all width, and the loading screen says so to anyone who holds theirs upright. Upright, the camera stands square to the wall, as close as the row allows, and a finger held on the row brings it closer. Turning the phone while choosing pauses the game, and the room keeps the layout it was built with until the next round. On a phone shapes are simpler and less is drawn, to spare the battery. `src/core/device.js` decides what counts as a phone, `upright()` in `src/game/camera.js` does the framing, and `TIERS` in `src/core/engine.js` has the steps of quality.
 
 To try a change on a phone on the same network, run `npx vite --host` and open the address it prints.
 

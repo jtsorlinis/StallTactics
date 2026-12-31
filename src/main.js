@@ -1,7 +1,7 @@
 import '@fontsource-variable/overpass/wght.css';
 import './ui/style.css';
 import { Engine, PLAY, REST, STILL } from './core/engine.js';
-import { PHONE, TOUCH } from './core/device.js';
+import { PHONE, TOUCH, view } from './core/device.js';
 import { Audio } from './core/audio.js';
 import { Scores } from './core/scores.js';
 import { LightRig } from './world/lights.js';
@@ -9,7 +9,6 @@ import { VenueCache } from './world/stage.js';
 import { Effects } from './world/fx.js';
 import { Character, randomLook, agitate } from './world/character.js';
 import { UI } from './ui/ui.js';
-import { sidewaysOnly } from './ui/turn.js';
 import { loading } from './ui/boot.js';
 import { CameraRig } from './game/camera.js';
 import { Game } from './game/game.js';
@@ -29,17 +28,14 @@ const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); }
 
 const canvas = document.getElementById('view'), root = document.getElementById('ui');
 // What loading does, in order, and about how many milliseconds each part took on the laptop it was timed on: setting up, each of the
-// thirty regulars and the loose cannon, the game, the title screen and its first frame. Most of a crowd is quick, being made of parts
-// someone before them needed too. The loading screen fills at this pace until it has seen how this machine does, and a machine that
-// has loaded the game before goes by its own times. The game says what they were in the console when run with `npm run dev`.
-const COSTS = [53, 219, 99, 93, 19, 54, 91, 54, 5, 22, 51, 65, 52, 61, 63, 87, 45, 26, 21, 29, 3, 21, 1, 1, 8, 1, 30, 10, 12, 1, 1, 57, 56, 249, 753];
-// The last two are the graphics: the title screen's washroom and its reflections, and the first frame, where every shader is built. A
-// phone is slower at those than its pace through the rest says, and the fill would reach the top with them still to do and wait there.
-// So a touch screen is told to expect three times as long of them: if that is too long, the fill only finishes in a hurry. It is a
-// guess for a first visit, like the rest of these. After that a phone goes by its own times too.
-const GRAPHICS = 2, LONGER = 3, costs = TOUCH ? COSTS.map((c, i) => (i < COSTS.length - GRAPHICS ? c : c * LONGER)) : COSTS;
+// thirty regulars and the loose cannon, and the game. Most of a crowd is quick, being made of parts someone before them needed too.
+const COSTS = [53, 219, 99, 93, 19, 54, 91, 54, 5, 22, 51, 65, 52, 61, 63, 87, 45, 26, 21, 29, 3, 21, 1, 1, 8, 1, 30, 10, 12, 1, 1, 57, 56];
+// Then the graphics: the title screen's washroom and its reflections, the shaders, whatever else was put off, the rehearsal and the first frame. A phone is slower at those than its pace through the
+// rest says, above all on a first visit, when every shader is new to it. The loading screen fills at this pace until it has seen how this machine does, and a machine that has loaded
+// the game before goes by its own times. The game says what they were in the console when run with `npm run dev`.
+const GRAPHICS = TOUCH ? [700, 2400, 350, 900, 600] : [249, 330, 230, 100, 90], costs = [...COSTS, ...GRAPHICS];
 const WORDS = ['Mopping the floors', 'Polishing the porcelain', 'Seating the regulars', 'Delaying the flights', 'Filling the stands', 'Stacking the chips', 'Sealing the airlock', 'Refilling the soap', 'Holding the door'];
-const audio = new Audio(), ui = new UI(root, audio), boot = loading(root, costs, WORDS), cover = sidewaysOnly(root);
+const audio = new Audio(), ui = new UI(root, audio), boot = loading(root, costs, WORDS, GRAPHICS.length);
 
 async function main() {
   await boot.step();
@@ -58,15 +54,15 @@ async function main() {
   ui.onTool = (a) => game.tool(a);
   await boot.step();
   await game.toTitle();
-  await boot.step();
-  engine.updaters.push((dt, t, real) => game.update(dt, t, real));
-  do await new Promise((r) => setTimeout(r, 8)); while (!engine.warmed()); engine.step(0.016);
+  for (let part = 0; part < 3; part++) { await boot.step(); while (!engine.warmed(true) && engine.readiness < part + 1) { boot.reached(engine.readiness - part); await new Promise((r) => setTimeout(r, 8)); } }
+  await boot.step(); while (!engine.warmed()) await new Promise((r) => setTimeout(r, 8));
+  engine.updaters.push((dt, t, real) => game.update(dt, t, real)); engine.step(0.016);
   // Full speed in play, while anything is being touched and just after a change of scene. Otherwise save power: soon on a phone, and on a computer once nobody has touched it for a minute, since there anyone can see the title slow down.
   let phase = null, busyTill = 0; const busy = (ms) => { busyTill = Math.max(busyTill, performance.now() + (TOUCH ? ms : 60000)); };
   for (const e of ['pointermove', 'pointerdown', 'keydown']) addEventListener(e, () => busy(1200), { passive: true });
   engine.pace = (now) => {
     if (game.phase !== phase) { phase = game.phase; busy(phase === 'result' ? 7000 : 4000); }
-    if (game.paused || cover.on || ui.covered(now)) return STILL;
+    if (game.paused || ui.covered(now)) return STILL;
     return (phase === 'title' || phase === 'menu' || (PHONE && phase === 'result')) && now > busyTill ? REST : PLAY;
   };
   await boot.finish();
@@ -75,7 +71,7 @@ async function main() {
   if (quiet()) await boot.enter(() => !quiet());
   engine.start(); ui.reenter(); boot.done(); // the title comes in as the loading screen goes up, whether or not it had to wait
 
-  const ndc = (e) => [(e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2];
+  const ndc = (e) => [(e.clientX / view.w) * 2 - 1, 1 - (e.clientY / view.h) * 2];
   const cancel = (e) => {
     if (e.isPrimary === false) return;
     game.pointerCancel();
@@ -99,7 +95,6 @@ async function main() {
   addEventListener('contextmenu', (e) => { if (!e.target.closest?.('input')) e.preventDefault(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden && game.phase === 'choose' && game.autoPause !== false) game.pause(); });
   engine.onResize = () => game.resized(); engine.onLost = () => game.lost(); engine.onBack = () => game.back();
-  cover.onTurn = (away) => { game.turned(away); if (!away) engine.resize(); };
   if (import.meta.env.DEV) (await import('./dev.js')).devtools(game, engine);
 }
 main().catch((e) => { console.error(e); boot.fail('Something went wrong on the way in. Loading the page again may help.'); });
