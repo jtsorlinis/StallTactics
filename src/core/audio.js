@@ -16,7 +16,7 @@ const TRACKS = {
 // One song for the title screen, one per venue and one for losing. The
 // portable edition carries the recordings inside the page. The small
 // offline build and browsers that cannot play a song use the band.
-const SONGS = { title: '01-leave-a-gap', office: '02-quick-sync-with-dave', bar: '03-theres-a-horse-in-the-gents', airport: '04-this-is-a-personal-announcement', stadium: '05-its-gone-to-var', casino: '06-loose-cannon', orbital: '07-on-his-planet', express: '08-the-driver-is-a-dog', lost: '09-he-calls-me-champ' };
+const SONGS = { title: '01-i-weed-on-his-shoe', office: '02-dave-takes-his-trousers-right-off', bar: '03-i-ate-the-urinal-cake', airport: '04-unattended-fart', stadium: '05-hes-caught-it-in-his-zip', casino: '06-theres-a-poo-in-the-urinal', orbital: '07-the-wee-is-coming-back', express: '08-my-mums-in-the-gents', lost: '09-i-sneezed-and-i-pooed' };
 const ONCE = { lost: 1.5 }; // these wait this many seconds, play once from the top and stop; the others loop, and pick up where they left off
 const EMBEDDED = import.meta.env.MODE === 'portable';
 const STREAM = !EMBEDDED && import.meta.env.MODE !== 'offline' && location.protocol.startsWith('http');
