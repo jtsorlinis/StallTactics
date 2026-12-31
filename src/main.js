@@ -17,13 +17,15 @@ import { makeRng } from './game/rules.js';
 const KEY = 'stall-tactics-v1';
 // Which washrooms a save's progress was earned in: 2 is ten rounds each, where there were five. Raise it when they change so much that old stars shouldn't stand.
 const CAMPAIGN = 2, fresh = () => ({ unlocked: 0, stars: [], known: [], best: 0 });
-const save = { ...fresh(), muted: false, settings: { music: 0.6, sfx: 0.9, quality: 'auto' } };
+const save = { ...fresh(), muted: false, settings: { music: 1, sfx: 1, quality: 'auto' } };
 try {
   const s = JSON.parse(localStorage.getItem(KEY));
+  // The volumes used to start at 60 and 90, and were saved along with everything else. Whoever still has both of those never chose them, so once, they get the new ones.
+  if (s && !s.full && s.settings?.music === 0.6 && s.settings.sfx === 0.9) s.settings.music = s.settings.sfx = 1;
   // A save from other washrooms starts them again. It keeps what they didn't change: the settings, the name, and what was done in Endless.
   if (s) { Object.assign(save, s, { settings: { ...save.settings, ...s.settings } }); if (s.campaign !== CAMPAIGN) Object.assign(save, fresh()); }
 } catch { /* storage may be unavailable */ }
-save.campaign = CAMPAIGN;
+save.campaign = CAMPAIGN; save.full = true;
 const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* play on without saving */ } };
 
 const canvas = document.getElementById('view'), root = document.getElementById('ui');

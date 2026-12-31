@@ -96,7 +96,7 @@ function clapping(c) {
 
 export class Audio {
   constructor() {
-    this.ctx = null; this.vol = { music: 0.6, sfx: 0.9 }; this.track = null; this.song = null; this.at = {}; this.dead = new Set(); this.tension = 0; this.rush = 0; this.away = document.hidden;
+    this.ctx = null; this.vol = { music: 1, sfx: 1 }; this.track = null; this.song = null; this.at = {}; this.dead = new Set(); this.tension = 0; this.rush = 0; this.away = document.hidden;
     // A browser keeps a page silent until it has been clicked, tapped or typed in, unless it already trusts the site. So everything is set up
     // now, and the first song fetched, in case this one lets the music start by itself; if not, the first touch of any kind starts it at once.
     this.unlock(); for (const e of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(e, () => this.unlock(), { capture: true, passive: true });
