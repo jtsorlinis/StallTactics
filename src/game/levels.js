@@ -1,6 +1,7 @@
 // Six venues, ten rounds each, and the endless train they unlock.
 // `rule` shows a card before the round; `focus` guarantees the puzzle can't be
-// solved without knowing that rule.
+// solved without knowing that rule. Leave at least two places over from the men, the
+// broken, the wet and the low ones, or no puzzle will ever be fair.
 // The first five rounds of a venue teach its two rules. The second five teach nothing new: they are
 // longer rows on a shorter clock, with two of a thing where there was one, and only what he has met so far.
 
@@ -27,11 +28,11 @@ export const LEVELS = [
       { n: 5, occ: 2, broken: 1, time: 11 },
       { n: 5, occ: 1, puddle: 1, time: 12, rule: 'puddle', focus: ['puddle'] },
       { n: 6, occ: 2, puddle: 1, broken: 1, time: 10, focus: ['puddle'] },
-      { n: 6, occ: 3, puddle: 1, broken: 1, time: 9.5 },
+      { n: 6, occ: 3, puddle: 1, time: 9.5 },
       { n: 6, occ: 1, broken: 2, time: 10, focus: ['broken'] },
       { n: 6, occ: 2, puddle: 2, time: 9.5, focus: ['puddle'] },
       { n: 7, occ: 3, puddle: 1, broken: 1, time: 9.5, focus: ['door'] },
-      { n: 7, occ: 3, puddle: 2, broken: 1, time: 9, focus: ['puddle'] },
+      { n: 7, occ: 3, puddle: 2, time: 9, focus: ['puddle'] },
       { n: 7, occ: 2, puddle: 1, broken: 2, time: 9, focus: ['broken', 'puddle'] },
     ],
   },
@@ -57,12 +58,12 @@ export const LEVELS = [
       { n: 8, occ: 5, leaver: 1, broken: 1, time: 9.5, focus: ['leaver'] },
       { n: 7, occ: 3, incoming: 1, time: 11, rule: 'incoming', focus: ['incoming'] },
       { n: 8, occ: 4, incoming: 1, leaver: 1, puddle: 1, time: 9, focus: ['incoming'] },
-      { n: 9, occ: 6, incoming: 1, leaver: 1, broken: 1, puddle: 1, time: 8.5 },
+      { n: 9, occ: 6, incoming: 1, leaver: 1, puddle: 1, time: 8.5 },
       { n: 8, occ: 5, leaver: 2, time: 9, focus: ['leaver'] },
       { n: 8, occ: 4, incoming: 1, dividers: 0.4, time: 8.5, focus: ['incoming'] },
       { n: 9, occ: 5, leaver: 1, incoming: 1, junior: 1, time: 8.5, focus: ['leaver'] },
       { n: 9, occ: 6, leaver: 2, incoming: 1, broken: 1, time: 8, focus: ['incoming'] },
-      { n: 9, occ: 6, leaver: 2, incoming: 1, puddle: 1, broken: 1, dividers: 0.3, time: 8, focus: ['leaver', 'incoming'] },
+      { n: 9, occ: 6, leaver: 2, incoming: 1, puddle: 1, dividers: 0.3, time: 8, focus: ['leaver', 'incoming'] },
     ],
   },
   {
@@ -92,7 +93,7 @@ export const LEVELS = [
       { n: 10, occ: 5, smoker: 1, incoming: 1, broken: 1, dividers: 0.3, time: 7.5, focus: ['incoming'] },
       { n: 10, occ: 5, leaver: 2, stance: 1, puddle: 1, blackout: true, time: 8, focus: ['leaver'] },
       { n: 10, occ: 5, smoker: 2, incoming: 1, junior: 1, broken: 1, time: 7, focus: ['cloud'] },
-      { n: 10, occ: 6, smoker: 1, stance: 1, incoming: 1, leaver: 1, broken: 1, puddle: 1, junior: 1, dividers: 0.3, blackout: true, time: 7.5 },
+      { n: 10, occ: 5, smoker: 1, stance: 1, incoming: 1, leaver: 1, broken: 1, puddle: 1, junior: 1, dividers: 0.3, blackout: true, time: 7.5 },
     ],
   },
 ];

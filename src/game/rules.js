@@ -1,5 +1,5 @@
 // The Code: scores how awkward every urinal is, and builds puzzles that have
-// exactly one defensible answer.
+// exactly one defensible answer, and never one that a rule card warns against.
 //
 // puzzle = {
 //   n, doorSide: 'left' | 'right',
@@ -84,6 +84,12 @@ export function inCloud(puzzle, i) {
     return k === 1 || k === 2;
   });
 }
+
+/** In a puddle, in the smoke or built for children. Even as the lesser evil, such a place would look like a mistake if it were the answer. */
+export const isTainted = (puzzle, i) => puzzle.slots[i].puddle || puzzle.slots[i].junior || inCloud(puzzle, i);
+
+/** The places with nothing wrong with them and nobody at them, not even somebody about to go. */
+export const usable = (puzzle) => puzzle.slots.map((_, i) => i).filter((i) => !puzzle.slots[i].occupant && isAvailable(puzzle, i) && !isTainted(puzzle, i));
 
 export function scoreSlot(puzzle, i, w = BASE) {
   if (!isAvailable(puzzle, i, w)) return { i, available: false, cost: Infinity, reasons: [] };
@@ -208,7 +214,8 @@ function matters(puzzle, rule, best) {
 
 export function isFair(puzzle, minMargin = 1.2) {
   const ev = evaluate(puzzle);
-  if (ev.open.length < 2 || ev.margin < minMargin) return false;
+  if (usable(puzzle).length < 2 || ev.margin < minMargin) return false; // or there'd be nothing to choose between
+  if (isTainted(puzzle, ev.best.i)) return false;
   return READINGS.every((w) => {
     const e = evaluate(puzzle, w);
     return e.best.i === ev.best.i && e.margin > 0.2;

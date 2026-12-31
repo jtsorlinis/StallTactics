@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { LEVELS, endlessRound } from '../src/game/levels.js';
 import { RULES } from '../src/ui/icons.js';
-import { generate, evaluate, isFair, judge, makeRng, isAvailable, inCloud, whyWorse } from '../src/game/rules.js';
+import { generate, evaluate, isFair, judge, makeRng, isAvailable, isTainted, inCloud, usable, whyWorse } from '../src/game/rules.js';
 
 const blank = (n, occ = {}, extra = {}) => ({
   n, doorSide: 'left', dividers: Array(n - 1).fill(false),
@@ -44,6 +44,20 @@ assert.equal(best(blank(5, { 0: {}, 4: { kind: 'incoming' } })), 2, 'incoming do
   assert.equal(why({ ...blank(6, { 0: {}, 5: {} }), doorSide: 'right' }, 4), 'adjacent');
 }
 
+{
+  // Squeezed between two men, or in a puddle, in the smoke or at the low one: the last three score better, but nobody would believe it, so they're never dealt.
+  const p = (last, man = {}) => ({ ...blank(8, { 0: {}, 2: {}, 4: {}, 5: man }, { 6: { broken: true }, 7: last }), doorSide: 'right' });
+  for (const [what, q] of [['a puddle', p({ puddle: true })], ['the low one', p({ junior: true })], ['the smoke', p({}, { kind: 'smoker', dir: 1 })]]) { assert.equal(best(q), 7); assert.deepEqual(usable(q), [1, 3]); assert.ok(!isFair(q), `${what} is never the answer`); }
+  assert.ok(isFair(p({})), 'the same row is fine with nothing wrong at the end of it');
+}
+{
+  // One good place isn't a choice, whatever else is free: a puddle, the low one, the smoke, or the place of a man about to go.
+  const p = (last, men = {}) => blank(5, { 0: {}, 1: {}, ...men }, { 2: { broken: true }, 4: last });
+  for (const [what, q] of [['a puddle', p({ puddle: true })], ['the low one', p({ junior: true })], ['a leaver', p({}, { 4: { kind: 'leaver' } })], ['the smoke', blank(5, { 0: {}, 1: { kind: 'smoker', dir: 1 } }, { 2: { broken: true } })]]) { assert.equal(usable(q).length, 1, what); assert.ok(!isFair(q), `one good place and ${what} is not a choice`); }
+  assert.deepEqual(usable(p({})), [3, 4]); assert.ok(isFair(p({})));
+}
+for (const L of LEVELS) L.rounds.forEach((r, k) => assert.ok(r.n - r.occ - (r.broken ?? 0) - (r.puddle ?? 0) - (r.junior ?? 0) >= 2, `${L.name} ${k + 1} has no room for two good places`));
+
 // every diagram on a rule card must agree with the scoring
 for (const [key, r] of Object.entries(RULES)) {
   const toks = r.row.filter((t) => t !== '|'), kind = { m: 'normal', w: 'stance', s: 'smoker', l: 'leaver', a: 'incoming' };
@@ -71,6 +85,8 @@ const check = (spec, seed, label) => {
   assert.equal(evaluate(p).best.i, p.best);
   assert.ok(isAvailable(p, p.best));
   assert.ok(!p.slots[p.best].broken);
+  assert.ok(usable(p).length >= 2, `${label}: only one place worth having`);
+  assert.ok(!isTainted(p, p.best), `${label}: the answer is somewhere a card warns against`);
   const ev = evaluate(p);
   for (const me of ev.open.slice(1)) assert.ok(SAID.has(whyWorse(me, ev.best)), `${label}: no verdict for slot ${me.i}`);
   if (p.tries >= 5000) { relaxed++; console.log('  relaxed:', label, p.tries); }
