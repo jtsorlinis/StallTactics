@@ -106,6 +106,23 @@ export const ENDLESS = {
 };
 export const carriageSign = (c) => ENDLESS.signs[c] ?? ENDLESS.later[(c - ENDLESS.signs.length) % ENDLESS.later.length];
 
+/**
+ * The songs for Endless, one to a carriage, each named by the venue it belongs to. The train's own comes
+ * first, then every washroom's in a shuffled order, and only when all have been heard are they shuffled again,
+ * with the last three kept out of the next three, so that nothing comes round again too soon.
+ * A new run carries on down the list, or anyone who loses early would hear the same one every time.
+ */
+export class Playlist {
+  constructor(rng) { this.rng = rng; this.heard = []; this.left = [ENDLESS.venue, ...rng.shuffle(LEVELS.map((L) => L.venue))]; }
+  /** The one `take` will give, so that it can be fetched ahead. */
+  get next() { return this.left[0]; }
+  take() {
+    const { rng, heard } = this, song = this.left.shift(); heard.push(song);
+    if (!this.left.length) { const old = rng.shuffle(heard.slice(0, -3)); this.left = [...old.slice(0, 3), ...rng.shuffle([...old.slice(3), ...heard.slice(-3)])]; this.heard = []; }
+    return song;
+  }
+}
+
 // What can go wrong, the carriage it first turns up in, and the one where there can be two.
 const TROUBLE = [
   ['broken', 0, 4], ['puddle', 0, 4], ['dividers', 0], ['leaver', 1, 4], ['incoming', 1], ['junior', 1],

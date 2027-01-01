@@ -1,6 +1,6 @@
 // The run: venues, rounds, verdicts and everything the player sees happen.
 import * as THREE from 'three';
-import { LEVELS, ENDLESS, endlessRound, carriageSign } from './levels.js';
+import { LEVELS, ENDLESS, Playlist, endlessRound, carriageSign } from './levels.js';
 import { generate, judge, makeRng, awkwardness, inCloud, isAvailable, whyWorse } from './rules.js';
 import { buildStage } from '../world/stage.js';
 import { SLOT } from '../world/row.js';
@@ -47,7 +47,7 @@ const pick = (a) => a[Math.floor(Math.random() * a.length)];
 export class Game {
   constructor({ engine, rig, venues, fx, ui, audio, cam, save, persist, scores }) {
     Object.assign(this, { engine, rig, venues, fx, ui, audio, cam, save, persist, scores });
-    this.scope = new Scope(); this.chars = []; this.phase = 'idle'; this.hover = -1; this.pointer = new THREE.Vector2(0, 0); this.paused = false; this.power = 1; this.powerT = 1; this.rng = makeRng((Math.random() * 1e9) | 0);
+    this.scope = new Scope(); this.chars = []; this.phase = 'idle'; this.hover = -1; this.pointer = new THREE.Vector2(0, 0); this.paused = false; this.power = 1; this.powerT = 1; this.rng = makeRng((Math.random() * 1e9) | 0); this.songs = new Playlist(this.rng);
     this.player = new Character(null, { player: true }); engine.scene.add(this.player.root); this.player.root.visible = false; this.player.watched = engine.camera.position;
     this.ghost = new Character(null, { player: true, ghost: true }); this.ghost.set('pee'); this.ghost.setGhost(0); engine.scene.add(this.ghost.root); engine.noReflect.add(this.ghost.root);
     this.mark = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 1.08), new THREE.MeshBasicMaterial({ map: reservedTexture(), transparent: true, opacity: 0.97, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -5 })); this.mark.rotation.x = -Math.PI / 2; this.mark.visible = false; engine.scene.add(this.mark); engine.noReflect.add(this.mark);
@@ -107,7 +107,7 @@ export class Game {
     this.scope.cancel(); this.sweating = false; this.phase = 'title'; this.ui.close(); this.ui.showHud(false); this.ui.leave(); this.ui.hideVerdict(); this.engine.fx.uDanger.value = this.engine.fx.uShame.value = this.engine.fx.uDim.value = 0; this.danger = this.shame = 0; this.audio.tension = 0;
     const venue = this.save.unlocked >= LEVELS.length ? ENDLESS.venue : LEVELS[this.save.unlocked].venue;
     const p = generate({ n: 6, occ: 3, door: 'right' }, this.rng), men = p.slots.map((s) => s.occupant).filter(Boolean); for (const s of p.slots) s.occupant = null; for (const k of [2, 4, 5]) p.slots[k].occupant = men.pop() ?? null; p.quiet = true; // nobody behind the name, and nobody right behind him
-    const st = this.mount(venue, p); this.audio.play('title', venue);
+    const st = this.mount(venue, p); this.audio.play('title', venue, { next: venue === ENDLESS.venue ? this.songs.next : venue });
     this.player.root.visible = true; this.player.urgent = false; this.player.mood = 'calm'; this.player.stop(); this.player.lookTarget = null; this.player.urge = 0.55; this.player.place(V(st.cx + TITLE, 0, 2.5), 0.2); this.player.yawTarget = null; this.player.set('dance');
     this.ui.title(this.save, { play: () => this.start(this.save.unlocked % LEVELS.length), endless: () => this.start('endless'), venues: () => this.ui.venues(this.save, (i) => this.start(i)), ...(this.scores.online && { board: () => this.ui.board(() => this.scores.top()) }), book: () => this.ui.handbook(new Set(this.save.known), () => {}), settings: () => this.openSettings(() => {}), mute: () => { this.toggleMute(); this.toTitleButtons(); } });
     this.cam.show(() => {
@@ -198,7 +198,8 @@ export class Game {
     this.ui.showHud(false); this.ui.theme(L.venue); this.ui.arrive(L, stars); await this.dark(() => this.venues.bake(L.venue)); // the sign goes up first, so there's something to look at while the room's got ready
     // Somebody's at the middle of the row, or just past it, to look round as you come in.
     const seat = Math.ceil(n / 2); let p; for (let k = 0; k < 24 && !p?.slots[seat].occupant; k++) p = generate({ n, occ: Math.max(1, Math.floor(n / 2.6)), door: 'right' }, this.rng);
-    const st = this.mount(L.venue, { ...p, carriage }), him = this.chars.find((c) => c.slot === seat) ?? this.chars[0]; this.audio.play(L.venue); this.player.root.visible = false;
+    const st = this.mount(L.venue, { ...p, carriage }), him = this.chars.find((c) => c.slot === seat) ?? this.chars[0]; this.player.root.visible = false;
+    if (this.run.endless) this.audio.play(this.songs.take(), L.venue, { next: this.songs.next, top: true }); else this.audio.play(L.venue);
     // He stands on the right, clear of the sign, or above it on an upright screen.
     this.cam.show(() => {
       const tall = this.cam.portrait(), [back, lead, fov, side] = tall ? [6.1, 1.5, 46, 0.12] : [4.85, 1.95, 32, 0.62], across = side * Math.tan(fov * Math.PI / 360) * this.cam.aspect;

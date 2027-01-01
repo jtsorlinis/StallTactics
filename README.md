@@ -43,7 +43,7 @@ The server gives each run a signed, dated ticket and refuses scores that are imp
 
 ## Sound
 
-The title screen, each washroom, Endless and the losing screen have a song each, generated with Suno. The files are in `public/music/`, and the table at the top of `src/core/audio.js` says which plays where.
+The title screen, each washroom, Endless and the losing screen have a song each, generated with Suno. The files are in `public/music/`, and the table at the top of `src/core/audio.js` says which plays where. Endless opens with its own song, then plays the washrooms' songs too: a new one for each carriage, shuffled, with all seven heard before they're shuffled again. A new run carries on from the last one.
 
 Everything else is made up in the browser as the game runs: the effects, and the sound of each room, which sits well under the song and comes through when it stops. On an Android phone some of it can be felt too.
 

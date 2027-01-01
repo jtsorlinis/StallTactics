@@ -1,7 +1,7 @@
 // Generates thousands of puzzles and checks every one has a single, fair answer.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { LEVELS, endlessRound } from '../src/game/levels.js';
+import { LEVELS, ENDLESS, Playlist, endlessRound } from '../src/game/levels.js';
 import { RULES } from '../src/ui/icons.js';
 import { generate, evaluate, isFair, judge, makeRng, isAvailable, isTainted, inCloud, usable, whyWorse } from '../src/game/rules.js';
 
@@ -101,6 +101,13 @@ for (let k = 0; k < 60; k++) for (let s = 0; s < 40; s++) { const rng = makeRng(
   const trouble = ['broken', 'puddle', 'junior', 'leaver', 'incoming', 'stance', 'smoker'];
   const average = (c) => { const sum = { pace: 0, row: 0, men: 0, trouble: 0, dark: 0 }, N = 2000; for (let s = 0; s < N; s++) { const e = endlessRound(c * 5 + (s % 5), makeRng(c * 7919 + s)); sum.pace -= e.time / N; sum.row += e.n / N; sum.men += e.occ / N; sum.trouble += trouble.reduce((a, k) => a + (e[k] ?? 0), 0) / N; sum.dark += e.blackout / N; } return sum; };
   for (let c = 1, was = average(0); c < 20; c++) { const now = average(c); for (const k in now) assert.ok(now[k] >= was[k] - 0.06, `endless carriage ${c + 1} has easier ${k} than the one before`); assert.ok(now.pace > was.pace); was = now; }
+}
+// Endless opens with the train's own song, and plays all seven before it shuffles them again, with at least three others before any comes round again.
+for (let s = 0; s < 300; s++) {
+  const list = new Playlist(makeRng(s)), heard = Array.from({ length: 70 }, () => { const next = list.next, song = list.take(); assert.equal(song, next); return song; });
+  assert.equal(heard[0], ENDLESS.venue);
+  for (let k = 0; k < 70; k += 7) assert.equal(new Set(heard.slice(k, k + 7)).size, LEVELS.length + 1, `songs ${k + 1} to ${k + 7} repeat`);
+  heard.forEach((song, k) => assert.ok(!heard.slice(Math.max(0, k - 3), k).includes(song), `song ${k + 1} was heard too lately`));
 }
 console.log(`ok: ${total} puzzles, ${relaxed} relaxed, worst ${worst} tries, slowest ${ms.toFixed(1)} ms`);
 for (const n of [5, 7, 9]) console.log(`n=${n}, answer by distance from door:`, Array.from({ length: n }, (_, i) => positions.get(`${n}:${i}`) ?? 0).join(' '));

@@ -13,7 +13,8 @@ const TRACKS = {
   express: { bpm: 116, swing: 0, drums: 'train', bass: 'two', comp: 'organ', lead: 'guitar', chords: [[40, 59, 64, 67, 71], [40, 59, 64, 67, 74], [45, 60, 64, 69, 72], [47, 59, 63, 66, 69]], verb: 0.28 },
 };
 
-// One song for the title screen, one per venue and one for losing. The
+// One song for the title screen, one per venue and one for losing. Endless
+// goes through all the venues' songs, a new one for each carriage. The
 // portable edition carries the recordings inside the page. The small
 // offline build and browsers that cannot play a song use the band.
 const SONGS = { title: '01-i-weed-on-his-shoe', office: '02-dave-takes-his-trousers-right-off', bar: '03-i-ate-the-urinal-cake', airport: '04-unattended-fart', stadium: '05-hes-caught-it-in-his-zip', casino: '06-theres-a-poo-in-the-urinal', orbital: '07-the-wee-is-coming-back', express: '08-my-mums-in-the-gents', lost: '09-i-sneezed-and-i-pooed' };
@@ -212,20 +213,21 @@ export class Audio {
   clapping() { return this.ctx && (this.crowd ??= clapping(this.ctx)); }
 
   // ----------------------------------------------------------------- music
-  /** `name` is a song, or one of the band's arrangements. `band` is the arrangement to play where there's no song; with neither, the music carries on as it is. */
-  play(name, band = name) {
-    this.pending = [name, band]; if (!this.ctx) return;
+  /** `name` is a song, or one of the band's arrangements. `band` is the arrangement to play where there's no song; with neither, the music carries on as it is.
+   *  `next` is the song likely to follow, to be fetched ahead, and `top` starts this one from the beginning even if it's been heard before. */
+  play(name, band = name, { next = band, top = false } = {}) {
+    this.pending = [name, band, { next, top }]; if (!this.ctx) return;
     const song = !!(this.el && SONGS[name] && !this.dead.has(name)), key = song ? name : TRACKS[band] && `band ${band}`; if (!key || key === this.key) return;
-    const c = this.ctx, idle = !this.song && !this.track, wait = song ? ONCE[name] ?? 0 : 0, begin = () => (song ? this.startSong(name, band) : this.startBand(band)), swap = () => { this.stopSong(); if (wait) this.sw = setTimeout(begin, wait * 1000); else begin(); };
+    const c = this.ctx, idle = !this.song && !this.track, wait = song ? ONCE[name] ?? 0 : 0, begin = () => (song ? this.startSong(name, band, next, top) : this.startBand(band)), swap = () => { this.stopSong(); if (wait) this.sw = setTimeout(begin, wait * 1000); else begin(); };
     this.key = key; this.duck.gain.cancelScheduledValues(c.currentTime); this.duck.gain.setTargetAtTime(0, c.currentTime, 0.12); this.track = null; clearTimeout(this.sw);
     if (idle) swap(); else this.sw = setTimeout(swap, 420); // from silence there's no fade to wait for, and the first song has to start inside the tap that unlocked the sound
   }
   startBand(name) { const c = this.ctx; this.track = name; this.T = TRACKS[name]; this.stepN = 0; this.next = c.currentTime + 0.1; this.motif = this.newMotif(); this.muffle(this.muffled); this.duck.gain.setTargetAtTime(1, c.currentTime, 0.2); }
-  startSong(name, band) {
-    const el = this.el, from = name in ONCE ? 0 : Math.max(0, (this.at[name] ?? 0) - 2); // back a couple of seconds, so it doesn't come in halfway through a word
+  startSong(name, band, next, top) {
+    const el = this.el, from = top || name in ONCE ? 0 : Math.max(0, (this.at[name] ?? 0) - 2); // back a couple of seconds, so it doesn't come in halfway through a word
     this.song = name; this.band = band; this.fadeIn = true; this.over = false; el.loop = !(name in ONCE); el.src = trackUrl(name);
     if (from) el.addEventListener('loadedmetadata', () => { if (this.song === name) el.currentTime = from; }, { once: true });
-    if (STREAM && band !== name && SONGS[band] && !this.dead.has(band)) { const s = (this.spare ??= document.createElement('audio')); s.preload = 'auto'; s.src = trackUrl(band); } // the title screen knows which venue is next, so its song is fetched ahead and starts without a gap
+    if (STREAM && next !== name && SONGS[next] && !this.dead.has(next)) { const s = (this.spare ??= document.createElement('audio')); s.preload = 'auto'; s.src = trackUrl(next); } // the title screen knows which venue is next, and Endless which song, so it's fetched ahead and starts without a gap
     this.muffle(this.muffled); this.resume();
   }
   stopSong() { if (!this.song) return; if (!(this.song in ONCE)) this.at[this.song] = this.el.currentTime; clearTimeout(this.slow); this.el.pause(); this.song = null; }
@@ -242,7 +244,7 @@ export class Audio {
 
   schedule() {
     const bed = this.bed, now = this.ctx.currentTime; if (bed?.next < now && this.ctx.state === 'running') { const { every, now: play } = ROOMS[bed.name]; bed.next = now + any(...every) / (1 + this.rush); if (!this.muffled) play(this, now + 0.02); }
-    if (this.song) { const rate = this.song in ONCE ? 1 : 1 + Math.min(0.3, this.rush); if (this.el.playbackRate !== rate) this.el.playbackRate = rate; } // the train's song hurries as the band does
+    if (this.song) { const rate = this.song in ONCE ? 1 : 1 + Math.min(0.3, this.rush); if (this.el.playbackRate !== rate) this.el.playbackRate = rate; } // on the train a song hurries as the band does
     if (!this.track || this.ctx.state !== 'running') return; const c = this.ctx, T = this.T;
     if (this.next < c.currentTime - 0.3) this.next = c.currentTime + 0.05;
     const sp = 60 / (T.bpm * (1 + this.tension * 0.1 + this.rush)) / 4;
